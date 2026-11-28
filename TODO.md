@@ -7532,7 +7532,8 @@ The record of what shipped and why. Kept in full, in the original sections.
       erasing it during an upgrade is not a thing a pre-release tool should do. It costs nothing
       to leave.
 
-      **The replacement** — `core/dataset-copy.js` (pure) + `ProjectSync#copyDatasetToProject`,
+      **The replacement** — `core/dataset-copy.js` (pure; renamed below to
+      `core/copy-to-project.js`, which is the file today) + `ProjectSync#copyDatasetToProject`,
       reached from the dataset row's **⧉** and `File ▸ Copy dataset to a new project…`:
 
       - It is a **slice of the one-true-log**, not a new artefact type: a dataset's ops already
@@ -7571,7 +7572,7 @@ The record of what shipped and why. Kept in full, in the original sections.
       it true, everything handle- or account-scoped stays per-instance. Declared, not inferred
       from `kind`, which is the rule that driver layer exists to keep.
 
-      Suite 1331 → 1343 (`dataset-copy` 15, `store-lock` 5, minus the 3 record-block tests whose
+      Suite 1331 → 1343 (`dataset-copy` 15 — now `test/copy-to-project.test.mjs` — `store-lock` 5, minus the 3 record-block tests whose
       module is gone). Browser-verified end to end: clean a dataset (rename, recode, filter,
       compute), copy it **while an autosave is in flight**, then open the copy — 30 rows, every
       cleaned variable, all five steps in History, output empty, no analyses.
