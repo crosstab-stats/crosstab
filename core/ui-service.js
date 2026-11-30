@@ -553,6 +553,10 @@ export class UiService {
    *   render ungrouped, which is every other caller.
    * @param {boolean} [options.multiple=true]
    * @param {string} [options.okLabel='OK']
+   * @param {string} [options.cancelLabel='Cancel'] - Relabel the dismiss button. Worth
+   *   setting wherever dismissing this dialog does NOT abandon the operation that
+   *   raised it — a list offered mid-import continues importing either way, and a
+   *   button marked "Cancel" then names an outcome it does not cause.
    * @param {string} [options.searchPlaceholder='Filter…']
    * @param {string[]} [options.selected] - Values pre-checked when the dialog opens
    *   (for `multiple`; single-select seeds the radio from the first). Values not in
@@ -566,6 +570,7 @@ export class UiService {
       items = [],
       multiple = true,
       okLabel = 'OK',
+      cancelLabel = 'Cancel',
       searchPlaceholder = 'Filter…',
       selected: initialSelected = [],
           // A how-to topic id. Present, and with a guide wired, the dialog shows a ⓘ (#192)
@@ -636,7 +641,9 @@ export class UiService {
       const cancel = document.createElement('button');
       cancel.type = 'submit';
       cancel.value = 'cancel';
-      cancel.textContent = 'Cancel';
+      // The VALUE stays 'cancel' whatever the label says, so every caller's
+      // dismissal handling is untouched; only the word the user reads changes.
+      cancel.textContent = cancelLabel;
       const ok = document.createElement('button');
       ok.type = 'submit';
       ok.value = 'ok';

@@ -120,7 +120,7 @@ import { looksLikeZip as looksLikeZipBytes } from './plugin-package.js';
  *          combos?: Array<{codes: string[], columns: number}>, omitted?: number}} proposal
  * @returns {?object}
  */
-export function missingCodesPrompt(fileName, proposal, { files = 1, selected = null } = {}) {
+export function missingCodesPrompt(fileName, proposal, { files = 1, selected = null, accepted = 0 } = {}) {
   const candidates = proposal?.candidates ?? [];
   if (!candidates.length) return null;
   const n = (x) => Number(x).toLocaleString();
@@ -144,8 +144,7 @@ export function missingCodesPrompt(fileName, proposal, { files = 1, selected = n
     // Naming one file while governing four would be a quiet lie, so it says which.
     hint: `These values appear in ${files > 1 ? `“${fileName}” and the other ${files - 1} file${files === 2 ? '' : 's'}` : `“${fileName}”`} where numbers are expected, and look like `
       + `missing-value codes. Ticked, they are read as missing${all ? `, which makes ${n(all)} more columns numeric` : ''}`
-      + '. Unticked, they stay text — and so does every column containing them. '
-      + 'Cancel imports everything as text.'
+      + '. Unticked, they stay text — and so does every column containing them.'
       + (proposal?.omitted ? ` (${n(proposal.omitted)} rarer values are not listed.)` : ''),
     items,
     multiple: true,
@@ -154,6 +153,14 @@ export function missingCodesPrompt(fileName, proposal, { files = 1, selected = n
     // silently dropped by a prompt that only appeared because of a NEW code.
     selected: Array.isArray(selected) ? selected : items.map((i) => i.value),
     okLabel: 'Import',
+    // The import proceeds whichever button is pressed — this prompt interrupts one
+    // already under way — so the dismiss button names its own outcome instead of
+    // claiming to cancel. The outcome is NOT always "all text": dismissing keeps codes
+    // agreed on an earlier file in the same import rather than retracting them
+    // (`#askMissingCodes`), so the label has to follow what has been accepted so far.
+    // This replaces a sentence of hint prose that explained the mismatch — and that
+    // was itself only true for the first file.
+    cancelLabel: accepted > 0 ? 'Keep the earlier choice' : 'Import as text',
   };
 }
 
@@ -263,6 +270,9 @@ export class ImportService {
       files: run.files,
       // Previously accepted codes stay ticked; newly-found ones are proposed as usual.
       selected: candidates.map((c) => c.value).filter((v) => run.accepted.has(v) || !run.offered.has(v)),
+      // Lets the dismiss button say what dismissing actually does here: with codes
+      // already agreed on an earlier file, it keeps them; with none, it imports as text.
+      accepted: run.accepted.size,
     });
     if (!opts || !this.#ui?.selectFromList) return [...run.accepted];
 

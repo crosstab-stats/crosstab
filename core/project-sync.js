@@ -2589,7 +2589,11 @@ export class ProjectSync {
       return;
     }
     // OPFS is on-device (per-project); a folder is opened "on any machine" and shared.
-    const pass = await passphraseFor(folder ? 'enable' : 'local-new'); // set mode + "no recovery"
+    // `enable-local`, not `local-new`: this is the menu ACTION, where dismissing the
+    // prompt cancels the only thing in flight, so its dialog says "Cancel". The
+    // `local-new` copy is for the offer raised mid-write, where dismissing continues
+    // unprotected — same dialog, opposite meaning of the same button.
+    const pass = await passphraseFor(folder ? 'enable' : 'enable-local'); // set mode + "no recovery"
     if (!pass) return; // cancelled — unchanged
     try {
       await this.#store.unlock(pass, id); // mints salt/verifier + key

@@ -86,9 +86,23 @@ test('the hint reports 3,347 — NOT the 3,437 a sum would give', () => {
   assert.match(p.hint, /MERGED2025_26_PP\.csv/, 'and it says which file');
 });
 
-test('the hint says what Cancel does, because Cancel still imports', () => {
-  const p = missingCodesPrompt('x.csv', REAL);
-  assert.match(p.hint, /Cancel imports everything as text/);
+// Was: "the hint says what Cancel does, because Cancel still imports" — the hint carried
+// the sentence "Cancel imports everything as text" to explain a button that named an
+// outcome it did not cause. The button now names its own outcome, so the guarantee moved
+// from the prose to the label, where it cannot be missed. The old prose was also only
+// true for the first file of a multi-file import.
+test('the dismiss button names what dismissing does, since the import proceeds either way', () => {
+  const first = missingCodesPrompt('x.csv', REAL);
+  assert.equal(first.cancelLabel, 'Import as text');
+  assert.doesNotMatch(first.cancelLabel, /^Cancel$/, 'dismissing does not cancel the import');
+  assert.doesNotMatch(first.hint, /Cancel/, 'and the hint no longer explains the mismatch');
+});
+
+test('with codes already agreed on an earlier file, dismissing KEEPS them — and says so', () => {
+  // #askMissingCodes does not retract an earlier answer when a later prompt is dismissed,
+  // so "Import as text" would be a second wrong label rather than a fix.
+  const later = missingCodesPrompt('x.csv', REAL, { files: 3, accepted: 2 });
+  assert.equal(later.cancelLabel, 'Keep the earlier choice');
 });
 
 test('a truncated candidate list says so', () => {

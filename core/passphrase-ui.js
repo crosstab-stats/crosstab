@@ -17,7 +17,9 @@
 import { setPassphraseProvider, PASSPHRASE_ABORT } from './at-rest.js';
 
 /** Purposes that MEAN "choose a new passphrase" (set + confirm + warning). */
-const SET_PURPOSES = new Set(['export', 'set', 'folder-new', 'local-new', 'enable', 'change-new']);
+const SET_PURPOSES = new Set([
+  'export', 'set', 'folder-new', 'local-new', 'enable', 'enable-local', 'change-new',
+]);
 
 /**
  * Show the passphrase dialog. Resolves to the passphrase, or null if cancelled (the
@@ -148,7 +150,18 @@ export function showPassphraseDialog({ mode = 'enter', title, message, okLabel, 
 function copyFor(purpose, opts = {}) {
   switch (purpose) {
     case 'export':
-      return { title: 'Protect this export', message: `Set a passphrase to encrypt ${opts.filename ? `“${opts.filename}”` : 'this file'}. The person you send it to will need this passphrase to open it.` };
+      // Three-outcome. This prompt interrupts an export the user already asked for, so
+      // declining the passphrase and abandoning the export are different intentions —
+      // and a button marked "Cancel" was read as the second while doing the first
+      // (owner, on a QDPX export: *"'cancel' implies 'cancel the export'"*). Each
+      // button now names the outcome it causes.
+      return {
+        title: 'Protect this export',
+        message: `Set a passphrase to encrypt ${opts.filename ? `“${opts.filename}”` : 'this file'}. The person you send it to will need this passphrase to open it — or export it unprotected.`,
+        okLabel: 'Protect with passphrase',
+        skipLabel: 'Export without protection',
+        cancelLabel: 'Cancel export',
+      };
     case 'open-export':
     case 'import':
       return { title: 'Open encrypted file', message: 'This file is passphrase-protected. Enter the passphrase to open it.' };
@@ -166,6 +179,21 @@ function copyFor(purpose, opts = {}) {
         cancelLabel: 'Cancel move',
       };
     case 'local-new':
+      // An OFFER, raised while something is already being written (a new project's
+      // first save, or a copy). Declining leaves that one thing unprotected and the
+      // write goes ahead either way, so the dismiss button says so. Deliberately NOT
+      // three-outcome: one of its callers is a save in flight, and a button that
+      // abandoned it would break the promise that everything you do is saved.
+      return {
+        title: 'Protect this project?',
+        message: 'Set a passphrase to encrypt this project’s data on this device, or continue without protection. Each project has its own passphrase; it’s required to open the project and is never stored.',
+        cancelLabel: 'Continue unprotected',
+      };
+    case 'enable-local':
+      // The ACTION, chosen from the File menu — here declining really does cancel the
+      // only thing happening, so plain "Cancel" is accurate. Same dialog as
+      // `local-new`, different question, which is why it is a separate purpose: one
+      // purpose cannot carry two meanings of the dismiss button.
       return { title: 'Protect this project', message: 'Set a passphrase to encrypt this project’s data on this device. Each project has its own passphrase; it’s required to open the project and is never stored.' };
     case 'enable':
       return { title: 'Encrypt this project', message: 'Set a passphrase. It’s required to open the project on any machine and is never stored.' };

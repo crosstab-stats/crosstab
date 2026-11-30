@@ -31,7 +31,7 @@
  */
 
 import { showFormatPicker, showSaveAsDialog, groupFor, byGroupThenOrder } from './format-picker.js';
-import { shouldEncrypt, passphraseFor } from './at-rest.js';
+import { shouldEncrypt, passphraseFor, PASSPHRASE_ABORT } from './at-rest.js';
 import { encryptSelfContained } from './crypto-envelope.js';
 import { stripEllipsis } from './text.js';
 
@@ -223,6 +223,10 @@ export class ExportService {
     try {
       if (shouldEncrypt('export')) {
         const pass = await passphraseFor('export', { filename });
+        // "Cancel export" means cancel the export, so nothing is written. Checked
+        // BEFORE the truthiness test on purpose: PASSPHRASE_ABORT is a symbol, so a
+        // bare `if (pass)` would hand it to the cipher as a passphrase.
+        if (pass === PASSPHRASE_ABORT) return;
         if (pass) {
           data = await encryptSelfContained(pass, data);
           outName = `${filename}.enc`;
