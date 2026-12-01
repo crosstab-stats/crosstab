@@ -209,14 +209,14 @@ export const manifest = {
     merge: { via: 'mergeState' },
     verbs: [
       { id: 'import-qdpx', label: 'REFI-QDA / QDPX project (.qdpx)…', run: 'parseQdpx', category: 'import', needsFile: { extensions: ['.qdpx'] }, group: 'Qualitative' },
-      { id: 'export-qdpx', label: 'REFI-QDA / QDPX project (.qdpx)…', run: 'exportQdpx', category: 'export', group: 'Qualitative' },
+      { id: 'export-qdpx', label: 'REFI-QDA / QDPX project (.qdpx)…', run: 'exportQdpx', category: 'export', extensions: ['.qdpx'], group: 'Qualitative' },
       // A real file pair for the codebook alone, alongside the whole-project QDPX, and
       // BOTH in the File menus — an asymmetry here is just confusing (the owner spotted
       // it immediately: "odd that export lives under File ▸ Export but import is a
       // button in the workspace"). The compute frame can write item records
       // (core/loader.js:523 exposes put and remove, not only list), so the import verb
       // has no reason to live anywhere else.
-      { id: 'export-codebook-csv', label: 'Codebook (.csv)…', run: 'exportCodebookCsv', category: 'export', group: 'Qualitative' },
+      { id: 'export-codebook-csv', label: 'Codebook (.csv)…', run: 'exportCodebookCsv', category: 'export', extensions: ['.csv'], group: 'Qualitative' },
       { id: 'import-codebook-csv', label: 'Codebook (.csv)…', run: 'importCodebookCsv', category: 'import', needsFile: { extensions: ['.csv', '.txt', '.tsv'] }, group: 'Qualitative' },
     ],
   }],
@@ -5849,11 +5849,23 @@ export async function exportQdpx(app) {
 
   const sourceEls = [];
   const files = []; // ZIP entries for Sources/
-  for (const r of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
     const rid = String(r.__rid);
-    const segs = byDoc.get(rid);
-    if (!segs || !segs.length) continue; // only export coded documents
-    const label = state.labelColumn && r[state.labelColumn] != null ? String(r[state.labelColumn]) : `Document ${rid}`;
+    // EVERY document travels, coded or not. This used to `continue` on an uncoded row
+    // ("only export coded documents"), so a 12-row corpus with 5 coded rows arrived in
+    // NVivo as a 5-document project — the uncoded material, which is most of what a
+    // project IS until it has been worked through, simply was not in the file. A QDPX
+    // is the whole project, not a report of its findings.
+    const segs = byDoc.get(rid) ?? [];
+    // `Label by: Row number` is the pane's default and means `labelColumn === null`.
+    // The fallback then has to BE the row number: it was the raw `__rid`, an internal
+    // key, so documents reached NVivo named "Document 1000000001". The number here is
+    // the row's position in the same list the pane numbers, so the names match what
+    // the user was looking at when they coded.
+    const label = state.labelColumn && r[state.labelColumn] != null
+      ? String(r[state.labelColumn])
+      : `Document ${i + 1}`;
     const cell = String(r[state.textColumn] ?? '');
     const refs = parseMediaRefs(cell);
     const guid = qdpxUuid();

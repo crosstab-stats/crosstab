@@ -223,7 +223,13 @@ export class PluginActions {
             id: `${id}:${verb.id}`,
             label: verb.label,
             order: verb.order,
-            extensions: verb.needsFile?.extensions,
+            // What this verb WRITES. Read from `verb.extensions`, not `needsFile` —
+            // `needsFile` says what an IMPORT verb consumes, and an export verb never
+            // has one, so this was `undefined` for every workspace exporter ever
+            // registered. Save As then offered no extension and the browser named the
+            // file from its MIME type: a QDPX export arrived as `.zip`, which the
+            // QDPX importer's own `.qdpx` filter then hid from the user.
+            extensions: verb.extensions,
             group: verb.group,
             export: (req) =>
               this.#bridge(this.#exporters, req.ticket, () => this.#loader.invoke(id, verb.run, [])),

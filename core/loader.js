@@ -368,6 +368,12 @@ function probeServices() {
  *   file picker synchronously on the click (preserving user activation) and passes
  *   the `File` to the verb function. Required for any verb that consumes a file —
  *   the browser's activation rule prevents the plugin from opening its own picker.
+ * @property {string[]} [extensions] - For `category: 'export'`: the file extensions
+ *   this verb WRITES, e.g. `['.qdpx']`. The first one is the extension Save As puts
+ *   on the file. Declare it or the file is saved with none, and the browser then
+ *   names it from the MIME type — a `.qdpx` export landed as `.zip`, invisible to
+ *   the matching importer's own `.qdpx` filter. (Import verbs declare what they READ
+ *   via `needsFile.extensions`; these are different directions, not one field.)
  * @property {Array<InputDecl>} [inputs] - Optional host-gathered inputs (variable
  *   pickers, number fields, etc.) collected before invoking the verb. Most workspace
  *   verbs gather their own inputs via `app.ui.*`; use this for the rare case where
