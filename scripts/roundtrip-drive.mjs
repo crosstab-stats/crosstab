@@ -389,6 +389,9 @@ function codecAdapter({ label, match, plugin, ext, expected = [], ignoreColumns 
   };
 }
 
+/** Segment ids the QDPX seed created, so an imported one can be recognised as new. */
+const qdpxSeeded = new Set();
+
 export const ADAPTERS = {
   // A plain grid of text. It carries no metadata of any kind, which is the whole of
   // what it costs — and `""` is indistinguishable from an absent field, so the empty
@@ -459,6 +462,7 @@ export const ADAPTERS = {
         const text = String(rows[ri].response);
         const at = text.indexOf(needle);
         if (at < 0) throw new Error(`fixture drift: "${needle}" is not in row ${ri}`);
+        qdpxSeeded.add(`rt_s${k}`); // so the import can be told from the seed, below
         await ct.itemStore.put(OWNER, 'segments', `rt_s${k}`, {
           doc: String(rows[ri].__rid),
           codeId,
@@ -484,7 +488,12 @@ export const ADAPTERS = {
       const tab = [...document.querySelectorAll('button.tab')].find((b) => /Coding/i.test(b.textContent));
       if (!tab) throw new Error('no Coding tab — is builtin-caqdas activated?');
       tab.click();
-      await until(() => ct.itemStore.list(OWNER, 'segments').length > 0, { tries: 24, every: 500 });
+      // Wait for a segment the SEED did not make. `length > 0` was true before the
+      // import even started - the seeded codings are still in the store - so it waited
+      // for nothing and left the comparison to a bare sleep. Same mistake as the bundle
+      // open, found by looking for it after that one.
+      await until(() => ct.itemStore.list(OWNER, 'segments').some((r) => !qdpxSeeded.has(r.id)),
+        { tries: 24, every: 500 });
       await sleep(1000); // let the debounced save flush before reading the store
     },
     /** The import restores the documents column's own name from the archive. */
@@ -674,27 +683,21 @@ export async function runBundle(ct, { keep = false } = {}) {
 
   mark('bundle: snapshot after');
   const after = await snapshotProject(ct);
+  // Drop the open's own confirmation line. It is the signal this harness waits on, so it
+  // is always present afterwards and never present before, and counting it would report a
+  // block the bundle did not carry.
+  after.outputs = (after.outputs ?? []).filter((o) => !/Opened project bundle/.test(o));
 
   const result = diffProjects(before, after, {
     // The bundle is OUR format and claims to be a faithful clone, so nothing about the
     // DATA is declared — anything reported there is a defect, not a cost of the format.
     //
-    // ONE declaration, and it is a GAP in the bundle rather than a cost of the format.
-    //
-    // Opening a `.crosstab` does not restore the Output pane, while opening the SAME
-    // project from browser storage does — verified both ways: reopened from storage the
-    // analysis comes back (section + table), opened from the bundle the pane is empty.
-    // The bundle is not missing the information: its log carries the `runAnalysis` ops
-    // (2 of them in this fixture), so the recipe travels and only the replay is absent.
-    //
-    // The practical shape of it: hand someone a bundle and they get the data, the
-    // codebook, the codings and the history, and an empty Output where you had results.
-    // That sits awkwardly beside the project's own rule that saved output must outlive
-    // whatever drew it — and the bundle is the SHARING format — but whether a bundle
-    // should carry results or just the recipe to regenerate them is a product decision,
-    // not one to settle inside a test harness. Declared so the adapter is honest about
-    // it; the day it is fixed this reports `stale-expectation` and asks to be removed.
-    expected: [{ kind: 'outputs' }],
+    // Nothing declared. The bundle now carries `output` alongside the log, so the
+    // results come back with the project — and the chart adjustments with them, since
+    // a chart's view lives in its output block. This was declared as a gap until
+    // 2026-12-01; the declaration asked to be removed the moment it was fixed, which is
+    // what `stale-expectation` is for.
+    expected: [],
     datasetOpts: {},
   });
   if (!keep) await cleanUp(ct);
@@ -749,15 +752,31 @@ async function exportBundleThroughManager(ct) {
 async function openBundleThroughManager(ct, bytes) {
   const restore = stubFileDialog(bytes, 'roundtrip.crosstab', 'application/zip');
   try {
-    const before = projectName(ct);
     const dlg = await openManager('Open');
-    const row = [...dlg.querySelectorAll('button, li')].find((e) => /Project bundle/.test(e.textContent));
-    if (!row) throw new Error('no Project bundle row on the Open rail');
-    row.click();
-    // Opening REPLACES the project, so the tell is the name changing — or, if the
-    // bundle happens to carry the same name, the datasets being rebuilt underneath.
-    await until(() => projectName(ct) !== before || ct.datasets.list().length > 0,
-      { tries: 240, every: 500 });
+    // TWO clicks, not one. The rail item only SELECTS the provider; the thing that opens
+    // a file is the button in the pane it reveals. Clicking the rail alone is silent and
+    // harmless-looking, which is exactly how this harness spent its first runs reporting
+    // a clean bundle round trip while never opening the bundle at all.
+    const rail = [...dlg.querySelectorAll('button.ctpm__railitem')].find((e) => /Project bundle/.test(e.textContent));
+    if (!rail) throw new Error('no Project bundle item on the Open rail');
+    rail.click();
+    await sleep(600);
+    const pick = await until(
+      () => [...dlg.querySelectorAll('button.proj__add')].find((b) => /\.crosstab/.test(b.textContent)),
+      { tries: 20 },
+    );
+    if (!pick) throw new Error('the Project bundle pane has no "Choose a .crosstab file" button');
+    pick.click();
+    // Wait for the HANDLER'S OWN confirmation, which it appends only after openBundle has
+    // resolved. Every other tell available here can be true before anything happens: the
+    // project name may match the bundle's, and `datasets.length > 0` is true of the very
+    // project being replaced. A vacuous condition in this spot does not fail the run, it
+    // passes it.
+    const opened = await until(
+      () => (ct.results.getModel() ?? []).some((b) => /Opened project bundle/.test(String(b.html ?? b.text ?? ''))),
+      { tries: 240, every: 500 },
+    );
+    if (!opened) throw new Error('the bundle never opened (no confirmation in Output)');
     await sleep(2500); // the log replays after the name lands
     for (const d of document.querySelectorAll('dialog')) if (d.open) closeDialog(d, 'cancel');
   } finally {
