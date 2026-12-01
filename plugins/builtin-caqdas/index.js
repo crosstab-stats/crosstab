@@ -3447,6 +3447,13 @@ export const workspace = {
         targetFor: (doc) => docTarget(dsId, state.textColumn, doc.rid),
         textRef: (text, a, b) => app.anchors.text(text, a, b),
         mediaRef: (sel, assetId) => app.anchors.media(sel, assetId),
+        // The book the Coding tab is showing. `adoptIntoCodebook` has already run for
+        // this session, so codes arriving now have to be placed as they are created or
+        // they land in no book and the codebook panel renders empty.
+        codebookId: state.codebookId,
+        // Minted here so a coding is identified the same way a locally-made one is —
+        // `save()` skips anything without an id.
+        newId: () => uid('s'),
       });
       // Codes FIRST: the segments reference them, and `save()` writes both collections
       // in one pass, so a code has to exist in `state` before its codings do.
@@ -3991,7 +3998,14 @@ export async function resolveImportedCodings(pending, docs, haveCodeIds = new Se
   if (!pending || typeof pending !== 'object') return out;
 
   for (const c of Array.isArray(pending.codes) ? pending.codes : []) {
-    if (c && c.id && !haveCodeIds.has(c.id)) out.codes.push(c);
+    // `codebookId` is what puts a code in the book the Coding tab is showing. Imported
+    // codes arrived without one, so they persisted but were invisible: the codebook
+    // panel was empty after an import until the user clicked the book in the sidebar.
+    // `adoptIntoCodebook` only runs on LOAD, so a code pushed into a live session after
+    // it had already run was never adopted.
+    if (c && c.id && !haveCodeIds.has(c.id)) {
+      out.codes.push(ctx.codebookId ? { ...c, codebookId: c.codebookId ?? ctx.codebookId } : c);
+    }
   }
   const known = new Set([...haveCodeIds, ...out.codes.map((c) => c.id)]);
 
@@ -4010,6 +4024,13 @@ export async function resolveImportedCodings(pending, docs, haveCodeIds = new Se
     // position-only anchor that reports itself as unverifiable rather than pretending.
     const target = ctx.targetFor ? ctx.targetFor(doc) : null;
     const wrap = (ref) => (target && ref ? { kind: 'cell', target, ref } : undefined);
+    // EVERY imported coding gets an id, exactly as a locally-made one does via
+    // `authored()`. Without it `save()` — which filters `arr.filter((x) => x && x.id)`
+    // — discarded all of them: they were pushed into the live state, so the document
+    // list showed their markers and the session looked right, and nothing reached the
+    // item store. The whole codebook survived an import while every coding under it
+    // quietly did not, which is the one thing QDPX exists to carry.
+    const mint = ctx.newId ?? (() => uid('s'));
     if (pc.type === 'text') {
       const start = pc.data.start | 0;
       const end = pc.data.end | 0;
@@ -4018,21 +4039,21 @@ export async function resolveImportedCodings(pending, docs, haveCodeIds = new Se
       const ref = ctx.textRef
         ? await ctx.textRef(full, start, end)
         : { selectors: [{ kind: 'text-position', start, end }] };
-      out.segments.push({ doc: doc.rid, codeId: pc.codeId, anchor: wrap(ref), quote, memo });
+      out.segments.push({ id: mint(), doc: doc.rid, codeId: pc.codeId, anchor: wrap(ref), quote, memo });
     } else if (pc.type === 'region') {
       const g = pc.data;
       const box = { x: round4(g.x), y: round4(g.y), w: round4(g.w), h: round4(g.h) };
       const ref = ctx.mediaRef
         ? await ctx.mediaRef({ kind: 'rect', ...box }, doc.refs?.[0] ?? null)
         : { selectors: [{ kind: 'rect', ...box }] };
-      out.segments.push({ doc: doc.rid, codeId: pc.codeId, region: box, anchor: wrap(ref), quote: regionLabel(g), memo });
+      out.segments.push({ id: mint(), doc: doc.rid, codeId: pc.codeId, region: box, anchor: wrap(ref), quote: regionLabel(g), memo });
     } else if (pc.type === 'time') {
       const tStart = round3(pc.data.tStart);
       const tEnd = round3(pc.data.tEnd);
       const ref = ctx.mediaRef
         ? await ctx.mediaRef({ kind: 'time-span', tStart, tEnd }, doc.refs?.[0] ?? null)
         : { selectors: [{ kind: 'time-span', tStart, tEnd }] };
-      out.segments.push({ doc: doc.rid, codeId: pc.codeId, tStart, tEnd, anchor: wrap(ref), quote: timeLabel(pc.data.tStart, pc.data.tEnd), memo });
+      out.segments.push({ id: mint(), doc: doc.rid, codeId: pc.codeId, tStart, tEnd, anchor: wrap(ref), quote: timeLabel(pc.data.tStart, pc.data.tEnd), memo });
     } else {
       out.dropped++;
     }
@@ -6072,9 +6093,18 @@ export async function parseQdpx(app, { name, file }) {
   }
   if (!names.length) throw new Error('No text/image/audio/video sources found in the QDPX project.');
 
+  // The labels were each other's: the column holding a document's NAME was labelled
+  // "Source" and the one holding its TEXT was labelled "Document". (The column names
+  // themselves are load-bearing — the blob below points `textColumn`/`labelColumn` at
+  // them — so they stay, and only the human-facing labels are corrected.)
+  //
+  // Carrying the ORIGINAL column names through a round trip, and with them any other
+  // columns the dataset had, needs `<Variables>`/`<Cases>` in the archive, which this
+  // exporter does not yet write. Until it does, a round trip keeps the documents and
+  // the coding and loses everything beside them.
   const variables = [
-    { name: 'name', type: 'string', measurementLevel: 'nominal', label: 'Source' },
-    { name: 'source', type: 'string', measurementLevel: 'nominal', label: 'Document' },
+    { name: 'name', type: 'string', measurementLevel: 'nominal', label: 'Document name' },
+    { name: 'source', type: 'string', measurementLevel: 'nominal', label: 'Document text' },
   ];
   const projName = doc.documentElement.getAttribute('name') || String(name || '').replace(/\.[^.]+$/, '') || 'Imported coding';
   // Create the dataset WITHOUT activating, attach the coding blob, THEN switch to it —

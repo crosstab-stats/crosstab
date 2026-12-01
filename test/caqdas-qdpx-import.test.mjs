@@ -218,3 +218,62 @@ test('the exported project is not named after the label column', () => {
   // One constant for the name in the XML and the name on disk, so they cannot disagree.
   assert.match(exp, /filename: QDPX_FILE/);
 });
+
+// --- what an imported coding needs in order to still be there tomorrow ------------
+//
+// Reported after a full round trip through our own export (2026-12-01): the documents
+// and the codebook came back, the document list even showed the coding markers — and
+// the codes read 0 references, with "No passages carry this code yet."
+//
+// Both halves were in this function:
+//
+//  1. A segment was pushed with no `id`. `save()` filters `arr.filter((x) => x && x.id)`
+//     before writing, so EVERY imported coding was discarded on the way to the item
+//     store. They were in the live state, so the session rendered them and looked
+//     right; nothing was persisted. A locally-made coding gets its id from `authored()`
+//     — the import path simply never had an equivalent.
+//  2. An imported code was pushed with no `codebookId`. `adoptIntoCodebook` assigns one
+//     on LOAD, and this runs after that, so the codes belonged to no book and the
+//     codebook panel rendered empty until the user clicked the book in the sidebar.
+//
+// The tests above all passed throughout, because none of them asked for an id — which
+// is the thing to learn here: "it came back from the function" is not "it was saved".
+
+test('THE BUG: every imported coding carries an id, or save() silently drops it', async () => {
+  const { segments } = await resolveImportedCodings({
+    codes: CODES,
+    codings: [
+      { row: 0, codeId: 'c_a', type: 'text', data: { start: 0, end: 3 } },
+      { row: 2, codeId: 'c_b', type: 'region', data: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } },
+      { row: 1, codeId: 'c_a', type: 'time', data: { tStart: 1.5, tEnd: 9.25 } },
+    ],
+  }, DOCS);
+  assert.equal(segments.length, 3);
+  for (const s of segments) {
+    assert.ok(s.id, `a ${s.region ? 'region' : s.tStart != null ? 'time' : 'text'} coding has no id — save() will skip it`);
+  }
+  assert.equal(new Set(segments.map((s) => s.id)).size, 3, 'ids collide, so codings overwrite each other');
+});
+
+test('the caller can mint ids, so they match how the session makes them', async () => {
+  let n = 0;
+  const { segments } = await resolveImportedCodings(
+    { codes: CODES, codings: [{ row: 0, codeId: 'c_a', type: 'text', data: { start: 0, end: 3 } }] },
+    DOCS, new Set(), { newId: () => `s_fixed_${n++}` },
+  );
+  assert.equal(segments[0].id, 's_fixed_0');
+});
+
+test('THE OTHER BUG: imported codes join the book the Coding tab is showing', async () => {
+  const { codes } = await resolveImportedCodings({ codes: CODES, codings: [] }, DOCS, new Set(), { codebookId: 'b_active' });
+  assert.deepEqual(codes.map((c) => c.codebookId), ['b_active', 'b_active'],
+    'a code in no book is invisible in the codebook panel');
+});
+
+test('a code that already names a book keeps it', async () => {
+  const { codes } = await resolveImportedCodings(
+    { codes: [{ ...CODES[0], codebookId: 'b_its_own' }], codings: [] },
+    DOCS, new Set(), { codebookId: 'b_active' },
+  );
+  assert.equal(codes[0].codebookId, 'b_its_own');
+});
