@@ -13,6 +13,10 @@
  *   analysis/<ds>.transforms.json   the transform log (what was done), replayable
  *   README.md                  what it is + how to open each part without CrossTab
  *
+ * The manifest also carries `output` — the results as the project file saves them, so a
+ * recipient sees every table and figure immediately, whether or not they have the plugin
+ * that drew it.
+ *
  * v1: export (this file) is read-only — it can't corrupt a project. Import + the
  * reproducible analysis.R / output report.html are follow-ups.
  */
@@ -96,6 +100,24 @@ export async function exportProjectBundle({ datasets, bundle = null, projectName
     activeId: bundle?.activeId ?? (index[0]?.id ?? null),
     log,
     datasetMeta: bundle?.datasetMeta ?? null,
+    // The RESULTS, as the project file has always saved them: each block's model, its
+    // view (the user's own adjustments), and the last-rendered SVG.
+    //
+    // The bundle used to be the one save path that dropped these, so a shared project
+    // opened to an empty Output pane — and the chart adjustments nobody can regenerate
+    // for you went with it. Carrying the log as well as the output is not redundant,
+    // because the two answer different questions:
+    //
+    //   the log     lets anyone WITH the plugin re-run and keep editing
+    //   the output  lets EVERYONE see the figure, plugin or no plugin
+    //
+    // The receiver without the plugin lands in the `frozen` chart mode that already
+    // exists — the saved figure, visible, quotable and exportable, with a line naming
+    // what to activate to edit it (`kindProvider`, stamped at write time). That is the
+    // settled rule rather than a new one: editability is a plugin CAPABILITY, not a
+    // property of the output (owner, 2026-08-06), so a frozen chart is the FINISHED
+    // state and not a degradation to engineer away.
+    output: bundle?.output ?? [],
     // The human/external index (derived data files) — for reading without CrossTab.
     datasets: index,
     // The active analysis/plugin set, so opening the bundle restores the same
@@ -179,6 +201,10 @@ export function importProjectBundle(buf) {
       log,
       activePlugins: plugins.map((p) => p.id).filter(Boolean),
       datasetMeta: manifest.datasetMeta ?? null,
+      // `openBundle` already hands this to `applyOutput`; before the exporter wrote it,
+      // that call simply got an empty array every time. A v1 bundle, or one written
+      // before this, has none — and `[]` is then exactly right.
+      output: Array.isArray(manifest.output) ? manifest.output : [],
       // Preserve the collab identity so the imported copy shares a room with the origin (#148).
       collabId: manifest.collabId ?? null,
       collabSecret: manifest.collabSecret ?? null,
@@ -235,10 +261,17 @@ in a standard format you can open without CrossTab.
   category), measurement level, and missing-value descriptors.
 - **analysis/*.transforms.json** — the transform steps applied (recode, compute,
   filter, …), in order.
-- **manifest.json** — project name, export date, the dataset index, and the list
-  of analyses/plugins that were active (so re-opening in CrossTab restores them, and
-  warns about any you don't have installed).
+- **manifest.json** — project name, export date, the dataset index, the list of
+  analyses/plugins that were active (so re-opening in CrossTab restores them, and warns
+  about any you don't have installed), and the saved **output**: every table and figure
+  as it stood, each chart carrying the SVG that was drawn for it.
 
 Re-open the whole thing in CrossTab, or use any single part on its own. Your work
 is yours — no lock-in.
+
+**On charts and plugins.** The figures are in here twice over, on purpose. The output
+holds what was drawn, so you can see and export every figure even if you do not have the
+plugin that made it. The log holds how it was made, so anyone who DOES have that plugin
+can re-run it and keep editing. A chart whose plugin you are missing shows as the saved
+figure with a note naming what to install.
 `;
