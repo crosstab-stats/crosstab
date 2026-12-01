@@ -99,6 +99,12 @@ export async function readNdjson(app, { select } = {}) {
     // JSON carries its own types. Anything that is not a number is text, including a
     // boolean and including `null` (which the shared missing rule catches first anyway).
     numeric: (v) => typeof v === 'number',
+    // `""` is a VALUE in JSON, not an absence — the format spells the two differently
+    // and a reader that collapses them throws away something the file took care to say.
+    // Found by the round-trip harness: an empty string went out as `""` and came back as
+    // null, because the shared rule was written for delimited text, where `a,,b` and
+    // `a,"",b` are the same bytes and an empty field can only mean absent.
+    emptyIsMissing: false,
     scanRows: (onRow, ctx) => scan(app, size, (obj) => {
       if (ctx.pass === 1) {
         for (const k of Object.keys(obj)) {

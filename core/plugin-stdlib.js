@@ -1264,20 +1264,35 @@ const MAX_CANDIDATES = 12;
  * @param {object} [opts]
  * @param {number} [opts.columns] - Width, if known; otherwise taken from the first row.
  * @param {(v: any) => boolean} [opts.numeric] - Does this value count as a number?
+ * @param {boolean} [opts.emptyIsMissing=true] - Does `''` mean "no value"?
+ *
+ *   **True for delimited text, false for formats with a real null.** In CSV, `a,,b` and
+ *   `a,"",b` are the same bytes to every reader alive, so an empty field can only mean
+ *   absent. JSON says `""` and `null` in different words, and so does Parquet — and
+ *   collapsing them there discards something the file took care to state. The default
+ *   is the CSV answer because most callers are delimited text; JSON opts out.
  * @returns {{observeRow: (values: any[]) => void, rows: () => number, width: () => number,
  *            proposal: () => object, decide: (accepted: Iterable<string>) => object}}
  */
-export function createTypeScan({ columns = 0, numeric = (v) => Number.isFinite(Number(v)) } = {}) {
+export function createTypeScan({
+  columns = 0,
+  numeric = (v) => Number.isFinite(Number(v)),
+  emptyIsMissing = true,
+} = {}) {
   /** per column: distinct non-numeric values → count, or null once there were too many */
   let blockers = columns ? Array.from({ length: columns }, () => new Map()) : null;
   let hasNumber = columns ? new Array(columns).fill(false) : null;
   let seen = columns ? new Array(columns).fill(false) : null;
+  /** per column: did a real empty string appear? Tracked apart from `blockers` so it can
+   * stop a column being typed numeric WITHOUT being offered as a missing code — "" is a
+   * value here, not a sentinel someone typed to mean one. */
+  let hasEmpty = columns ? new Array(columns).fill(false) : null;
   let width = columns;
   let rowCount = 0;
 
   const widen = (n) => {
-    if (!blockers) { blockers = []; hasNumber = []; seen = []; width = 0; }
-    for (let c = width; c < n; c++) { blockers.push(new Map()); hasNumber.push(false); seen.push(false); }
+    if (!blockers) { blockers = []; hasNumber = []; seen = []; hasEmpty = []; width = 0; }
+    for (let c = width; c < n; c++) { blockers.push(new Map()); hasNumber.push(false); seen.push(false); hasEmpty.push(false); }
     if (n > width) width = n;
   };
 
@@ -1288,7 +1303,15 @@ export function createTypeScan({ columns = 0, numeric = (v) => Number.isFinite(N
       rowCount += 1;
       for (let c = 0; c < width && c < values.length; c++) {
         const v = values[c];
-        if (v === '' || v === undefined || v === null) continue;
+        if (v === undefined || v === null) continue;
+        if (v === '') {
+          if (emptyIsMissing) continue;
+          // A real empty string: it is data, so the column cannot be numeric (otherwise
+          // `Number('')` would store it as 0 — a value nobody wrote).
+          hasEmpty[c] = true;
+          seen[c] = true;
+          continue;
+        }
         seen[c] = true;
         if (numeric(v)) { hasNumber[c] = true; continue; }
         const b = blockers[c];
@@ -1367,7 +1390,7 @@ export function createTypeScan({ columns = 0, numeric = (v) => Number.isFinite(N
       const isNumeric = [];
       for (let c = 0; c < width; c++) {
         const b = blockers[c];
-        isNumeric.push(!!(b && seen[c] && [...b.keys()].every((v) => codes.has(v))));
+        isNumeric.push(!!(b && seen[c] && !hasEmpty[c] && [...b.keys()].every((v) => codes.has(v))));
       }
       const live = codes.size ? codes : null;
       return {
@@ -1377,7 +1400,9 @@ export function createTypeScan({ columns = 0, numeric = (v) => Number.isFinite(N
         // stayed text: the host was asked whether the value means missing and said yes,
         // and storing it as data in one column while striking it out in the next would
         // be incoherent.
-        isMissing: (v) => v === '' || v === undefined || v === null || (live !== null && live.has(String(v))),
+        isMissing: (v) => v === undefined || v === null
+          || (emptyIsMissing && v === '')
+          || (live !== null && live.has(String(v))),
       };
     },
   };
@@ -1501,6 +1526,9 @@ export async function ingestTable(app, {
   scanRows,
   header = 'first-row',
   numeric,
+  // See createTypeScan: true for delimited text, false for a format that distinguishes
+  // "" from null. Defaulted to the CSV answer, since most callers are CSV-shaped.
+  emptyIsMissing = true,
   toText,
   select = null,
   rowCount = null,
@@ -1526,7 +1554,7 @@ export async function ingestTable(app, {
   emitCells = 1_000_000,
 } = {}) {
   const fromFirstRow = header === 'first-row';
-  const numericOpt = numeric ? { numeric } : {};
+  const numericOpt = { ...(numeric ? { numeric } : {}), emptyIsMissing };
   const asText = toText ?? ((v) => (typeof v === 'string' ? v : String(v)));
   const skip = (values) => dropSingleEmptyRow && values.length === 1 && values[0] === '';
 

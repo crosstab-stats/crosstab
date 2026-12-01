@@ -251,3 +251,51 @@ test('an empty file says so rather than importing nothing', async () => {
   await assert.rejects(() => run(''), /no columns found/);
   await assert.rejects(() => run('\n\n'), /no columns found/);
 });
+
+// =============================================================================
+// "" is a value, not an absence
+// =============================================================================
+//
+// Found by the round-trip harness: an empty string went out as `""` and came back as
+// null. The shared ingest rule counted `''` as missing for every format, which is the
+// right answer for delimited text — in CSV, `a,,b` and `a,"",b` are the same bytes and
+// an empty field can only mean absent — and the wrong one for JSON, which says `""` and
+// `null` in different words. A format we claim to support does not get to quietly
+// discard a distinction it makes.
+
+test('THE BUG: an empty string survives, and is not turned into null', async () => {
+  const r = await run(lines({ a: 'x' }, { a: '' }, { a: 'y' }));
+  assert.deepEqual(r.columns.a, ['x', '', 'y']);
+});
+
+test('null still means missing, and so does an absent key', async () => {
+  const r = await run(lines({ a: 'x' }, { a: null }, { b: 1 }));
+  assert.deepEqual(r.columns.a, ['x', null, null], 'both absences stay absences');
+});
+
+test('the two are told apart in the SAME column', async () => {
+  // The whole point: a reader that collapses them cannot produce this.
+  const r = await run(lines({ a: '' }, { a: null }));
+  assert.deepEqual(r.columns.a, ['', null]);
+});
+
+test('an empty string keeps a numeric column from silently becoming zero', async () => {
+  // `Number('')` is 0. Typing this column numeric would store a 0 nobody wrote — which
+  // is worse than the bug being fixed, so "" blocks the numeric verdict.
+  const r = await run(lines({ n: 1 }, { n: 2 }, { n: '' }));
+  assert.equal(r.types.n, 'string', 'a column holding "" is text');
+  assert.deepEqual(r.columns.n, ['1', '2', '']);
+});
+
+test('…but "" is never OFFERED as a missing code', async () => {
+  // It is a value, not a sentinel someone typed to mean one. Proposing it would invite
+  // the user to re-break this from the dialog.
+  const r = await run(lines({ n: 1 }, { n: '' }, { n: 'NA' }));
+  const offered = (r.proposals[0]?.candidates ?? []).map((c) => c.value);
+  assert.ok(!offered.includes(''), 'the empty string must not appear in the codes prompt');
+});
+
+test('a column of nothing but empty strings is still a column of values', async () => {
+  const r = await run(lines({ a: '' }, { a: '' }));
+  assert.deepEqual(r.columns.a, ['', '']);
+});

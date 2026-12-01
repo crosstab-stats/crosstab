@@ -335,10 +335,10 @@ export const ADAPTERS = {
       { kind: 'values', column: 'response', detail: '"" → null' },
     ],
   }),
-  // JSON per line. Values keep their JSON types, so numbers stay numbers — but the
-  // records carry no schema, so everything about a COLUMN is lost. The empty string is
-  // the interesting one: JSON can say `""`, and this still returns null, so unlike CSV
-  // that is OUR behaviour rather than the format's. Declared, and worth fixing.
+  // JSON per line. Values keep their JSON types, and `""` now survives as itself — JSON
+  // says `""` and `null` in different words, and the shared ingest rule used to collapse
+  // them because it was written for delimited text. What is still lost is everything
+  // about a COLUMN: a stream of records carries no schema to put it in.
   ndjson: codecAdapter({
     label: 'NDJSON', match: 'NDJSON', plugin: './plugins/builtin-ndjson-codec/index.js', ext: '.ndjson',
     expected: [
@@ -347,22 +347,14 @@ export const ADAPTERS = {
       { kind: 'missing-values' },
       { kind: 'type', column: 'site', detail: 'factor → numeric' },
       { kind: 'measurement', column: 'site' },
-      { kind: 'values', column: 'response', detail: '"" → null' },
     ],
   }),
-  // A typed, columnar format — so the empty string survives and the types do, but
-  // measurement level goes for EVERY column. Parquet has a key-value metadata block
-  // that could carry labels, value labels and measure; we do not write one yet, so
-  // these are our omissions rather than the format's limits.
+  // LOSSLESS. Parquet carries the types in its schema and everything else in the
+  // footer's key-value metadata block, which is what that block is for — pandas and
+  // Arrow use it for their own. No expectations: anything this reports is a regression.
   parquet: codecAdapter({
     label: 'Parquet', match: 'Parquet', plugin: './plugins/builtin-parquet-codec/index.js', ext: '.parquet',
-    expected: [
-      { kind: 'label' },
-      { kind: 'value-labels' },
-      { kind: 'missing-values' },
-      { kind: 'measurement' },
-      { kind: 'type', column: 'site', detail: 'factor → string' },
-    ],
+    expected: [],
   }),
   // LOSSLESS, and the only one. Labels, value labels, user-missing codes, measurement
   // level, types, and the empty string all survive. No expectations: anything this

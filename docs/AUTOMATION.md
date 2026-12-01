@@ -343,11 +343,16 @@ Measured, not assumed — one run per format against the fixture, declared in
 | format | what it loses |
 |---|---|
 | **SPSS `.sav`** | **nothing** |
+| **Parquet** | **nothing** — variable metadata rides in the footer's `key_value_metadata`, which is what that block is for |
 | Stata `.dta` | measurement level (no such concept); user-missing codes (Stata uses `.a`–`.z` sentinels, not declared codes) |
-| Parquet | labels, value labels, measurement level, factor→string. Parquet HAS a key-value metadata block that could carry all of these; we do not write one yet |
-| NDJSON | labels, value labels, user-missing, factor→numeric, and `""` → null. JSON can express `""`, so that last one is ours to fix, not the format's |
-| CSV | the same, plus it has nowhere to put metadata at all |
+| NDJSON | everything about a COLUMN — labels, value labels, user-missing, factor→numeric. A stream of records has no schema to put them in. Values themselves survive, `""` included |
+| CSV | the same, and it has nowhere to put metadata at all. `""` also returns as null: in `a,,b` versus `a,"",b` the bytes are identical, so an empty field can only mean absent |
 | QDPX | factor→string and value labels (no value-label map in REFI-QDA); user-missing codes |
+
+Two entries moved out of this table rather than staying in it. Parquet's losses were
+**ours, not the format's** — it has a metadata block and we were not writing one — and
+NDJSON's `""` → null came from a shared ingest rule written for delimited text. A loss
+is only acceptable when the format genuinely cannot express the thing.
 
 Excel is READ-ONLY — the codec declares no `write`, so there is no round trip to run.
 The `.crosstab` project bundle goes through save/load rather than a codec and has no

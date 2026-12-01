@@ -63,6 +63,84 @@ async function importAsset(source) {
   }
 }
 
+/**
+ * The footer key our variable metadata travels under, and the shape of it.
+ *
+ * Parquet files carry a `key_value_metadata` block in the footer precisely so a writer
+ * can record what the type system cannot — pandas uses it for its own `pandas` key, and
+ * Arrow for `ARROW:schema`. We were writing nothing, so a dataset exported to Parquet
+ * came back with no variable labels, no value labels, no measurement level and no
+ * user-missing codes: everything a Parquet reader cannot infer, dropped on a format
+ * that has somewhere to put it.
+ *
+ * One key, one JSON document, versioned. Every other reader ignores it, and a file from
+ * pandas or DuckDB simply has none — in which case nothing below runs and the import is
+ * exactly what it was.
+ */
+const CT_META_KEY = 'crosstab';
+const CT_META_VERSION = 1;
+
+/** The fields worth carrying. Values are the dataset's, not re-derived. */
+function crosstabMetadata(meta) {
+  const variables = meta.map((m) => {
+    const out = { name: m.name, type: m.type };
+    if (m.label) out.label = m.label;
+    if (m.measurementLevel) out.measurementLevel = m.measurementLevel;
+    if (m.valueLabels && Object.keys(m.valueLabels).length) out.valueLabels = m.valueLabels;
+    if (Array.isArray(m.missingValues) && m.missingValues.length) out.missingValues = m.missingValues;
+    if (Array.isArray(m.missingRanges) && m.missingRanges.length) out.missingRanges = m.missingRanges;
+    return out;
+  });
+  return JSON.stringify({ version: CT_META_VERSION, variables });
+}
+
+/**
+ * Read our block back, if this file has one. Anything unexpected returns null and the
+ * import proceeds on the footer's types alone — a foreign file must never be made worse
+ * by a key it does not have, and a malformed one of ours must not fail an import that
+ * would otherwise work.
+ */
+export function readCrosstabMetadata(metadata) {
+  const kv = metadata?.key_value_metadata;
+  if (!Array.isArray(kv)) return null;
+  const entry = kv.find((e) => e && e.key === CT_META_KEY);
+  if (!entry || typeof entry.value !== 'string') return null;
+  try {
+    const doc = JSON.parse(entry.value);
+    if (!doc || doc.version !== CT_META_VERSION || !Array.isArray(doc.variables)) return null;
+    const byName = new Map();
+    for (const v of doc.variables) if (v && typeof v.name === 'string') byName.set(v.name, v);
+    return byName.size ? byName : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Merge what the file recorded into the variables the footer declared.
+ *
+ * The footer stays the authority on STORAGE — it is what the bytes actually are — so a
+ * recorded type only applies when it is a refinement of the same storage: `factor` over
+ * a string column is the categorical the writer had, where `numeric` over a string
+ * column would be a claim the bytes contradict.
+ */
+export function applyCrosstabMetadata(variables, byName) {
+  if (!byName) return variables;
+  return variables.map((v) => {
+    const rec = byName.get(v.name);
+    if (!rec) return v;
+    const out = { ...v };
+    if (rec.label) out.label = rec.label;
+    if (rec.measurementLevel) out.measurementLevel = rec.measurementLevel;
+    if (rec.valueLabels && Object.keys(rec.valueLabels).length) out.valueLabels = rec.valueLabels;
+    if (Array.isArray(rec.missingValues) && rec.missingValues.length) out.missingValues = rec.missingValues;
+    if (Array.isArray(rec.missingRanges) && rec.missingRanges.length) out.missingRanges = rec.missingRanges;
+    // A factor is stored as text, so it is the one type the file may restore.
+    if (rec.type === 'factor' && v.type === 'string') out.type = 'factor';
+    return out;
+  });
+}
+
 /** A hyparquet `asyncBuffer` backed by random-access reads of the source file. */
 function sourceBuffer(app, size) {
   return {
@@ -260,9 +338,13 @@ export async function readParquet(app, { select } = {}) {
     metadata.num_rows ?? (metadata.row_groups || []).reduce((n, g) => n + Number(g.num_rows ?? 0), 0),
   ) || 0;
 
+  // What this file recorded about its own variables, if we wrote it. Read once, before
+  // anything is declared, so both the footer path and the sniffing fallback get it.
+  const recorded = readCrosstabMetadata(metadata);
+
   const declare = async () => {
     await app.codec.begin(
-      columns.map((c) => ({ name: c, type: types[c] })),
+      applyCrosstabMetadata(columns.map((c) => ({ name: c, type: types[c] })), recorded),
       types,
       { rowCount },
     );
@@ -398,7 +480,14 @@ export async function writeParquet(app, _info) {
     );
   }
   const bw = new W.ByteWriter();
-  const pw = new W.ParquetWriter({ writer: bw, schema, statistics: false });
+  const pw = new W.ParquetWriter({
+    writer: bw,
+    schema,
+    statistics: false,
+    // Everything Parquet's type system cannot say, in the block the format provides for
+    // exactly that. Ignored by pandas, Arrow and DuckDB; read back by `readParquet`.
+    kvMetadata: [{ key: CT_META_KEY, value: crosstabMetadata(meta) }],
+  });
 
   const total = await app.data.getRowCount();
   const writeRows = (rows) => {
