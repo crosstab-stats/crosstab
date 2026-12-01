@@ -395,22 +395,35 @@ export class DuckDBManager {
       // Write, then verify it reads back before dropping the temp (an OPFS part can
       // occasionally flush truncated under load — retry while we still have the data).
       let ok = false;
+      // Keep WHY each attempt failed. This loop used to swallow all three errors and
+      // throw a bare "failed to write to OPFS", which is unfalsifiable in the field: the
+      // cause could be a truncated flush, a lost handle, a read-back mismatch or a quota
+      // refusal, and the message was the same for all of them. The size the part reached
+      // on disk comes along because it separates "nothing was written" from "something
+      // was written and does not read back".
+      const attempts = [];
       for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-        const handle = await root.getFileHandle(opfsName(name), { create: true });
-        await this.#db.registerFileHandle(name, handle, PROT, true);
-        await conn.query(`COPY ${src} TO '${name}' (FORMAT parquet)`);
-        await this.#db.dropFile(name); // release write handle → flush to OPFS
         try {
+          const handle = await root.getFileHandle(opfsName(name), { create: true });
+          await this.#db.registerFileHandle(name, handle, PROT, true);
+          await conn.query(`COPY ${src} TO '${name}' (FORMAT parquet)`);
+          await this.#db.dropFile(name); // release write handle → flush to OPFS
           await reReg(name);
           await conn.query(`SELECT 1 FROM read_parquet('${name}') LIMIT 1`);
           await this.#db.dropFile(name);
           ok = true;
-        } catch {
+        } catch (err) {
+          let size = null;
+          try { size = (await (await root.getFileHandle(opfsName(name))).getFile()).size; } catch { /* gone */ }
+          attempts.push(`#${attempt + 1}: ${err?.message || err}${size == null ? '' : ` (${size} bytes on disk)`}`);
+          debug('data', 'ingest part failed', { part: name, attempt: attempt + 1, size, error: String(err?.message || err) });
           try { await this.#db.dropFile(name); } catch { /* best-effort */ }
           await removePart(name);
         }
       }
-      if (!ok) throw new Error(`streaming ingest: part "${name}" failed to write to OPFS`);
+      if (!ok) {
+        throw new Error(`streaming ingest: part "${name}" failed to write to OPFS — ${attempts.join('; ')}`);
+      }
       parts.push(name);
       rowsSoFar += partRows;
       await conn.query(`DROP TABLE IF EXISTS ${quoteIdent(tmp)}`);
@@ -958,7 +971,28 @@ export class DuckDBManager {
       await db.open({ path: `opfs://${OPFS_DB}`, accessMode: duckdb.DuckDBAccessMode.READ_WRITE });
       await this.#warnIfNotDiskBacked(db, OPFS_DB);
     } catch (err) {
-      // OPFS unavailable (private mode, quota, older browser): stay in-memory.
+      // OPFS unavailable (private mode, quota, older browser, or a SECOND TAB — see
+      // below): stay in-memory.
+      //
+      // And say so to the ingest path, which otherwise keeps writing OPFS parts into a
+      // filesystem this database never opened. Those writes do not fail: `COPY … TO` a
+      // registered handle returns happily and leaves 0 bytes on disk, so the read-back
+      // check rejects every part and EVERY IMPORT IN THIS TAB DIES with "too small to be
+      // a Parquet file". The capability probe cannot see it, because it probes a
+      // different file and only registers a handle — registration works fine; it is the
+      // filesystem behind it that is absent.
+      //
+      // Found with two windows open on the same profile, which is the supported way to
+      // have two projects at once (owner, 2026-12-01). Chrome says it plainly:
+      //
+      //     Access Handles cannot be created if there is another open Access Handle
+      //     or Writable stream associated with the same file.
+      //
+      // The first tab holds the sync access handle on the database file, so every later
+      // tab lands here. In-memory is the honest answer for them: it is the same path
+      // WebKit has always taken, and per `#warnIfNotDiskBacked` no tab is really
+      // disk-backed today anyway.
+      this.#opfsHandleOk = false;
       console.warn('[duckdb] OPFS open failed; using in-memory storage (datasets capped by the wasm heap)', err);
     }
 
