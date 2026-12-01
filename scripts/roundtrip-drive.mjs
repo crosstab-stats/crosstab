@@ -29,7 +29,7 @@
  *
  * `cleanUp` removes what the run created; a run leaves the project otherwise untouched.
  */
-import { snapshot, diffSnapshots, formatReport, NASTY } from './roundtrip-oracle.mjs';
+import { snapshot, diffSnapshots, diffProjects, projectSnapshot, formatReport, NASTY } from './roundtrip-oracle.mjs';
 
 const OWNER = 'builtin';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -133,6 +133,76 @@ export function readRecords(ct, { sinceIds = null } = {}) {
     codes: fresh('codes').map((r) => ({ name: r.fields?.name ?? null, color: r.fields?.color ?? null, group: r.fields?.group || '' })),
     codings: fresh('segments').map((r) => ({ code: codeName.get(r.fields?.codeId) ?? null, quote: r.fields?.quote ?? null })),
   };
+}
+
+/**
+ * The whole project, for the `.crosstab` bundle — every dataset, not just the active
+ * one, plus the codings, the output and the transform history.
+ *
+ * Snapshotting every dataset means switching the active one, which is intrusive; it is
+ * also the only way to read them, and a bundle that loses a dataset nobody looked at is
+ * exactly the failure this is for. The active dataset is put back afterwards.
+ */
+export async function snapshotProject(ct) {
+  const wasActive = ct.datasets.activeId;
+  const list = ct.datasets.list();
+  const datasets = [];
+  try {
+    for (const d of list) {
+      await ct.datasets.setActive(d.id);
+      await until(() => ct.datasets.activeId === d.id, { tries: 20, every: 100 });
+      await sleep(250);
+      datasets.push({ name: d.name, snapshot: await snapshotDataset(ct) });
+    }
+  } finally {
+    if (wasActive != null) { try { await ct.datasets.setActive(wasActive); } catch { /* gone */ } }
+  }
+  return projectSnapshot({
+    name: projectName(ct),
+    datasets,
+    records: readRecords(ct),
+    outputs: summariseOutputs(ct),
+    history: summariseHistory(ct),
+  });
+}
+
+/** The open project's name. `activeName` is a GETTER, not a method — calling it throws,
+ *  which killed the first bundle run at the very first snapshot. */
+export function projectName(ct) {
+  try { return ct.projects?.activeName ?? null; } catch { return null; }
+}
+
+/** One line per output block: enough to notice a lost or changed result, no HTML. */
+export function summariseOutputs(ct) {
+  const model = ct.results?.getModel?.() ?? [];
+  return model.map((b) => {
+    const kind = b.kind ?? 'block';
+    const caption = b.table?.caption ?? b.title ?? '';
+    const size = b.table ? `${(b.table.rows ?? []).length}x${(b.table.columns ?? []).length}` : '';
+    // A prefix of a text block's words too, so a status note can be told from a result
+    // — "text" and "text" compare equal however different they are.
+    const words = kind === 'text'
+      ? String(b.html ?? b.text ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)
+      : '';
+    return [kind, caption, size, words].filter(Boolean).join(' ').trim();
+  });
+}
+
+/**
+ * One line per transform step — the history a bundle promises to carry.
+ *
+ * Deliberately WITHOUT the op's `target`, which embeds a dataset id. Ids are ours and a
+ * round trip is entitled to mint new ones; comparing them would report a difference on
+ * every single step and bury any real one. What has to survive is the shape of the
+ * work: which steps, in which order, on which named variable.
+ */
+export function summariseHistory(ct) {
+  const h = ct.datasets?.getHistory?.();
+  const applied = Array.isArray(h) ? h : (h?.applied ?? []);
+  return applied.map((t) => {
+    const what = t?.payload?.name ?? t?.name ?? t?.column ?? t?.src?.label ?? '';
+    return `${t?.type ?? 'step'}${what ? `:${what}` : ''}`;
+  });
 }
 
 /** Ids present now, so a later read can tell what the import added. */
@@ -510,6 +580,205 @@ export async function runAll(ct, names = Object.keys(ADAPTERS), opts = {}) {
   }
   mark('all done');
   return out;
+}
+
+/**
+ * The `.crosstab` bundle: a whole project out and back.
+ *
+ * Not an adapter, because a bundle is not a dataset format — it carries every dataset,
+ * the codebook, the coded passages, the output and the transform history, and it is
+ * restored by OPENING it as a project rather than importing it into one. So it gets its
+ * own runner and the project-level comparison.
+ *
+ * It is also the file that matters most. A `.crosstab` is what a user keeps, hands to a
+ * collaborator, or restores from after losing a machine — the one place where a silent
+ * loss costs work rather than convenience.
+ *
+ * The project built here is deliberately awkward: two datasets (so losing one shows), a
+ * second dataset sharing column names with the first, a recoded variable (so the history
+ * has something in it beyond the load), and a coded passage (so the item store is
+ * exercised, which is where the QDPX import lost everything).
+ */
+export async function runBundle(ct, { keep = false } = {}) {
+  mark('bundle: building a project');
+  await ensurePlugin(ct, './plugins/builtin-caqdas/index.js');
+
+  const dsA = await seed(ct, NASTY);
+  await until(() => ct.datasets.activeId === dsA, { tries: 20 });
+  await sleep(400);
+
+  // A second dataset that shares column names with the first — if the bundle keyed
+  // anything by name rather than by dataset, this is what finds out.
+  await ct.datasets.createWithData({
+    name: 'Second wave',
+    variables: [
+      { name: 'id', type: 'numeric', measurementLevel: 'scale', label: 'Row id' },
+      { name: 'response', type: 'string', measurementLevel: 'nominal', label: 'Later answer' },
+    ],
+    columns: { id: [1, 2, 3], response: ['later one', '', 'later three'] },
+  });
+  await sleep(600);
+
+  // Codes and a coding on the FIRST dataset, through the item store the pane uses.
+  await ct.datasets.setActive(dsA);
+  await sleep(400);
+  const { textRef } = await import('/core/anchors.js');
+  const rows = await ct.datasets.getRows({ variables: ['response'], includeRowId: true, limit: 10 });
+  await ct.itemStore.put(OWNER, 'codes', 'bun_warm', { name: 'warmth', color: '#E69F00', group: 'tone' });
+  await ct.itemStore.put(OWNER, 'codes', 'bun_wait', { name: 'waiting', color: '#56B4E9', group: 'tone' });
+  const text = String(rows[0].response);
+  const at = text.indexOf('wonderful');
+  await ct.itemStore.put(OWNER, 'segments', 'bun_s0', {
+    doc: String(rows[0].__rid),
+    codeId: 'bun_warm',
+    anchor: { kind: 'cell', target: { ds: dsA, column: 'response', rid: String(rows[0].__rid) }, ref: textRef(text, at, at + 9) },
+    quote: 'wonderful',
+  });
+  ct.workspaceStore.set(OWNER, 'caqdas-coding', '_default', dsA, { textColumn: 'response', labelColumn: null });
+  await sleep(500);
+
+  // An analysis, so OUTPUT is a dimension the trip is actually tested on rather than an
+  // empty list compared against an empty list. Best-effort: if the plugin will not run
+  // here the rest of the comparison is still worth having, and the run says so.
+  try {
+    await ensurePlugin(ct, './plugins/builtin-frequencies/index.js');
+    const runnable = ct.pluginActions.listRunnable().find((r) => /frequenc/i.test(r.pluginId ?? ''));
+    if (runnable) {
+      const varInput = (runnable.inputs ?? []).find((i) => i.kind === 'variables');
+      if (varInput) {
+        await ct.pluginActions.runAnalysis(`${runnable.pluginId}.${runnable.run}`, { inputs: { [varInput.name]: ['site'] } });
+        await until(() => (ct.results.getModel() ?? []).length > 0, { tries: 40, every: 500 });
+      }
+    }
+  } catch (e) {
+    mark(`bundle: analysis skipped (${e.message})`);
+  }
+
+  mark('bundle: snapshot before');
+  const before = await snapshotProject(ct);
+
+  mark('bundle: export');
+  const { bytes } = await exportBundleThroughManager(ct);
+
+  // CLEAR the Output pane before opening. Without this the comparison is ambiguous in
+  // the worst way: the pane is not emptied by opening a project, so the analysis blocks
+  // visible afterwards could equally be ones the bundle restored or ones that were
+  // simply never removed — and the test would report "output survives" either way.
+  // Cleared, anything present afterwards was put there by the open.
+  mark('bundle: clearing output so the open has to restore it');
+  ct.results.clear();
+  await until(() => (ct.results.getModel() ?? []).length === 0, { tries: 20 });
+
+  mark('bundle: open');
+  await openBundleThroughManager(ct, bytes);
+
+  mark('bundle: snapshot after');
+  const after = await snapshotProject(ct);
+
+  const result = diffProjects(before, after, {
+    // The bundle is OUR format and claims to be a faithful clone, so nothing about the
+    // DATA is declared — anything reported there is a defect, not a cost of the format.
+    //
+    // ONE declaration, and it is a GAP in the bundle rather than a cost of the format.
+    //
+    // Opening a `.crosstab` does not restore the Output pane, while opening the SAME
+    // project from browser storage does — verified both ways: reopened from storage the
+    // analysis comes back (section + table), opened from the bundle the pane is empty.
+    // The bundle is not missing the information: its log carries the `runAnalysis` ops
+    // (2 of them in this fixture), so the recipe travels and only the replay is absent.
+    //
+    // The practical shape of it: hand someone a bundle and they get the data, the
+    // codebook, the codings and the history, and an empty Output where you had results.
+    // That sits awkwardly beside the project's own rule that saved output must outlive
+    // whatever drew it — and the bundle is the SHARING format — but whether a bundle
+    // should carry results or just the recipe to regenerate them is a product decision,
+    // not one to settle inside a test harness. Declared so the adapter is honest about
+    // it; the day it is fixed this reports `stale-expectation` and asks to be removed.
+    expected: [{ kind: 'outputs' }],
+    datasetOpts: {},
+  });
+  if (!keep) await cleanUp(ct);
+  return { ...result, label: '.crosstab bundle', bytes: bytes.length, before, after, report: formatReport('.crosstab bundle', result) };
+}
+
+/** Activate a plugin if it is not already on, and wait for it. */
+async function ensurePlugin(ct, key) {
+  if (ct.plugins.activatedKeys().includes(key)) return;
+  await ct.plugins.applyActivatedSet([...ct.plugins.activatedKeys(), key]);
+  await until(() => ct.plugins.activatedKeys().includes(key), { tries: 20 });
+  await sleep(800);
+}
+
+/** Manage projects… → Export → Project bundle (.crosstab)… */
+async function exportBundleThroughManager(ct) {
+  let captured = null;
+  const blobs = new Map();
+  const origCreate = URL.createObjectURL.bind(URL);
+  const origClick = HTMLAnchorElement.prototype.click;
+  URL.createObjectURL = (blob) => { const u = origCreate(blob); blobs.set(u, blob); return u; };
+  HTMLAnchorElement.prototype.click = function patched() {
+    if (this.download) { captured = blobs.get(this.href) ?? null; return undefined; }
+    return origClick.apply(this, arguments);
+  };
+  try {
+    const dlg = await openManager('Export');
+    const row = [...dlg.querySelectorAll('button, li')].find((e) => /Project bundle \(\.crosstab\)/.test(e.textContent));
+    if (!row) throw new Error('no .crosstab row on the Export tab');
+    row.click();
+    const blob = await until(() => {
+      // Export-at-rest is opt-out here too, and the prompt appears only once the whole
+      // project has been zipped — so it is answered from inside the wait, not before it.
+      const pp = [...document.querySelectorAll('dialog.ct-passphrase')].find((d) => d.open);
+      if (pp) {
+        const skip = [...pp.querySelectorAll('button')].find((b) => /without protection/i.test(b.textContent))
+          ?? [...pp.querySelectorAll('button')][0];
+        skip.click();
+      }
+      return captured;
+    }, { tries: 300, every: 500 });
+    if (!blob) throw new Error('the bundle export produced no file');
+    for (const d of document.querySelectorAll('dialog')) if (d.open) closeDialog(d, 'cancel');
+    return { bytes: new Uint8Array(await blob.arrayBuffer()) };
+  } finally {
+    URL.createObjectURL = origCreate;
+    HTMLAnchorElement.prototype.click = origClick;
+  }
+}
+
+/** Manage projects… → Open → 🗄️ Project bundle, with the OS dialog stubbed. */
+async function openBundleThroughManager(ct, bytes) {
+  const restore = stubFileDialog(bytes, 'roundtrip.crosstab', 'application/zip');
+  try {
+    const before = projectName(ct);
+    const dlg = await openManager('Open');
+    const row = [...dlg.querySelectorAll('button, li')].find((e) => /Project bundle/.test(e.textContent));
+    if (!row) throw new Error('no Project bundle row on the Open rail');
+    row.click();
+    // Opening REPLACES the project, so the tell is the name changing — or, if the
+    // bundle happens to carry the same name, the datasets being rebuilt underneath.
+    await until(() => projectName(ct) !== before || ct.datasets.list().length > 0,
+      { tries: 240, every: 500 });
+    await sleep(2500); // the log replays after the name lands
+    for (const d of document.querySelectorAll('dialog')) if (d.open) closeDialog(d, 'cancel');
+  } finally {
+    restore();
+  }
+}
+
+/** Open the project manager on a given tab. */
+async function openManager(tabLabel) {
+  for (const d of document.querySelectorAll('dialog')) if (d.open) closeDialog(d, 'cancel');
+  await sleep(200);
+  const btn = [...document.querySelectorAll('button')].find((b) => /Manage projects/.test(b.textContent));
+  if (!btn) throw new Error('no "Manage projects…" button');
+  btn.click();
+  const dlg = await until(() => [...document.querySelectorAll('dialog.ctpm')].find((d) => d.open));
+  if (!dlg) throw new Error('the project manager never opened');
+  const tab = [...dlg.querySelectorAll('button')].find((b) => b.textContent.trim() === tabLabel);
+  if (!tab) throw new Error(`no "${tabLabel}" tab in the project manager`);
+  tab.click();
+  await sleep(500);
+  return dlg;
 }
 
 /** Remove every dataset and record a run created. Safe to call twice. */

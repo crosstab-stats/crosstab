@@ -797,7 +797,11 @@ export const workspace = {
     async function populateColumns() {
       const meta = await app.data.getVariableMeta();
       const cols = meta.filter((m) => m.type !== 'numeric').map((m) => m.name);
-      const sig = cols.join('');
+      // A separator no column name can contain. Written as an escape, not as the raw
+      // byte it used to be: a literal 0x01 in the source reads as join('') — which would
+      // make ['a','bc'] and ['ab','c'] the same signature — and invites a 'fix' that
+      // breaks it. Same bytes at run time, legible in the file.
+      const sig = cols.join('\u0001');
       // Document (codeable) column.
       colSel.textContent = '';
       const opt0 = el('option'); opt0.value = ''; opt0.textContent = cols.length ? '— choose —' : '(no columns to code)';

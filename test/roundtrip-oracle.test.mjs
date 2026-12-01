@@ -206,3 +206,80 @@ test('a column-scoped expectation stays scoped to that column', () => {
   const d = diffSnapshots(snapOf(), after, { expected: [{ kind: 'label', column: 'site' }] });
   assert.deepEqual(d.findings.map((f) => f.column), ['score'], 'the other column must still be reported');
 });
+
+// =============================================================================
+// Projects — the .crosstab bundle
+// =============================================================================
+//
+// The bundle is the only thing here that carries a PROJECT rather than a table: every
+// dataset, the codings, the output, the transform history, the name. It is also the
+// most expensive thing to lose from, because it is the file a user keeps, hands to a
+// collaborator, or restores from after losing a machine. So it gets its own comparison.
+
+const { projectSnapshot, diffProjects } = await import('../scripts/roundtrip-oracle.mjs');
+
+const proj = (over = {}) => projectSnapshot({
+  name: 'Study',
+  datasets: [{ name: 'wave1', snapshot: snapOf() }],
+  records: { codes: [{ name: 'warmth' }], codings: [{ code: 'warmth', quote: 'kind' }] },
+  outputs: ['table: Frequencies of site', 'plot: bar'],
+  history: ['load wave1', 'recode age'],
+  ...over,
+});
+
+test('an unchanged project is clean', () => {
+  assert.ok(diffProjects(proj(), proj()).ok);
+});
+
+test('a renamed project is a finding — it is what the user will look for', () => {
+  const d = diffProjects(proj(), proj({ name: 'Untitled project' }));
+  assert.deepEqual(kinds(d), ['project-name']);
+});
+
+test('a missing dataset is caught, and so is a renamed one', () => {
+  assert.ok(kinds(diffProjects(proj(), proj({ datasets: [] }))).includes('datasets'));
+  const renamed = diffProjects(proj(), proj({ datasets: [{ name: 'Dataset 1', snapshot: snapOf() }] }));
+  assert.ok(kinds(renamed).includes('dataset-name'), 'a bundle that forgets a dataset name says so');
+});
+
+test('a loss INSIDE a dataset is reported against that dataset', () => {
+  const broken = proj({
+    datasets: [{
+      name: 'wave1',
+      snapshot: snapOf((v, c) => { delete v.find((x) => x.name === 'site').valueLabels; return { variables: v, columns: c }; }),
+    }],
+  });
+  const d = diffProjects(proj(), broken);
+  const f = d.findings.find((x) => x.kind === 'value-labels');
+  assert.ok(f);
+  assert.equal(f.column, 'wave1.site', 'qualified, or two datasets with a `site` are indistinguishable');
+});
+
+test('datasets are matched by POSITION, so a reorder is not read as two losses', () => {
+  // Matching by name would compare the wrong pair and bury the real finding under a
+  // storm of column-lost from a dataset that never had those columns.
+  const two = (a, b) => proj({ datasets: [{ name: a, snapshot: snapOf() }, { name: b, snapshot: snapOf() }] });
+  const d = diffProjects(two('alpha', 'beta'), two('beta', 'alpha'));
+  assert.deepEqual(kinds(d), ['dataset-name', 'dataset-name'], 'two name findings, no phantom column losses');
+});
+
+test('lost codings, lost output and lost history are each caught', () => {
+  assert.ok(kinds(diffProjects(proj(), proj({ records: { codes: [{ name: 'warmth' }], codings: [] } }))).includes('records'));
+  assert.ok(kinds(diffProjects(proj(), proj({ outputs: ['table: Frequencies of site'] }))).includes('outputs'));
+  assert.ok(kinds(diffProjects(proj(), proj({ history: ['load wave1'] }))).includes('history'));
+});
+
+test('a CHANGED output or history step is caught, not just a missing one', () => {
+  // Same count, different content — the case a length check sails past.
+  const d = diffProjects(proj(), proj({ history: ['load wave1', 'recode income'] }));
+  assert.deepEqual(kinds(d), ['history']);
+  assert.match(d.findings[0].detail, /#2/, 'and it says which step');
+});
+
+test('the project diff honours declared losses the same way the dataset one does', () => {
+  // One rule for both, or the thing deciding whether a run is green drifts apart.
+  const d = diffProjects(proj(), proj({ outputs: [] }), { expected: [{ kind: 'outputs' }] });
+  assert.ok(d.ok, formatReport('declared', d));
+  const stale = diffProjects(proj(), proj(), { expected: [{ kind: 'outputs' }] });
+  assert.deepEqual(kinds(stale), ['stale-expectation']);
+});

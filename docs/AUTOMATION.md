@@ -355,8 +355,29 @@ NDJSON's `""` → null came from a shared ingest rule written for delimited text
 is only acceptable when the format genuinely cannot express the thing.
 
 Excel is READ-ONLY — the codec declares no `write`, so there is no round trip to run.
-The `.crosstab` project bundle goes through save/load rather than a codec and has no
-adapter yet; it is the biggest remaining gap, because it carries the most.
+
+### The `.crosstab` bundle
+
+Not a dataset format, so it has its own runner and its own comparison
+(`rt.runBundle(ct)` / `diffProjects`): every dataset, the codebook, the coded passages,
+the output and the transform history. Run against a project with three datasets (two
+sharing column names), labels, value labels, user-missing codes, a factor, unicode, an
+empty string, a codebook with colours and themes, a coding, and an analysis.
+
+**Everything survives except the Output pane.** Opening a `.crosstab` does not restore
+results, while opening the SAME project from browser storage does — verified both ways.
+The bundle is not missing the information: its log carries the `runAnalysis` ops, so the
+recipe travels and only the replay is absent. Hand someone a bundle and they get the
+data, the codebook, the codings and the history, and an empty Output where you had
+results. Declared in the adapter, so the day it is fixed the run asks for the
+declaration to be removed.
+
+**A trap this one taught, worth repeating:** the first version reported CLEAN, and was
+wrong. Opening a project does not empty the Output pane, so the blocks still on screen
+afterwards could equally be ones the bundle restored or ones that were never removed —
+and the comparison could not tell. Clearing Output before the open is what made the
+question answerable. Any snapshot of a surface that PERSISTS across the operation under
+test has the same hole in it.
 
 ### The GSS stress run
 
