@@ -1870,7 +1870,12 @@ export async function boot(mounts) {
         // can be missing — match by manifest id against what's installed here.
         const have = new Set(plugins.list().map((p) => p.id).filter(Boolean));
         const missing = (recorded || []).filter((p) => !p.builtin && p.id && !have.has(p.id));
-        const dsCount = (bundle.log || []).filter((o) => o.type === 'addDataset').length;
+        // What ARRIVED, asked of the live collection — not `addDataset` ops counted off
+        // the raw log. The log is never compacted (deletion is a `retract`, not a
+        // removal), so every dataset the sender ever made is still an `addDataset` in
+        // there: a bundle carrying two datasets announced itself as fifteen. Counting
+        // add-ops is only ever right for a project that has never deleted anything.
+        const dsCount = datasets.list().length;
         results.api.appendText(`Opened project bundle **${name}** — ${dsCount} dataset(s).`);
         if (missing.length) showMissingPluginsDialog(missing);
       } catch (err) {
