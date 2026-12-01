@@ -93,6 +93,11 @@ export class DuckDBManager {
    * ingest falls back to an in-memory path on Safari. @type {boolean|null} */
   #opfsHandleOk = null;
 
+  /** This window's database slot — `{slot, name, release}` from {@link claimDbSlot}.
+   *  Held for the life of the page; released on {@link DuckDBManager#close} so a test
+   *  that opens and closes managers does not burn through the slots. */
+  #dbSlot = null;
+
   /** Monotonic counter for unique scratch filenames. A FIXED scratch name
    * ('ct_export.parquet'/'ct_import.parquet') corrupts data when two Parquet
    * export/restore ops interleave (e.g. an autosave during a multi-file import):
@@ -830,6 +835,11 @@ export class DuckDBManager {
     } catch {
       /* best-effort teardown */
     }
+    // Free this window's database slot. The browser would do it when the document goes
+    // away, but close() is also called without a navigation (tests, a re-init), and a
+    // slot leaked there would push the next manager onto a higher name for no reason.
+    try { this.#dbSlot?.release?.(); } catch { /* best-effort */ }
+    this.#dbSlot = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -960,15 +970,24 @@ export class DuckDBManager {
     // free and the cost today is two empty OPFS files. What is NOT acceptable is failing
     // silently, so it now checks and says so once. See `#warnIfNotDiskBacked`.
     try {
-      const OPFS_DB = 'crosstab-duckdb.db';
+      // One database file per WINDOW (see {@link claimDbSlot}). A single window takes
+      // slot 0 and writes the historic name; a second window takes slot 1 instead of
+      // colliding with the first window's access handle and losing OPFS entirely.
+      const slot = await claimDbSlot();
+      this.#dbSlot = slot;
+      const OPFS_DB = slot.name;
       try {
         const root = await navigator.storage.getDirectory();
+        // Only ever this window's OWN slot. Before slots, every booting window deleted
+        // slot 0 — the file another window was using. It failed harmlessly because the
+        // file was locked, which is not a reason to keep aiming at it.
         await root.removeEntry(opfsName(OPFS_DB)).catch(() => {});
         await root.removeEntry(opfsName(`${OPFS_DB}.wal`)).catch(() => {});
       } catch {
         /* OPFS unavailable — db.open below will fall back or throw, handled next */
       }
       await db.open({ path: `opfs://${OPFS_DB}`, accessMode: duckdb.DuckDBAccessMode.READ_WRITE });
+      debug('data', 'duckdb opened', { db: OPFS_DB, slot: slot.slot });
       await this.#warnIfNotDiskBacked(db, OPFS_DB);
     } catch (err) {
       // OPFS unavailable (private mode, quota, older browser, or a SECOND TAB — see
@@ -983,15 +1002,21 @@ export class DuckDBManager {
       // filesystem behind it that is absent.
       //
       // Found with two windows open on the same profile, which is the supported way to
-      // have two projects at once (owner, 2026-12-01). Chrome says it plainly:
+      // have two projects at once (owner, 2026-12-01). Chrome said it plainly:
       //
       //     Access Handles cannot be created if there is another open Access Handle
       //     or Writable stream associated with the same file.
       //
-      // The first tab holds the sync access handle on the database file, so every later
-      // tab lands here. In-memory is the honest answer for them: it is the same path
-      // WebKit has always taken, and per `#warnIfNotDiskBacked` no tab is really
-      // disk-backed today anyway.
+      // That particular cause is GONE: {@link claimDbSlot} gives each window its own
+      // database file, so a second window no longer lands here at all. What reaches this
+      // catch now is a real absence — private mode, quota, an engine without OPFS, or
+      // more windows than slots — and in-memory remains the honest answer for it: the
+      // same path WebKit has always taken, and per `#warnIfNotDiskBacked` no window is
+      // really disk-backed today anyway.
+      //
+      // The flag below stays regardless of why we got here. It is not about counting
+      // windows; it is about never telling the ingest path that OPFS is usable when this
+      // database never opened it.
       this.#opfsHandleOk = false;
       console.warn('[duckdb] OPFS open failed; using in-memory storage (datasets capped by the wasm heap)', err);
     }
@@ -1197,6 +1222,84 @@ export function opfsRef(name) {
  * @param {string} ref
  * @returns {string}
  */
+/**
+ * The OPFS filename for one database SLOT. Slot 0 keeps the historic name, so a single
+ * window writes exactly what it always did.
+ *
+ * @param {number} n
+ * @returns {string}
+ */
+export const dbSlotName = (n) => (n === 0 ? 'crosstab-duckdb.db' : `crosstab-duckdb-${n}.db`);
+
+/** The Web Lock that marks a slot as taken. */
+export const dbSlotLock = (n) => `ct-duckdb-slot-${n}`;
+
+/**
+ * Claim a database slot for this window, so two windows never contend for one file.
+ *
+ * ## Why a slot at all
+ *
+ * Chrome allows ONE sync access handle per file, so the first window to open
+ * `crosstab-duckdb.db` owns it and every later window's `db.open` throws. That used to
+ * cost the later window every import (see the catch in `#boot`). The database is not
+ * project state — it is rebuilt from the project's Parquet on every open and, per
+ * `#warnIfNotDiskBacked`, currently never lands on OPFS at all — so its NAME is free to
+ * vary per window. The owner's call (2026-12-01): "the database name isn't actually part
+ * of the project proper anyway... let's allow a second window to make a new name".
+ *
+ * ## Why Web Locks rather than trying names until one opens
+ *
+ * Trial-and-error on `db.open` races: two windows booting together both find slot 0 free,
+ * both try it, and one gets a half-initialised OPFS filesystem — the exact state whose
+ * symptom took four layers to trace. A lock is decided by the browser, and it is RELEASED
+ * BY THE BROWSER when the document goes away, so a crashed window frees its slot without
+ * anything having to notice. `storage-scan.js` already counts sessions this way.
+ *
+ * Holding is the point, so the request is deliberately not awaited to completion: the
+ * callback returns a promise that never resolves, and `request()` stays pending for the
+ * life of the window. Awaiting it would hang. What IS awaited is the callback being
+ * reached, which is what says whether the lock was granted.
+ *
+ * @param {{request?: Function}} [locks]
+ * @param {object} [opts]
+ * @param {number} [opts.max=8] - how many windows get their own database
+ * @returns {Promise<{slot: (number|null), name: string, release: () => void}>}
+ *   `slot: null` means no slot could be claimed (no Web Locks, or more windows than
+ *   slots); the caller still gets slot 0's name to try, and the in-memory fallback
+ *   catches it if that fails.
+ */
+export async function claimDbSlot(locks = globalThis.navigator?.locks, { max = 8 } = {}) {
+  if (typeof locks?.request !== 'function') return { slot: null, name: dbSlotName(0), release: () => {} };
+  for (let n = 0; n < max; n++) {
+    let release = () => {};
+    const held = new Promise((resolve) => { release = resolve; });
+    // Resolves as soon as the callback runs: true if the lock was granted, false if the
+    // slot is taken. `ifAvailable` makes an unavailable lock call back with null rather
+    // than queueing, which would otherwise wait for the other window to close.
+    const granted = await new Promise((resolve) => {
+      // The call itself is inside the try: a `request` that throws SYNCHRONOUSLY would
+      // otherwise reject this promise from the executor and take the whole boot with it,
+      // where the right reading of a broken lock API is "no slot here, carry on".
+      try {
+        void Promise.resolve(
+          locks.request(dbSlotLock(n), { mode: 'exclusive', ifAvailable: true }, (lock) => {
+            if (!lock) {
+              resolve(false);
+              return undefined;
+            }
+            resolve(true);
+            return held; // never resolves — the lock is ours until release()
+          }),
+        ).catch(() => resolve(false));
+      } catch {
+        resolve(false);
+      }
+    });
+    if (granted) return { slot: n, name: dbSlotName(n), release };
+  }
+  return { slot: null, name: dbSlotName(0), release: () => {} };
+}
+
 export function opfsName(ref) {
   return String(ref ?? '').replace(/^opfs:\/\//, '');
 }

@@ -173,16 +173,17 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
 - [ ] **Two windows at once** — the way to have two projects open
       Recipe: with CrossTab open and a project loaded, open a **second browser window**
       on the same URL. Start a project there and **import a file** (any format). Then go
-      back to the first window and import one too.
-      Expect: both imports work. The second window is capped by the wasm heap rather than
-      streaming out of core — only the first window can hold the OPFS database handle,
-      and Chrome refuses a second one (`Access Handles cannot be created if there is
-      another open Access Handle…`), so later windows fall back to the in-memory ingest.
-      A very large import may therefore succeed in the first window and run out of memory
-      in the second; that is the known cost, not a bug. What *was* a bug: the fallback
-      reached the database but not the ingest path, so every import in the second window
-      failed with "part … failed to write to OPFS" (fixed 2026-12-01). The two windows
-      otherwise share storage — the second sees the first's saved projects in its list.
+      back to the first window and import one too. Keep working in both.
+      Expect: both windows work the same — both import, both save, each keeps its own
+      project, and neither is capped more tightly than the other. Each window takes its
+      own DuckDB database file (`crosstab-duckdb.db`, then `crosstab-duckdb-1.db`, …),
+      claimed with a Web Lock; check `navigator.locks.query()` if you want to see which
+      slot a window holds. Up to 8 windows; beyond that a window falls back to an
+      in-memory engine and is heap-capped, which is also what private mode gets.
+      History: the second window used to fail EVERY import with "part … failed to write
+      to OPFS", because only the first window could hold the database's access handle and
+      the fallback reached the database but not the ingest path (both fixed 2026-12-01).
+      The windows share storage throughout — the second sees the first's saved projects.
 
 - [ ] **Rename a project**
       Recipe: **File ▸ Manage projects…** → click the project's name → type a new one →
