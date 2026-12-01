@@ -481,6 +481,23 @@
         position: sticky; top: 0; z-index: 2; background: var(--panel); font-weight: 600;
         border-top: 1px solid var(--line);
       }
+      /* The grab strip on a column's right edge (spreadsheet convention). Sits inside
+         the <th>, which is position:sticky and therefore already a containing block.
+         8px wide and full height: a 2px line is honest about where the edge is and
+         miserable to hit, so the target is wider than the thing it draws.
+         `touch-action: none` or a drag scrolls the grid instead of sizing the column. */
+      .grid thead th { position: sticky; }
+      .colgrip {
+        position: absolute; top: 0; right: 0; width: 8px; height: 100%;
+        cursor: col-resize; touch-action: none; user-select: none; z-index: 1;
+      }
+      .colgrip::after {
+        content: ''; position: absolute; top: 0; bottom: 0; right: 3px; width: 2px;
+        background: var(--ct-accent); opacity: 0; transition: opacity .12s;
+      }
+      .colgrip:hover::after, .colgrip:active::after { opacity: 1; }
+      /* The header's own content must not sit under the grip. */
+      .grid thead th .colhead { padding-right: 6px; }
       .grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
       .grid .rownum, .grid th.corner {
         /* .rownum is a <th scope="row"> for screen readers; keep it looking like a

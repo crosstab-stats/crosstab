@@ -20,6 +20,7 @@ import { floatSelected, loadVarOrder, saveVarOrder, sortVars, loadVarDisplay, sa
   onVarViewChange } from './var-order.js';
 import { makeVarToolbar, filterVars, getWorkspaceFilter, setWorkspaceFilter } from './var-toolbar.js';
 import { labelForValue, summariseMissing } from './var-role.js';
+import { columnGeometry, clampWidth, DEFAULT_COL_W, MIN_COL_W } from './column-geometry.js';
 import { escapeHtml, stripEllipsis } from './text.js';
 import {
   describeStep as describeTransform, buildTimeline, staleAnalyses, analysisOrder, stepsAbove,
@@ -34,7 +35,10 @@ const SYN_LINE_H = 26; // fallback only — the live value is MEASURED (see Hist
 const SYN_PAD = 8;
 
 const ROW_H = 28; // px; must match the CSS cell height for scrollbar accuracy.
-const COL_W = 120; // px; fixed column width so columns can be virtualised too.
+// The width a column starts at. It used to be the width a column WAS — horizontal
+// virtualisation divided by it — which is why resizing needed `column-geometry.js`
+// rather than a CSS change. Kept as the default so an untouched grid is pixel-identical.
+const COL_W = DEFAULT_COL_W;
 const GUT_W = 56; // px; the sticky row-number gutter.
 const ROW_BUF = 8; // rows rendered above/below the viewport.
 const COL_BUF = 3; // columns rendered left/right of the viewport.
@@ -94,6 +98,21 @@ export class DataView {
     // is the app-wide preference in var-order.js: a 900-column grid is exactly as
     // hard to search as a 900-row dialog list, so one setting governs both.
     this.order = loadVarOrder();
+    /**
+     * Column widths the user has dragged: dataset id → (variable name → px).
+     *
+     * Keyed by DATASET, not just by name. Two datasets routinely share a column name —
+     * `id`, `year`, `age` — and a width dragged to suit one file's values has nothing
+     * to say about another's. Flat, the width would follow the name across the switch
+     * and the other dataset would open mis-sized for no reason the user could see.
+     *
+     * For this session: switching datasets and back keeps them, a reload does not.
+     * Making them durable wants a home, and the right one is probably the variable
+     * itself — SPSS keeps a display width there, which would persist AND round-trip
+     * through `.sav` — so it is a change to the variable record rather than to the
+     * grid, and is not smuggled in here.
+     */
+    this.colWidthsByDs = new Map();
     // The other half of the same preference: what a column is CALLED. The header showed
     // `label || name`, so a labelled variable never showed its name anywhere on screen —
     // it was in the `title`, which a phone, a keyboard and a screen reader cannot reach.
@@ -256,7 +275,11 @@ export class DataView {
     const cols = this.#visibleMetas();
     const nCols = cols.length;
     // Size the table to the (filtered) virtual extent so both scrollbars are right.
-    this.table.style.width = nCols === 0 ? 'auto' : `${GUT_W + nCols * COL_W}px`;
+    // One prefix sum per render, consulted by everything below that used to divide by
+    // COL_W: the table's width, which columns are on screen, and both spacers.
+    const geo = columnGeometry(cols.map((m) => m.name), this.colWidths);
+    this.geo = geo;
+    this.table.style.width = nCols === 0 ? 'auto' : `${GUT_W + geo.total}px`;
 
     if (total === 0 || nCols === 0) {
       this.thead.replaceChildren();
@@ -275,9 +298,8 @@ export class DataView {
     const startRow = Math.max(0, Math.floor(this.scroller.scrollTop / ROW_H) - ROW_BUF);
     const visRows = Math.ceil(viewH / ROW_H) + ROW_BUF * 2;
     const endRow = Math.min(total, startRow + visRows);
-    const startCol = Math.max(0, Math.floor(this.scroller.scrollLeft / COL_W) - COL_BUF);
-    const visCols = Math.ceil(viewW / COL_W) + COL_BUF * 2;
-    const endCol = Math.min(nCols, startCol + visCols);
+    const startCol = Math.max(0, geo.firstAt(this.scroller.scrollLeft) - COL_BUF);
+    const endCol = Math.min(nCols, geo.lastAt(this.scroller.scrollLeft, viewW) + COL_BUF);
 
     // Skip if the visible block hasn't moved (cheap small scrolls within buffer).
     // The filter is part of the key so a filter change always re-renders.
@@ -323,8 +345,8 @@ export class DataView {
     }
     const rows = blockRows.slice(startRow - blockStart, endRow - blockStart);
 
-    const leftW = startCol * COL_W;
-    const rightW = (nCols - endCol) * COL_W;
+    const leftW = geo.offset(startCol);
+    const rightW = geo.total - geo.offset(endCol);
     const selected = new Set(this.store.getSelectedVariables());
 
     // Header: corner + left spacer + visible column headers + right spacer. Each
@@ -407,11 +429,13 @@ export class DataView {
         this.scroller.scrollTop = top + ROW_H - viewH;
       }
     }
-    const left = ci * COL_W;
+    const geo = this.geo ?? columnGeometry(cols.map((m) => m.name), this.colWidths);
+    const left = geo.offset(ci);
+    const w = geo.width(ci) || COL_W;
     const viewW = this.scroller.clientWidth || 600;
     if (left < this.scroller.scrollLeft) this.scroller.scrollLeft = left;
-    else if (left + COL_W > this.scroller.scrollLeft + viewW - GUT_W) {
-      this.scroller.scrollLeft = left + COL_W - viewW + GUT_W;
+    else if (left + w > this.scroller.scrollLeft + viewW - GUT_W) {
+      this.scroller.scrollLeft = left + w - viewW + GUT_W;
     }
 
     this.wantFocus = true;
@@ -437,6 +461,21 @@ export class DataView {
     const total = this.store.rowCount;
     const page = Math.max(1, Math.floor((this.scroller.clientHeight || 400) / ROW_H) - 1);
     const go = (r, c) => { e.preventDefault(); void this.#moveTo(r, c); };
+
+    // Alt+←/→ resizes the column instead of moving, so the drag handle is not the only
+    // way in. Checked BEFORE the switch, because the same keys move the cursor without
+    // the modifier and a pointer is not something every device has.
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const step = e.shiftKey ? 64 : 16; // Shift for a coarse drag, as elsewhere in the app
+      // Resizing re-renders, which REPLACES the header the user is standing on — so
+      // without this the first Alt+Arrow works and the second lands on a detached node
+      // and does nothing. Keep the active cell where it is and ask for focus back.
+      this.active = { row, col };
+      this.wantFocus = true;
+      this.#setWidth(col, this.#widthOf(col) + (e.key === 'ArrowRight' ? step : -step));
+      return undefined;
+    }
 
     switch (e.key) {
       case 'ArrowRight': return go(row, cols[Math.min(cols.length - 1, ci + 1)]?.name ?? col);
@@ -529,7 +568,122 @@ export class DataView {
       wrap.append(cb, span);
     }
     th.append(wrap);
+    sizeCell(th, this.#widthOf(m.name));
+    th.append(this.#resizeHandle(m.name));
     return th;
+  }
+
+  /** The width map for the dataset on screen, created on first use. */
+  get colWidths() {
+    const key = this.store.activeId ?? this.store.id ?? 'default';
+    let m = this.colWidthsByDs.get(key);
+    if (!m) { m = new Map(); this.colWidthsByDs.set(key, m); }
+    return m;
+  }
+
+  /** This column's width, resized or default. */
+  #widthOf(name) {
+    return clampWidth(this.colWidths.get(name), COL_W);
+  }
+
+  /**
+   * The grab strip on a column's right edge.
+   *
+   * Spreadsheet convention, and the owner had reached for it several times before
+   * asking: *"can the column headers in data grid view get grabby boundaries to drag
+   * and change the horizontal size of that column?"*
+   *
+   * Three ways in, because a drag handle alone is a mouse-only affordance and this
+   * project's rule is that a gesture needing hardware the device lacks is not shipped:
+   *
+   *   drag          the obvious one
+   *   double-click  size to the widest value ON SCREEN (see #fitColumn)
+   *   keyboard      Alt+←/→ on the focused header, in 16px steps
+   *
+   * The handle is a child of the `<th>` rather than a pseudo-element so it can own
+   * pointer capture; `touch-action: none` stops a drag scrolling the grid instead.
+   */
+  #resizeHandle(name) {
+    const grip = document.createElement('span');
+    grip.className = 'colgrip';
+    grip.setAttribute('aria-hidden', 'true'); // the keyboard path is on the header itself
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation(); // not a header click, and certainly not a checkbox toggle
+      const startX = e.clientX;
+      const startW = this.#widthOf(name);
+      grip.setPointerCapture(e.pointerId);
+      const move = (ev) => this.#setWidth(name, startW + (ev.clientX - startX));
+      const up = (ev) => {
+        grip.releasePointerCapture?.(ev.pointerId);
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        grip.removeEventListener('pointercancel', up);
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+      grip.addEventListener('pointercancel', up);
+    });
+    // The other spreadsheet gesture: double-click an edge to fit the column to it.
+    grip.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#fitColumn(name);
+    });
+    return grip;
+  }
+
+  /** Set a column's width and redraw. Clamped, so a column can never be lost. */
+  #setWidth(name, px) {
+    const w = clampWidth(px, COL_W);
+    if (this.#widthOf(name) === w) return;
+    this.colWidths.set(name, w);
+    void this.#render(true);
+  }
+
+  /**
+   * Size a column to its widest RENDERED value.
+   *
+   * Only what is on screen: the grid is virtualised over datasets of millions of rows,
+   * and reading every value to measure it would defeat the point of that. A spreadsheet
+   * measures the whole column because it has the whole column in memory; this says so by
+   * fitting what you can see, which is also what you are looking at when you ask.
+   */
+  #fitColumn(name) {
+    const cells = [...this.table.querySelectorAll(`[data-col="${CSS.escape(name)}"]`)];
+    if (!cells.length) return;
+    // NOT `scrollWidth`: a grid cell is `overflow:hidden` with an ellipsis, so the text
+    // is clipped to the box and the box reports its own width back — the first version
+    // of this "fitted" a 120px column to 121px. The text has to be measured somewhere
+    // it is allowed to be as wide as it likes.
+    const probe = document.createElement('span');
+    const cs = getComputedStyle(cells[0]);
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;top:-9999px;left:-9999px;';
+    probe.style.font = cs.font || `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily}`;
+    this.scroller.append(probe);
+    let widest = 0;
+    try {
+      for (const cell of cells) {
+        // A header's own font differs from a cell's (it is bold), so each is measured
+        // under its own — otherwise a long bold header fits into a width it overflows.
+        const style = cell.tagName === 'TH' ? getComputedStyle(cell) : cs;
+        probe.style.font = style.font || probe.style.font;
+        // Each PIECE separately, not the cell's whole textContent: a header in `both`
+        // mode stacks the label over the name as two elements, and reading the cell
+        // whole concatenates them into one impossible line ("Highest education
+        // leveleducation") and fits the column to that.
+        for (const text of cellTexts(cell)) {
+          probe.textContent = text;
+          widest = Math.max(widest, probe.getBoundingClientRect().width);
+        }
+      }
+    } finally {
+      probe.remove();
+    }
+    // Padding (5px 8px) plus the grip's 8px, or a fitted column clips by exactly its
+    // own chrome — which looks like the fit not working.
+    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 10;
+    if (widest > 0) this.#setWidth(name, Math.ceil(widest + pad));
   }
 
   /** Add/remove a variable from the shared selection (drives pickers + sidebar). */
@@ -596,6 +750,7 @@ export class DataView {
       // row's stable id (`row.__rid`), so the edit survives appends/reordering.
       // Non-destructive, undoable, shows in History. Edits the raw value (a
       // factor's *code*, not its label).
+      sizeCell(td, this.#widthOf(m.name));
       td.setAttribute('role', 'gridcell');
       if (edge) td.classList.add('is-floatedge'); // the left edge of the floated block (#180)
       td.setAttribute('aria-colindex', String(this.#visibleMetas().findIndex((x) => x.name === m.name) + 2));
@@ -2520,6 +2675,40 @@ function vspacerRow(heightPx, colspan) {
   td.style.height = `${Math.max(0, heightPx)}px`;
   tr.append(td);
   return tr;
+}
+
+/**
+ * The separate runs of text in a cell, for measuring.
+ *
+ * A data cell is one string. A header may be two stacked elements (label over name),
+ * and those occupy the same column rather than following each other, so each is its own
+ * candidate for "how wide does this need to be". The checkbox contributes nothing.
+ */
+function cellTexts(cell) {
+  const parts = [];
+  for (const el2 of cell.querySelectorAll('.colhead__label, .colhead__name')) {
+    const t = (el2.textContent ?? '').trim();
+    if (t) parts.push(t);
+  }
+  if (parts.length) return parts;
+  const whole = (cell.textContent ?? '').trim();
+  return whole ? [whole] : [];
+}
+
+/**
+ * Pin a cell to a width.
+ *
+ * All three properties, deliberately: the stylesheet sets `width` AND `max-width` on
+ * every grid cell (the old fixed 120), and a table with auto layout treats `width` as a
+ * suggestion it may grow past. Setting one of the three leaves the other two to argue
+ * with it, and the column drawn is not the column the geometry measured — which shows up
+ * as the header and its data drifting apart as you scroll.
+ */
+function sizeCell(cell, px) {
+  const w = `${px}px`;
+  cell.style.width = w;
+  cell.style.minWidth = w;
+  cell.style.maxWidth = w;
 }
 
 /** A zero-content cell of a given pixel width — the horizontal (column) spacer

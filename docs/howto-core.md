@@ -140,6 +140,14 @@ Your data stays on this device. There is no upload step and no server — the st
 
 If a format you need is missing, it is probably a plugin away: see [finding an analysis](howto:find-an-analysis), which works the same way for importers.
 
+The **Data** tab is the grid itself. Columns start at a uniform width and you can change any of them:
+
+- **Drag** the right-hand edge of a column header.
+- **Double-click** that edge to fit the column to the widest value currently on screen. The grid only holds the rows you can see — that is what lets it open a file with millions of them — so the fit is to what is in front of you, not to the whole column.
+- **Alt+← / Alt+→** with a column header focused, if you would rather not use a pointer. Hold Shift for bigger steps.
+
+Widths are remembered per dataset for as long as the app is open; they are not saved with the project yet.
+
 --- id: variable-types
 The **Variables** tab is the metadata view — one row per variable, the counterpart to SPSS's Variable View.
 
