@@ -30,6 +30,7 @@
 import { CoreEvents } from './event-bus.js';
 import { hlcCompare } from './hlc.js';
 import { isItemOp } from './item-store.js';
+import { isChartViewOp } from './chart-view-log.js';
 
 /** DATA_CHANGED reasons that represent a NEW, undoable data action. */
 const NEW_DATA_REASONS = new Set(['transform', 'append', 'join']);
@@ -47,13 +48,14 @@ export class UndoCoordinator {
   #log;
   #items;
   #onItemsChanged;
+  #onChartViewChanged;
   #bus;
   /** Analysis entries by runId, so an undone run can be restored with its output. */
   #analysisById = new Map();
   /** Undone analysis entries, newest last — the only redo state that isn't in the log. */
   #undoneAnalyses = [];
 
-  constructor({ datasets, analysisLog, results, pluginActions, bus, projectLog, itemStore, onItemsChanged }) {
+  constructor({ datasets, analysisLog, results, pluginActions, bus, projectLog, itemStore, onItemsChanged, onChartViewChanged }) {
     this.#datasets = datasets;
     this.#analysisLog = analysisLog;
     this.#results = results;
@@ -61,6 +63,7 @@ export class UndoCoordinator {
     this.#log = projectLog ?? null;
     this.#items = itemStore ?? null;
     this.#onItemsChanged = onItemsChanged ?? (() => {});
+    this.#onChartViewChanged = onChartViewChanged ?? (() => {});
     this.#bus = bus ?? null;
 
     bus.on(CoreEvents.DATA_CHANGED, (s) => {
@@ -123,6 +126,12 @@ export class UndoCoordinator {
     if (item) out.push({ kind: 'item', hlc: item.hlc, op: item });
     const analysis = this.#log.topUndoable(isAnalysisOp);
     if (analysis) out.push({ kind: 'analysis', hlc: analysis.hlc, op: analysis });
+    // Chart adjustments. A fourth tier here and NOT in the History panel, which is the
+    // owner's call (2026-12-01): a nudged title should be undoable the moment you nudge
+    // it, without filling the timeline with one row per pixel. On-the-log and
+    // in-your-face are separate questions — see chart-view-log.js.
+    const chart = this.#log.topUndoable(isChartViewOp);
+    if (chart) out.push({ kind: 'chart', hlc: chart.hlc, op: chart });
     return out.sort((a, b) => hlcCompare(a.hlc, b.hlc));
   }
 
@@ -203,6 +212,14 @@ export class UndoCoordinator {
       await this.#onItemsChanged();
       return;
     }
+    if (top.kind === 'chart') {
+      // Hide the op and re-apply what is left over the live output. Same shape as the
+      // item tier: the results pane holds its own copy of each chart's view, so folding
+      // the log is not by itself visible.
+      this.#log.undoWhere((o) => o.id === top.op.id);
+      await this.#onChartViewChanged();
+      return;
+    }
     // analysis: hide the op AND drop the output blocks it produced.
     this.#log.undoWhere((o) => o.id === top.op.id);
     // AnalysisLog.entries() folds live from the log, so hiding the op removes the run
@@ -227,6 +244,11 @@ export class UndoCoordinator {
       this.#log.redoWhere((o) => o.id === top.id);
       this.#items?.loadFromLog();
       await this.#onItemsChanged();
+      return;
+    }
+    if (isChartViewOp(top)) {
+      this.#log.redoWhere((o) => o.id === top.id);
+      await this.#onChartViewChanged();
       return;
     }
     if (isAnalysisOp(top)) {

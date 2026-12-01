@@ -30,6 +30,7 @@ import { rememberFolder, rememberRemote, listLocations, forgetLocation, ensureRe
 import { passphraseFor, shouldEncrypt, PASSPHRASE_ABORT } from './at-rest.js';
 import { syncFolderProject, manifestsEqual } from './folder-sync.js';
 import { PLUGIN_STATE, pluginOpsOf, isPluginOp, pluginTarget, foldPluginOpinions, migrateLegacyActivePlugins } from './plugin-state.js';
+import { isChartViewOp } from './chart-view-log.js';
 import { SHARE_STATE, isShareOp, shareOpsOf, shareOp, foldSharing } from './share-state.js';
 import { isAuthError } from './storage-driver.js';
 import { showConflictDialog } from './conflict-ui.js';
@@ -1851,6 +1852,12 @@ export class ProjectSync {
     if (Array.isArray(itemOps)) log.push(...itemOps);
     if (this.#log) log.push(...this.#log.slice(PROJECT_META.match)); // project/name (#149 A3)
     if (this.#log) log.push(...this.#log.slice(isPluginOp)); // plugin activation (#157)
+    // Chart adjustments — a dragged title, a recoloured series. Easy to forget, because
+    // this list is assembled tier by tier BY HAND: a tier absent here is never
+    // serialised, so it saves and travels nowhere no matter how correct its fold is.
+    // That is exactly how this one was first shipped, and `project-tiers.test.mjs`
+    // now fails if a registered tier is missing from this assembly.
+    if (this.#log) log.push(...this.#log.slice(isChartViewOp));
     // Sharing has to travel: a folder co-holder learns the project was closed by reading
     // the log they already sync, which is the only channel left once the room is refused.
     if (this.#log) log.push(...this.#log.slice(isShareOp));

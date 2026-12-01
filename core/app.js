@@ -84,6 +84,7 @@ import { escapeHtml, stripEllipsis } from './text.js';
 import { describeStep } from './timeline.js';
 import { flattenStep } from './data-fold.js';
 import { el } from './plugin-stdlib.js';
+import { foldChartViews, applyChartViews, describeChartViewOp } from './chart-view-log.js';
 
 /**
  * URLs of the built-in plugins to load at startup. These load through the exact
@@ -625,6 +626,13 @@ export async function boot(mounts) {
   const results = new ResultsPane(mounts.results, {
     bus,
     redrawBaked: (plugin, fn, args) => loader.invoke(plugin, fn, args),
+    // A chart edit — a dragged title, a recoloured series — becomes an op, so it is
+    // undoable, mergeable between co-authors, and carried by anything that carries the
+    // log. See chart-view-log.js for why it is a patch rather than the whole view, and
+    // why it deliberately does not appear in History.
+    recordChartView: (target, patch) => {
+      projectLog.append({ target, owner: 'core', type: 'setChartView', payload: patch });
+    },
   });
   // A menu command that fails says so. It used to reach the console and nowhere else,
   // which made a broken item (File ▸ Copy dataset…, after a rename) indistinguishable from
@@ -1172,6 +1180,17 @@ export async function boot(mounts) {
     onItemsChanged: async () => {
       try { await workspaceManager?.notifyWorkspaceRefresh?.(); } catch { /* not mounted */ }
     },
+    // Undoing a chart adjustment folds the op away; the results pane is holding its own
+    // copy of that chart's view, so it has to be told to take the fold and redraw. Same
+    // shape as `onItemsChanged` and for the same reason.
+    onChartViewChanged: async () => {
+      // REBUILD rather than merge: undo removes the key from the fold, but the live view
+      // still holds the value the undone op put there, so merging would hide the op and
+      // leave the title where it was. See ResultsPane#refreshChartViews.
+      try { results.refreshChartViews(foldChartViews(projectLog.ops())); } catch (err) {
+        console.warn('[undo] chart view not re-applied', err);
+      }
+    },
   });
 
   // --- shell wiring ----------------------------------------------------------
@@ -1223,6 +1242,10 @@ export async function boot(mounts) {
     try {
       if (target.kind === 'analysis') return stripEllipsis(op.payload?.label || '') || 'analysis';
       if (target.kind === 'item') return describeItemOp(op).title;
+      // A chart adjustment has no History row to borrow a name from — that tier is
+      // deliberately invisible there — so it names itself. Without this the menu read
+      // "Redo: setChartView", which is the op type leaking into the interface.
+      if (target.kind === 'chart') return describeChartViewOp(op);
       return describeStep(flattenStep(op)).title;
     } catch {
       // A target we cannot name is still a target: the item stays enabled and simply
@@ -1644,7 +1667,15 @@ export async function boot(mounts) {
     // …and the Output tab's results, so reopening shows them (and switching
     // projects clears/reloads output instead of leaving the previous one's).
     getOutput: () => results.getModel(),
-    applyOutput: (model) => results.restoreModel(model),
+    applyOutput: (model) => {
+      // The log has the last word on chart adjustments. A project reopened from storage
+      // carries both the saved view and the ops and they agree; anything that carries
+      // only the log — a bundle, a merge with a co-author — has just these.
+      try { applyChartViews(model, foldChartViews(projectLog.ops())); } catch (err) {
+        console.warn('[output] chart views not applied', err);
+      }
+      results.restoreModel(model);
+    },
     getAnalysisLog: () => analysisLog.toJSON(),
     // Raw ops, not folded entries — `load` pairs with `toJSON` above (see AnalysisLog).
     applyAnalysisLog: (ops) => analysisLog.load(ops),

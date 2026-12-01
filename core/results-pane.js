@@ -33,6 +33,7 @@ import { bakedModel } from './charts/baked.js';
 import { CoreEvents } from './event-bus.js';
 import { buildChartControls } from './chart-controls.js';
 import { escapeHtml } from './text.js';
+import { chartTarget, chartOrdinal, viewPatch } from './chart-view-log.js';
 
 /** Canonical stylesheet applied inside the shadow root. Kept inline so the pane
  * is self-contained and has no external CSS dependency. */
@@ -347,6 +348,7 @@ export class ResultsPane {
 
   /** @type {((plugin: string, fn: string, args: any[]) => Promise<string>)|null} */
   #redrawBaked = null;
+  #recordChartView = null;
 
   /**
    * The **result model**: an ordered, structured record of everything appended to
@@ -389,8 +391,17 @@ export class ResultsPane {
    * @param {HTMLElement} host - The element to attach the shadow root to.
    * @param {{bus?: import('./event-bus.js').EventBus}} [opts]
    */
-  constructor(host, { bus, redrawBaked = null } = {}) {
+  constructor(host, { bus, redrawBaked = null, recordChartView = null } = {}) {
     this.#bus = bus ?? null;
+    /**
+     * Record one chart's hand-made adjustments as an op (see chart-view-log.js).
+     *
+     * Injected, like `redrawBaked`: this pane knows nothing about the project log and
+     * should not start to. Absent — a test, or a host that has not wired it — the pane
+     * behaves exactly as before, so the edit still lives in the view and still saves
+     * with the project.
+     */
+    this.#recordChartView = recordChartView;
     // How to ask a plugin for a NEW figure when one of its declared parameters changes
     // (#203). Injected rather than reached for: this pane knows nothing about the plugin
     // loader and should not start to — it is handed a function that takes
@@ -866,6 +877,10 @@ export class ResultsPane {
         return;
       }
       rerender();
+      // The edit becomes a fact on the log, not just a field in a blob. Done here
+      // rather than in the drag code because this is the ONE place every chart edit
+      // funnels through — a control change and a layer drag arrive identically.
+      this.#logChartView(item);
       this.#bus?.emit?.('output:edited');
     };
     ready.then(() => {
@@ -1141,6 +1156,72 @@ export class ResultsPane {
    *
    * @param {Array<object>} model - A model array from a prior getModel().
    */
+  /**
+   * Write this chart's adjustments to the log, as a patch against its own defaults.
+   *
+   * Silent when nothing is wired, when the chart has no run to be named by, or when the
+   * patch is empty — the last of which is the common case while a user drags a slider
+   * back to where it started, and writing "nothing changed" ops would be the one kind of
+   * log spam that carries no information at all.
+   */
+  #logChartView(item) {
+    if (!this.#recordChartView || !item?.runId || !item?.spec) return;
+    let base;
+    try {
+      base = viewFromSpec(item.spec, item.model);
+    } catch {
+      return; // a kind that cannot describe itself cannot be diffed against
+    }
+    const patch = viewPatch(item.view || {}, base);
+    const ord = chartOrdinal(this.#model, item);
+    if (ord < 0) return;
+    try {
+      this.#recordChartView(chartTarget(item.runId, ord), patch);
+    } catch (err) {
+      // An edit that cannot be logged must still be an edit. The view is already
+      // updated and the project is already dirty; losing the op is worse than nothing
+      // but much better than losing the user's adjustment.
+      console.warn('[results] chart view not logged', err);
+    }
+  }
+
+  /**
+   * Rebuild every chart's view from its DEFAULTS plus what the log now says, and redraw.
+   *
+   * For undo and redo specifically, where merging is the wrong operation. Folding an op
+   * away removes the key from the patch, but the live view still holds the value the op
+   * put there — so a merge would hide the op and leave the title exactly where it was.
+   * Rebuilding from `viewFromSpec` is what makes an undone nudge actually move.
+   *
+   * NOT used on restore. A project saved before chart edits were ops has adjustments in
+   * its saved view and no ops at all; rebuilding there would throw them away, where
+   * merging keeps them — and the first edit afterwards records the lot, since a patch is
+   * everything that differs from defaults.
+   *
+   * @param {Map<string, object>} folded - from `foldChartViews`
+   */
+  refreshChartViews(folded) {
+    const ordinals = new Map();
+    let changed = false;
+    for (const item of this.#model) {
+      if (item?.kind !== 'chart' && item?.kind !== 'plot') continue;
+      if (!item.runId || !item.spec) continue;
+      const ord = ordinals.get(item.runId) ?? 0;
+      ordinals.set(item.runId, ord + 1);
+      const patch = folded?.get(chartTarget(item.runId, ord)) ?? {};
+      let base;
+      try {
+        base = viewFromSpec(item.spec, item.model);
+      } catch {
+        continue;
+      }
+      item.view = { ...base, ...JSON.parse(JSON.stringify(patch)) };
+      changed = true;
+    }
+    if (changed) this.restoreModel(this.#model.slice(), { divider: false });
+    return changed;
+  }
+
   restoreModel(model, { divider = true } = {}) {
     this.clear(); // wipes DOM + model; shows empty state if nothing to restore
     if (!Array.isArray(model) || model.length === 0) return;
