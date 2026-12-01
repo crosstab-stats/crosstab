@@ -100,7 +100,9 @@ async function runExport({ labelColumn = null, segments = SEGMENTS } = {}) {
   const guidToName = new Map(
     [...qde.matchAll(/<Code guid="([^"]+)" name="([^"]+)"/g)].map((m) => [m[1], m[2]]),
   );
-  const refs = [...qde.matchAll(/targetGUID="([^"]+)"/g)].map((m) => guidToName.get(m[1]) ?? null);
+  // CodeRef only: `VariableRef` carries the same attribute name, and counting those
+  // as codings is how this test first broke when variables were added.
+  const refs = [...qde.matchAll(/<CodeRef targetGUID="([^"]+)"/g)].map((m) => guidToName.get(m[1]) ?? null);
   const byCode = {};
   for (const name of refs) byCode[name] = (byCode[name] ?? 0) + 1;
   return {
@@ -158,4 +160,108 @@ test('the archive is a QDPX: project.qde first, sources beside it', async () => 
   assert.equal(files[0].name, 'project.qde');
   assert.equal(out.mimeType, 'application/zip');
   assert.match(out.filename, /\.qdpx$/);
+});
+
+// --- carrying the rest of the dataset (REFI-QDA Variables) -----------------------
+//
+// Reported after the fixes above: *"demo qual has 'response' and 'site' columns, after
+// qpdx round trip it's 'name' and 'source'. 'response' became 'source', 'site' is lost
+// entirely."* — *"an exported project isn't of much use if there's actual data loss."*
+//
+// The archive carried the documents and the coding and nothing else. REFI-QDA keeps
+// per-source attributes in `<Variables>` plus a `VariableValue` on each source; the XSD
+// (schema.qdasoftware.org, Project v1.0) ends every *SourceType with
+// `VariableValue minOccurs=0 maxOccurs=unbounded`, and fixes the Project child order as
+// Users?, CodeBook?, Variables?, Cases?, Sources?, …, Description?.
+//
+// These assert against that order and those elements, because an archive that is merely
+// readable BY US is not the point of an interchange format.
+
+const FULL = {
+  state: { textColumn: 'response', labelColumn: null },
+  meta: [
+    { name: 'response', type: 'string' },
+    { name: 'site', type: 'factor', valueLabels: { 1: 'Clinic', 2: 'Call centre' }, label: 'Site visited' },
+    { name: 'wait_mins', type: 'numeric' },
+    { name: 'score', type: 'numeric' },
+  ],
+};
+
+async function exportFull() {
+  const rows = RESPONSES.map((response, i) => ({
+    __rid: Number(ridOf(i)), response, site: (i % 2) + 1, wait_mins: 10 + i, score: i === 0 ? 4.5 : null,
+  }));
+  let written = null;
+  const app = {
+    state: { read: async () => FULL.state },
+    items: {
+      list: async (coll) => (coll === 'codes'
+        ? CODES.map(({ id, ...fields }) => ({ id, fields }))
+        : SEGMENTS.map(({ id, ...fields }) => ({ id, fields }))),
+    },
+    data: { getVariableMeta: async () => FULL.meta, getRows: async () => rows },
+    anchors: { resolve: async (refs, subject) => refs.map((r) => resolveAnchor(r, subject)) },
+    assets: { load: async () => null },
+    zip: { make: async (files) => { written = files; return new Uint8Array([0]); } },
+  };
+  await exportQdpx(app);
+  return written.find((f) => f.name === 'project.qde').data;
+}
+
+test('THE BUG: the other columns travel, as REFI-QDA Variables', async () => {
+  const qde = await exportFull();
+  const declared = [...qde.matchAll(/<Variable guid="[^"]+" name="([^"]+)" typeOfVariable="([^"]+)"/g)]
+    .map((m) => [m[1], m[2]]);
+  assert.deepEqual(declared, [['site', 'Text'], ['wait_mins', 'Integer'], ['score', 'Float']],
+    'every column beside the documents column must be declared');
+  assert.doesNotMatch(qde, /name="response" typeOfVariable/, 'the documents column is the sources, not a variable');
+});
+
+test('a factor exports its LABEL, so another tool shows "Clinic" and not "1"', async () => {
+  const qde = await exportFull();
+  assert.match(qde, /<TextValue>Clinic<\/TextValue>/);
+  assert.match(qde, /<TextValue>Call centre<\/TextValue>/);
+});
+
+test('numbers keep their type, and Integer is not claimed for a decimal', async () => {
+  const qde = await exportFull();
+  assert.match(qde, /<IntegerValue>10<\/IntegerValue>/);
+  assert.match(qde, /<FloatValue>4.5<\/FloatValue>/);
+});
+
+test('an empty cell writes no value at all, rather than an empty one', async () => {
+  // `score` is null for every row but the first. A `<FloatValue></FloatValue>` would be
+  // a claim that the cell holds something; absence is what the dataset actually says.
+  const qde = await exportFull();
+  assert.equal((qde.match(/<FloatValue>/g) ?? []).length, 1);
+  assert.doesNotMatch(qde, /<FloatValue><\/FloatValue>/);
+});
+
+test('the archive says which column the documents came from', async () => {
+  const qde = await exportFull();
+  assert.match(qde, /<Description>[^<]*response<\/Description>/,
+    'without this a round trip cannot restore the column name and has to invent one');
+});
+
+test('the Project child order is the one the XSD fixes', async () => {
+  const qde = await exportFull();
+  // Direct children only. A <Variable> may carry its own <Description> (VariableType
+  // allows one), so the nested blocks are emptied before reading the order — the first
+  // version of this test failed on a perfectly valid variable label.
+  const top = qde
+    .replace(/<CodeBook>[\s\S]*?<\/CodeBook>/, '<CodeBook/>')
+    .replace(/<Variables>[\s\S]*?<\/Variables>/, '<Variables/>')
+    .replace(/<Sources>[\s\S]*?<\/Sources>/, '<Sources/>');
+  const order = [...top.matchAll(/<(CodeBook|Variables|Cases|Sources|Description)\b/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['CodeBook', 'Variables', 'Sources', 'Description'],
+    'ProjectType sequence is Users?, CodeBook?, Variables?, Cases?, Sources?, …, Description?');
+});
+
+test('VariableValue sits after the selections, where the XSD puts it', async () => {
+  // *SourceType: Description?, PlainTextContent?, PlainTextSelection*, Coding*,
+  // NoteRef*, VariableValue* — so a value written before a selection is invalid.
+  const qde = await exportFull();
+  const doc2 = /<TextSource[^>]*name="Document 2".*?<\/TextSource>/s.exec(qde)[0];
+  assert.ok(doc2.indexOf('<PlainTextSelection') < doc2.indexOf('<VariableValue'),
+    'VariableValue must come last inside a source');
 });

@@ -5842,6 +5842,9 @@ export function qdpxCodeTree(codes, codeGuid) {
  */
 const QDPX_FILE = 'coding.qdpx';
 const QDPX_PROJECT = 'CrossTab coding';
+/** Opening of the project `<Description>`, which records the documents column's name so
+ * a round trip can restore it. Prose first so it reads sensibly in any other tool. */
+const QDPX_DESC_PREFIX = 'Documents exported from the column: ';
 
 export async function exportQdpx(app) {
   // Runs in the compute frame, so `app.items` here is the plugin-id-bound binding from
@@ -5859,11 +5862,30 @@ export async function exportQdpx(app) {
   for (const c of state.codes) codeGuid.set(c.id, qdpxUuid());
 
   const meta = await app.data.getVariableMeta();
-  const has = (n) => meta.some((m) => m.name === n);
-  const vars = [state.textColumn];
-  if (state.labelColumn && state.labelColumn !== state.textColumn) vars.push(state.labelColumn);
-  for (const c of ['width', 'height']) if (has(c) && !vars.includes(c)) vars.push(c);
+  // EVERY column travels, not just the ones the coding pane uses. The documents column
+  // becomes the sources; all the rest become REFI-QDA `<Variable>`s carried per source
+  // (XSD: every *SourceType ends with `VariableValue*`). Before this the archive held
+  // the text and nothing else, so a round trip returned a dataset with the other
+  // columns simply gone — "site is lost entirely".
+  const attrMeta = meta.filter((m) => m.name !== state.textColumn);
+  const vars = [state.textColumn, ...attrMeta.map((m) => m.name)];
   const rows = await app.data.getRows({ variables: vars, includeRowId: true, limit: 100000 });
+
+  // One Variable per carried column, declared once at the top of the project.
+  const varGuid = new Map();
+  for (const m of attrMeta) varGuid.set(m.name, qdpxUuid());
+  const variableEls = attrMeta
+    .map((m) => `<Variable guid="${varGuid.get(m.name)}" name="${xesc(m.name)}" typeOfVariable="${qdpxVarType(m, rows)}"`
+      + (m.label && m.label !== m.name ? `><Description>${xesc(m.label)}</Description></Variable>` : '/>'))
+    .join('');
+
+  /** This row's values, as the `VariableValue` children a source element ends with. */
+  const valuesFor = (r) => attrMeta.map((m) => {
+    const raw = r[m.name];
+    if (raw == null || (typeof raw === 'number' && Number.isNaN(raw))) return ''; // absent ≠ empty string
+    return `<VariableValue><VariableRef targetGUID="${varGuid.get(m.name)}"/>`
+      + `<${qdpxValueTag(m, rows)}>${xesc(qdpxValue(m, raw))}</${qdpxValueTag(m, rows)}></VariableValue>`;
+  }).join('');
 
   const byDoc = new Map();
   for (const s of state.segments) { if (!byDoc.has(s.doc)) byDoc.set(s.doc, []); byDoc.get(s.doc).push(s); }
@@ -5908,7 +5930,7 @@ export async function exportQdpx(app) {
         .map(({ seg, at }) =>
           `<PlainTextSelection guid="${qdpxUuid()}" startPosition="${at.start}" endPosition="${at.end}">${codingXml(seg, codeGuid)}</PlainTextSelection>`,
         );
-      sourceEls.push(`<TextSource guid="${guid}" name="${xesc(label)}" plainTextPath="internal://${fname}">${sels.join('')}</TextSource>`);
+      sourceEls.push(`<TextSource guid="${guid}" name="${xesc(label)}" plainTextPath="internal://${fname}">${sels.join('')}${valuesFor(r)}</TextSource>`);
       continue;
     }
 
@@ -5925,7 +5947,7 @@ export async function exportQdpx(app) {
         const g = s.region;
         return `<PictureSelection guid="${qdpxUuid()}" firstX="${Math.round(g.x * W)}" firstY="${Math.round(g.y * H)}" secondX="${Math.round((g.x + g.w) * W)}" secondY="${Math.round((g.y + g.h) * H)}">${codingXml(s, codeGuid)}</PictureSelection>`;
       });
-      sourceEls.push(`<PictureSource guid="${guid}" name="${xesc(label)}" path="internal://${fname}">${sels.join('')}</PictureSource>`);
+      sourceEls.push(`<PictureSource guid="${guid}" name="${xesc(label)}" path="internal://${fname}">${sels.join('')}${valuesFor(r)}</PictureSource>`);
     } else if (medium === 'audio' || medium === 'video') {
       const stag = medium === 'video' ? 'VideoSource' : 'AudioSource';
       const seltag = medium === 'video' ? 'VideoSelection' : 'AudioSelection';
@@ -5934,7 +5956,7 @@ export async function exportQdpx(app) {
       const sels = segs.filter((s) => s.tStart != null).map((s) =>
         `<${seltag} guid="${qdpxUuid()}" begin="${Math.round(s.tStart * TIME_SCALE)}" end="${Math.round(s.tEnd * TIME_SCALE)}">${codingXml(s, codeGuid)}</${seltag}>`,
       );
-      sourceEls.push(`<${stag} guid="${guid}" name="${xesc(label)}" path="internal://${fname}">${sels.join('')}</${stag}>`);
+      sourceEls.push(`<${stag} guid="${guid}" name="${xesc(label)}" path="internal://${fname}">${sels.join('')}${valuesFor(r)}</${stag}>`);
     }
   }
 
@@ -5945,13 +5967,59 @@ export async function exportQdpx(app) {
     // inside the project; it is not the project, and calling the project "participant"
     // made a re-import produce a dataset of that name.
     `<Project xmlns="urn:QDA-XML:project:1.0" name="${xesc(QDPX_PROJECT)}" origin="CrossTab">` +
+    // Child order is fixed by the XSD's ProjectType sequence: Users?, CodeBook?,
+    // Variables?, Cases?, Sources?, Notes?, Links?, Sets?, Graphs?, Description?.
+    // Variables therefore sits BEFORE Sources, and Description last.
     `<CodeBook><Codes>${codeEls}</Codes></CodeBook>` +
+    (variableEls ? `<Variables>${variableEls}</Variables>` : '') +
     `<Sources>${sourceEls.join('')}</Sources>` +
+    // Which column the documents came out of. The standard has no field for it — a
+    // source's text is just its text — so without this a round trip cannot know the
+    // column was called "response" and has to invent a name. Written as prose because
+    // Description is what a human reads in another tool; the importer matches it back.
+    `<Description>${xesc(`${QDPX_DESC_PREFIX}${state.textColumn}`)}</Description>` +
     `</Project>`;
   files.unshift({ name: 'project.qde', data: qde });
 
   const zipBytes = await app.zip.make(files);
   return { filename: QDPX_FILE, mimeType: 'application/zip', data: zipBytes };
+}
+
+/**
+ * A column's REFI-QDA `typeOfVariable` — one of Text, Boolean, Integer, Float, Date,
+ * DateTime (XSD `typeOfVariableType`; there is no category type).
+ *
+ * **A factor exports as Text, carrying its LABEL rather than its code.** The standard
+ * has nowhere to put a value-label map, so the choice is between a number no other tool
+ * can interpret and the word the analyst actually reads. A QDPX opened in NVivo should
+ * say "Clinic", not "1". The cost is stated in the round-trip direction: a factor comes
+ * back as a string column, because the file genuinely no longer says it was coded.
+ */
+function qdpxVarType(m, rows) {
+  if (m.type === 'factor' || m.type === 'string') return 'Text';
+  if (m.type !== 'numeric') return 'Text';
+  // Integer only when every value really is one — a Float declaration for 1, 2, 3 is
+  // honest, but an Integer declaration for 1.5 is a lie the importer would act on.
+  const whole = rows.every((r) => {
+    const v = r[m.name];
+    return v == null || (typeof v === 'number' && (Number.isNaN(v) || Number.isInteger(v)));
+  });
+  return whole ? 'Integer' : 'Float';
+}
+
+/** The value element matching {@link qdpxVarType}. */
+function qdpxValueTag(m, rows) {
+  const t = qdpxVarType(m, rows);
+  return t === 'Text' ? 'TextValue' : `${t}Value`;
+}
+
+/** The value itself — a factor resolves through its labels (see {@link qdpxVarType}). */
+function qdpxValue(m, raw) {
+  if (m.type === 'factor' && m.valueLabels) {
+    const label = m.valueLabels[raw] ?? m.valueLabels[String(raw)];
+    if (label != null) return String(label);
+  }
+  return String(raw);
 }
 
 /** A `<Coding>` wrapping a `<CodeRef>` to the segment's code (+ its memo as a note). */
@@ -6040,8 +6108,44 @@ export async function parseQdpx(app, { name, file }) {
     });
   }
 
+  // Variables: guid → the column it becomes. A source carries its own values
+  // (`VariableValue` is the last child of every *SourceType); `<Cases>` carry them for a
+  // whole group of sources via `SourceRef`, which is how NVivo and MAXQDA write case
+  // classifications. Both are read, because an archive from another tool is as likely to
+  // use one as the other, and an attribute silently missing is the bug this closes.
+  const varByGuid = new Map();
+  for (const el of doc.getElementsByTagName('Variable')) {
+    const guid = el.getAttribute('guid');
+    const vname = el.getAttribute('name');
+    if (!guid || !vname) continue;
+    varByGuid.set(guid, { name: vname, kind: el.getAttribute('typeOfVariable') || 'Text' });
+  }
+  /** The `VariableValue` children directly on an element → `{ columnName: value }`. */
+  const valuesOn = (el) => {
+    const out = {};
+    for (const vv of Array.from(el.children).filter((c) => c.localName === 'VariableValue')) {
+      const ref = Array.from(vv.children).find((c) => c.localName === 'VariableRef');
+      const v = varByGuid.get(ref && ref.getAttribute('targetGUID'));
+      if (!v) continue;
+      const val = Array.from(vv.children).find((c) => /Value$/.test(c.localName));
+      if (val) out[v.name] = val.textContent ?? '';
+    }
+    return out;
+  };
+  // Case-level values, resolved to the sources each case names.
+  const caseValues = new Map(); // source guid → { column: value }
+  for (const c of doc.getElementsByTagName('Case')) {
+    const vals = valuesOn(c);
+    if (!Object.keys(vals).length) continue;
+    for (const sr of Array.from(c.children).filter((x) => x.localName === 'SourceRef')) {
+      const g = sr.getAttribute('targetGUID');
+      if (g) caseValues.set(g, { ...(caseValues.get(g) ?? {}), ...vals });
+    }
+  }
+
   const names = [];
   const content = [];
+  const attrRows = []; // per source: { columnName: value }
   const codings = []; // { row, type, data, codeId, memo }
   const sourcesEl = doc.getElementsByTagName('Sources')[0];
   const internal = (p) => String(p || '').replace(/^internal:\/\//, '');
@@ -6054,6 +6158,11 @@ export async function parseQdpx(app, { name, file }) {
   for (const s of sourcesEl ? Array.from(sourcesEl.children) : []) {
     const tag = s.localName;
     const label = s.getAttribute('name') || `Source ${row + 1}`;
+    // Source-level values win over case-level ones: the source is the more specific
+    // statement about this document.
+    if (['TextSource', 'PictureSource', 'AudioSource', 'VideoSource'].includes(tag)) {
+      attrRows.push({ ...(caseValues.get(s.getAttribute('guid')) ?? {}), ...valuesOn(s) });
+    }
     if (tag === 'TextSource') {
       const raw = byName.get('Sources/' + internal(s.getAttribute('plainTextPath')));
       names.push(label);
@@ -6102,14 +6211,60 @@ export async function parseQdpx(app, { name, file }) {
   // columns the dataset had, needs `<Variables>`/`<Cases>` in the archive, which this
   // exporter does not yet write. Until it does, a round trip keeps the documents and
   // the coding and loses everything beside them.
+  // The documents column gets its ORIGINAL name back when the archive recorded one (we
+  // write it into the project Description on export). Without that there is nothing in
+  // the format to recover it from, and `source` is the honest fallback.
+  const descEl = Array.from(doc.documentElement.children).find((c) => c.localName === 'Description');
+  const noted = String(descEl?.textContent ?? '');
+  const textCol = noted.startsWith(QDPX_DESC_PREFIX)
+    ? (noted.slice(QDPX_DESC_PREFIX.length).trim() || 'source')
+    : 'source';
+
+  // Columns rebuilt from the carried variables. `name` and the documents column are
+  // taken first, so a variable that happens to share one of those names is renamed
+  // rather than silently overwriting the text — losing the documents to a name clash
+  // would be a worse bug than the one this fixes.
+  const taken = new Set(['name', textCol]);
+  const attrCols = [];
+  for (const v of varByGuid.values()) {
+    if (attrCols.some((c) => c.src === v.name)) continue;
+    let col = v.name;
+    for (let i = 2; taken.has(col); i++) col = `${v.name}_${i}`;
+    taken.add(col);
+    attrCols.push({ src: v.name, col, kind: v.kind });
+  }
+
   const variables = [
     { name: 'name', type: 'string', measurementLevel: 'nominal', label: 'Document name' },
-    { name: 'source', type: 'string', measurementLevel: 'nominal', label: 'Document text' },
+    { name: textCol, type: 'string', measurementLevel: 'nominal', label: 'Document text' },
+    ...attrCols.map((c) => ({
+      name: c.col,
+      // Integer/Float/Boolean come back as numbers; Text/Date/DateTime stay strings,
+      // since CrossTab has no date type and a date read as a number is worse than a
+      // date read as the text it was written as.
+      type: ['Integer', 'Float', 'Boolean'].includes(c.kind) ? 'numeric' : 'string',
+      measurementLevel: ['Integer', 'Float'].includes(c.kind) ? 'scale' : 'nominal',
+      ...(c.col === c.src ? {} : { label: c.src }),
+    })),
   ];
+  const columns = { name: names, [textCol]: content };
+  for (const c of attrCols) {
+    columns[c.col] = attrRows.map((r) => {
+      const raw = r[c.src];
+      if (raw == null || raw === '') return null;
+      if (c.kind === 'Boolean') return /^(true|1)$/i.test(raw) ? 1 : 0;
+      if (c.kind === 'Integer' || c.kind === 'Float') {
+        const n = Number(raw);
+        return Number.isFinite(n) ? n : null;
+      }
+      return String(raw);
+    });
+  }
+
   const projName = doc.documentElement.getAttribute('name') || String(name || '').replace(/\.[^.]+$/, '') || 'Imported coding';
   // Create the dataset WITHOUT activating, attach the coding blob, THEN switch to it —
   // so the blob is present before the workspace mounts (no race).
-  const newId = await app.data.create({ name: projName, variables, columns: { name: names, source: content }, activate: false });
+  const newId = await app.data.create({ name: projName, variables, columns, activate: false });
   // Codes ride inside `pendingImport`, NOT at the top level of the blob.
   //
   // #152 moved codes and segments out of the blob into item records, and `normalize()`
@@ -6118,7 +6273,7 @@ export async function parseQdpx(app, { name, file }) {
   // longer existed. `pendingImport` is the one key `normalize()` passes through intact,
   // which is exactly what this needs: the mount turns it into real item records once it
   // is bound to a dataset and can write them with the right scope.
-  const blob = { version: 1, textColumn: 'source', labelColumn: 'name', pendingImport: { codes, codings } };
+  const blob = { version: 1, textColumn: textCol, labelColumn: 'name', pendingImport: { codes, codings } };
   await app.state.write('caqdas-coding', blob, newId);
   await app.data.setActive(newId);
   // Self-committing importer (manifest `selfCommit`): we created the dataset +
