@@ -170,6 +170,20 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
       Expect: each project keeps its own data, output and codebook; nothing bleeds
       across.
 
+- [ ] **Two windows at once** — the way to have two projects open
+      Recipe: with CrossTab open and a project loaded, open a **second browser window**
+      on the same URL. Start a project there and **import a file** (any format). Then go
+      back to the first window and import one too.
+      Expect: both imports work. The second window is capped by the wasm heap rather than
+      streaming out of core — only the first window can hold the OPFS database handle,
+      and Chrome refuses a second one (`Access Handles cannot be created if there is
+      another open Access Handle…`), so later windows fall back to the in-memory ingest.
+      A very large import may therefore succeed in the first window and run out of memory
+      in the second; that is the known cost, not a bug. What *was* a bug: the fallback
+      reached the database but not the ingest path, so every import in the second window
+      failed with "part … failed to write to OPFS" (fixed 2026-12-01). The two windows
+      otherwise share storage — the second sees the first's saved projects in its list.
+
 - [ ] **Rename a project**
       Recipe: **File ▸ Manage projects…** → click the project's name → type a new one →
       Enter. Reload.
