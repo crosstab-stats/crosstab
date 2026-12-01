@@ -265,3 +265,42 @@ test('VariableValue sits after the selections, where the XSD puts it', async () 
   assert.ok(doc2.indexOf('<PlainTextSelection') < doc2.indexOf('<VariableValue'),
     'VariableValue must come last inside a source');
 });
+
+// --- the documents column's own name and label -----------------------------------
+//
+// REFI-QDA has no field for either: a source's text is just its text. Both ride in the
+// project <Description> as a sentence, so another tool shows a human something useful
+// and we can still read it back. The wording is therefore fixed rather than free, and
+// these pin it — including the case that matters most for interop, an archive from
+// another tool whose Description is prose of its own and must NOT be mis-parsed into a
+// column name.
+
+const { qdpxDescription, readQdpxDescription } = await import('../plugins/builtin-caqdas/index.js');
+
+test('the description round-trips a column name and its label', () => {
+  const meta = [{ name: 'response', label: 'What they said' }];
+  const s = qdpxDescription('response', meta);
+  assert.match(s, /^Documents exported from the column: response/);
+  assert.match(s, /What they said/);
+  assert.deepEqual(readQdpxDescription(s), { column: 'response', label: 'What they said' });
+});
+
+test('an unlabelled column says only its name', () => {
+  const s = qdpxDescription('response', [{ name: 'response' }]);
+  assert.deepEqual(readQdpxDescription(s), { column: 'response', label: null });
+  // A label identical to the name is noise, not information.
+  assert.deepEqual(readQdpxDescription(qdpxDescription('response', [{ name: 'response', label: 'response' }])),
+    { column: 'response', label: null });
+});
+
+test("another tool's description is not mis-read as one of ours", () => {
+  for (const foreign of ['', 'Interviews collected in 2024 by the research team.', 'column: x']) {
+    assert.deepEqual(readQdpxDescription(foreign), { column: null, label: null },
+      `"${foreign}" must leave the importer to name the column itself`);
+  }
+});
+
+test('a label containing quotes survives the trip', () => {
+  const s = qdpxDescription('q1', [{ name: 'q1', label: 'They said “no”, firmly' }]);
+  assert.equal(readQdpxDescription(s).label, 'They said “no”, firmly');
+});

@@ -299,6 +299,48 @@ When a load does fail:
 When a package genuinely cannot load, ask what it actually *computes* — several measures
 turned out to be rank arithmetic, hand-rolled in JS, and better than the R route.
 
+## 11. Round-trip testing a format — [portable]
+
+`scripts/roundtrip-oracle.mjs` (pure, unit-tested by `test/roundtrip-oracle.test.mjs`)
+plus `scripts/roundtrip-drive.mjs` (runs in the page) answer one question: **what did
+the store lose between clicking export and finishing import?**
+
+```js
+const rt = await import('/scripts/roundtrip-drive.mjs');
+const result = await rt.run(window.crosstab, 'qdpx');
+console.log(result.report);
+```
+
+Kick it off without awaiting in the same eval — a full trip exceeds the 45-second CDP
+cap. Stash the promise on `window` and read the result with a second one-liner.
+
+Two rules this harness exists to enforce, both learned by shipping the bugs:
+
+- **Snapshot the STORE, never a parser's return value.** The QDPX coding bug lived
+  between the importer returning five segments and `save()` dropping them for want of an
+  `id`. Any check that stopped at "the function returned five" passed.
+- **A round trip is not a correctness proof.** It passes when both directions are wrong
+  in the same way — invent a non-standard element, read your own invention back
+  perfectly, ship a file nothing else opens. Pin formats with an external authority
+  against it too: the XSD for QDPX, desktop R for `.sav`/`.dta`.
+
+Loss that is real and intended is declared per adapter in `ADAPTERS[name].expected`
+(QDPX has nowhere to put a value-label map, so a factor returns as a string). A declared
+loss that **stops** happening is reported as `stale-expectation`, so a fix forces the
+declaration to be updated rather than leaving a blind spot behind it.
+
+The fixture (`NASTY` in the oracle) is where most of the value sits: every QDPX bug was
+"the fixture did not have that case". It carries unicode and punctuation, the
+empty-string-vs-null distinction, a factor whose meaning is in its labels, user-missing
+codes, a float beside integers, and columns named exactly what the QDPX importer calls
+its own. Adding a format means adding an adapter, not a new harness.
+
+**On its first run against QDPX it found four things** that all the format's own tests
+had missed — variable labels written but never read back, the import's synthetic `name`
+column displacing a real data column of the same name, the documents column losing its
+label, and (as a driver bug, worth knowing) codings that only materialise when the
+Coding tab is opened, because that is where `pendingImport` resolves.
+
 ## Limits — what automation cannot establish
 
 - **Real `Tab` / `Escape` / focus-ring behaviour and native button activation.** CDP keys go

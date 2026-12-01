@@ -5845,6 +5845,8 @@ const QDPX_PROJECT = 'CrossTab coding';
 /** Opening of the project `<Description>`, which records the documents column's name so
  * a round trip can restore it. Prose first so it reads sensibly in any other tool. */
 const QDPX_DESC_PREFIX = 'Documents exported from the column: ';
+/** Introduces that column's label, when it had one. */
+const QDPX_DESC_LABEL = 'labelled';
 
 export async function exportQdpx(app) {
   // Runs in the compute frame, so `app.items` here is the plugin-id-bound binding from
@@ -5973,16 +5975,42 @@ export async function exportQdpx(app) {
     `<CodeBook><Codes>${codeEls}</Codes></CodeBook>` +
     (variableEls ? `<Variables>${variableEls}</Variables>` : '') +
     `<Sources>${sourceEls.join('')}</Sources>` +
-    // Which column the documents came out of. The standard has no field for it — a
-    // source's text is just its text — so without this a round trip cannot know the
-    // column was called "response" and has to invent a name. Written as prose because
-    // Description is what a human reads in another tool; the importer matches it back.
-    `<Description>${xesc(`${QDPX_DESC_PREFIX}${state.textColumn}`)}</Description>` +
+    // Which column the documents came out of, and what it was called in words. The
+    // standard has no field for either — a source's text is just its text — so without
+    // this a round trip cannot know the column was "response" labelled "What they said",
+    // and has to invent both. Written as prose because Description is what a human reads
+    // in another tool; the importer matches the same shape back out.
+    `<Description>${xesc(qdpxDescription(state.textColumn, meta))}</Description>` +
     `</Project>`;
   files.unshift({ name: 'project.qde', data: qde });
 
   const zipBytes = await app.zip.make(files);
   return { filename: QDPX_FILE, mimeType: 'application/zip', data: zipBytes };
+}
+
+/**
+ * The project `<Description>`: the documents column's name, and its label when it has
+ * one. A sentence first, so another tool shows something a person can read; the two
+ * halves are recoverable by {@link readQdpxDescription}, which is the only reason the
+ * wording is fixed rather than free.
+ */
+export function qdpxDescription(textColumn, meta = []) {
+  const label = meta.find((m) => m.name === textColumn)?.label;
+  return `${QDPX_DESC_PREFIX}${textColumn}`
+    + (label && label !== textColumn ? ` ${QDPX_DESC_LABEL}“${label}”` : '');
+}
+
+/** The inverse. Anything that is not our sentence yields nulls, and the import falls
+ *  back to naming the column itself — an archive from another tool has no reason to
+ *  carry ours, and must not be mis-parsed into one. */
+export function readQdpxDescription(text) {
+  const s = String(text ?? '');
+  if (!s.startsWith(QDPX_DESC_PREFIX)) return { column: null, label: null };
+  const rest = s.slice(QDPX_DESC_PREFIX.length);
+  const at = rest.indexOf(` ${QDPX_DESC_LABEL}`);
+  if (at === -1) return { column: rest.trim() || null, label: null };
+  const label = rest.slice(at + QDPX_DESC_LABEL.length + 1).trim().replace(/^[“"']|[”"']$/g, '');
+  return { column: rest.slice(0, at).trim() || null, label: label || null };
 }
 
 /**
@@ -6118,7 +6146,15 @@ export async function parseQdpx(app, { name, file }) {
     const guid = el.getAttribute('guid');
     const vname = el.getAttribute('name');
     if (!guid || !vname) continue;
-    varByGuid.set(guid, { name: vname, kind: el.getAttribute('typeOfVariable') || 'Text' });
+    // The export writes a column's LABEL as the Variable's `<Description>` (VariableType
+    // allows one); read it back or every column returns unlabelled, which the round-trip
+    // oracle caught on its first run — we were writing a field nothing read.
+    const desc = Array.from(el.children).find((c) => c.localName === 'Description');
+    varByGuid.set(guid, {
+      name: vname,
+      kind: el.getAttribute('typeOfVariable') || 'Text',
+      label: desc ? (desc.textContent || '').trim() || null : null,
+    });
   }
   /** The `VariableValue` children directly on an element → `{ columnName: value }`. */
   const valuesOn = (el) => {
@@ -6215,28 +6251,36 @@ export async function parseQdpx(app, { name, file }) {
   // write it into the project Description on export). Without that there is nothing in
   // the format to recover it from, and `source` is the honest fallback.
   const descEl = Array.from(doc.documentElement.children).find((c) => c.localName === 'Description');
-  const noted = String(descEl?.textContent ?? '');
-  const textCol = noted.startsWith(QDPX_DESC_PREFIX)
-    ? (noted.slice(QDPX_DESC_PREFIX.length).trim() || 'source')
-    : 'source';
+  const noted = readQdpxDescription(descEl?.textContent);
+  const textCol = noted.column || 'source';
 
   // Columns rebuilt from the carried variables. `name` and the documents column are
   // taken first, so a variable that happens to share one of those names is renamed
   // rather than silently overwriting the text — losing the documents to a name clash
   // would be a worse bug than the one this fixes.
-  const taken = new Set(['name', textCol]);
+  // The carried columns keep their own names; it is OUR synthetic one that yields.
+  // The first version had this the other way round and the round-trip oracle caught it
+  // on its first run: a dataset with a column genuinely called "name" had that column
+  // pushed to `name_2` while `name` filled with "Document 1", "Document 2"… The
+  // document-name column is the format's bookkeeping and the data is the user's, so
+  // when they collide, the bookkeeping moves.
+  const srcNames = new Set([...varByGuid.values()].map((v) => v.name));
+  let docNameCol = 'name';
+  for (let i = 2; srcNames.has(docNameCol) || docNameCol === textCol; i++) docNameCol = `document_name${i > 2 ? i : ''}`;
+
+  const taken = new Set([docNameCol, textCol]);
   const attrCols = [];
   for (const v of varByGuid.values()) {
     if (attrCols.some((c) => c.src === v.name)) continue;
     let col = v.name;
     for (let i = 2; taken.has(col); i++) col = `${v.name}_${i}`;
     taken.add(col);
-    attrCols.push({ src: v.name, col, kind: v.kind });
+    attrCols.push({ src: v.name, col, kind: v.kind, label: v.label });
   }
 
   const variables = [
-    { name: 'name', type: 'string', measurementLevel: 'nominal', label: 'Document name' },
-    { name: textCol, type: 'string', measurementLevel: 'nominal', label: 'Document text' },
+    { name: docNameCol, type: 'string', measurementLevel: 'nominal', label: 'Document name' },
+    { name: textCol, type: 'string', measurementLevel: 'nominal', label: noted.label || 'Document text' },
     ...attrCols.map((c) => ({
       name: c.col,
       // Integer/Float/Boolean come back as numbers; Text/Date/DateTime stay strings,
@@ -6244,10 +6288,11 @@ export async function parseQdpx(app, { name, file }) {
       // date read as the text it was written as.
       type: ['Integer', 'Float', 'Boolean'].includes(c.kind) ? 'numeric' : 'string',
       measurementLevel: ['Integer', 'Float'].includes(c.kind) ? 'scale' : 'nominal',
-      ...(c.col === c.src ? {} : { label: c.src }),
+      // The label the archive carried, else the original name when we had to rename.
+      ...(c.label ? { label: c.label } : (c.col === c.src ? {} : { label: c.src })),
     })),
   ];
-  const columns = { name: names, [textCol]: content };
+  const columns = { [docNameCol]: names, [textCol]: content };
   for (const c of attrCols) {
     columns[c.col] = attrRows.map((r) => {
       const raw = r[c.src];
@@ -6273,7 +6318,7 @@ export async function parseQdpx(app, { name, file }) {
   // longer existed. `pendingImport` is the one key `normalize()` passes through intact,
   // which is exactly what this needs: the mount turns it into real item records once it
   // is bound to a dataset and can write them with the right scope.
-  const blob = { version: 1, textColumn: textCol, labelColumn: 'name', pendingImport: { codes, codings } };
+  const blob = { version: 1, textColumn: textCol, labelColumn: docNameCol, pendingImport: { codes, codings } };
   await app.state.write('caqdas-coding', blob, newId);
   await app.data.setActive(newId);
   // Self-committing importer (manifest `selfCommit`): we created the dataset +
