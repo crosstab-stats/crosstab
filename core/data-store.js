@@ -2434,8 +2434,15 @@ export class DataStore {
     const cols = (names ?? []).filter((n) => this.#byName.has(n));
     if (!cols.length || this.#rowCount === 0) return {};
     const rel = this.#readRelation();
+    // `strlen`, not `octet_length`: this DuckDB build offers octet_length for BLOB and
+    // BIT only, so the VARCHAR call was a binder error and EVERY .sav/.dta export died
+    // on it — "Export failed: No function matches 'octet_length(VARCHAR)'". The obvious
+    // repair, casting to BLOB, is worse than the bug: it throws "Invalid byte
+    // encountered in STRING -> BLOB conversion" on any non-ASCII text, which is exactly
+    // the data whose width this has to measure. `strlen` counts BYTES ('héllo' → 6,
+    // where `length` → 5), which is the number a fixed-width string variable needs.
     const sel = cols
-      .map((n, i) => `max(octet_length(CAST(${quoteIdent(n)} AS VARCHAR))) AS m${i}`)
+      .map((n, i) => `max(strlen(CAST(${quoteIdent(n)} AS VARCHAR))) AS m${i}`)
       .join(', ');
     const t = await this.#duckdb.query(`SELECT ${sel} FROM ${rel.from}`);
     const r = t.get(0);

@@ -34,6 +34,37 @@ import { snapshot, diffSnapshots, formatReport, NASTY } from './roundtrip-oracle
 const OWNER = 'builtin';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Where the run has got to. A trip is a minute of menus, dialogs and WASM, and when one
+ * stalls the only question worth answering is "doing what?" — so each step says so
+ * before it starts, and `globalThis.__rtPhase` can be read from a one-line eval while
+ * the run is still going.
+ */
+export const phase = { at: 'idle', log: [] };
+function mark(where) {
+  phase.at = where;
+  phase.log.push(where);
+  globalThis.__rtPhase = phase;
+}
+
+/**
+ * Close a `<dialog>` and make sure the app hears about it.
+ *
+ * Chrome dispatches `close` from the rendering steps, which an occluded window does not
+ * run — so under automation `dlg.close('ok')` sets `open = false` and `returnValue` and
+ * the app's promise never resolves. The usual escape is to take a screenshot, which
+ * forces a frame; a script in the page cannot. Dispatching the event is the same
+ * stimulus by the only route available here: `returnValue` is already set, the handler
+ * runs with it, and resolving twice is a no-op if the real event arrives later.
+ *
+ * This is a browser quirk under CDP, not a defect in the dialogs — see
+ * `docs/AUTOMATION.md`.
+ */
+function closeDialog(dlg, value) {
+  dlg.close(value);
+  dlg.dispatchEvent(new Event('close'));
+}
+
 /** Wait for a condition, polling in SHORT bursts — a long await blows the CDP cap. */
 async function until(fn, { tries = 40, every = 250 } = {}) {
   for (let i = 0; i < tries; i++) {
@@ -51,6 +82,37 @@ export async function seed(ct, fixture = NASTY) {
     variables: JSON.parse(JSON.stringify(fixture.variables)),
     columns: JSON.parse(JSON.stringify(fixture.columns)),
   });
+}
+
+/**
+ * Seed from a REAL file instead of the fixture — the stress run.
+ *
+ * The fixture only contains the losses someone thought to write down. A survey file
+ * carries thousands of variable labels, value-label sets shared between variables,
+ * several user-missing codes per variable, and string widths that actually matter, all
+ * arranged by somebody who was not trying to make a point. Point this at
+ * `/sample-data/GSS2024.sav` (3,986 × 980) and the oracle has something to chew on.
+ *
+ * `sample-data/` is gitignored, so this is a helper rather than a committed fixture:
+ * the file is on the maintainer's machine and the dev server happens to serve it.
+ */
+export function seedFromFile(url, match, { name = null } = {}) {
+  return async (ct) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} → HTTP ${res.status} (is it under sample-data/?)`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const before = new Set(ct.datasets.list().map((d) => d.id));
+    await importThroughMenu(ct, bytes, name ?? url.split('/').pop(), match);
+    // Into an EMPTY project the import fills the dataset that is already there rather
+    // than making another, so waiting for a new id waits forever. What is actually
+    // being waited for is rows.
+    const landed = await until(
+      () => (ct.datasets.list().find((d) => !before.has(d.id)) ?? null) || (ct.datasets.rowCount > 0 ? { id: ct.datasets.activeId } : null),
+      { tries: 300, every: 1000 },
+    );
+    if (!landed) throw new Error(`importing ${url} produced no data`);
+    return landed.id;
+  };
 }
 
 /** The dataset half of a snapshot, read from the store the way the app reads it. */
@@ -81,6 +143,19 @@ export function recordIds(ct) {
   };
 }
 
+/**
+ * Wait for a dataset that was not there before.
+ *
+ * A fixed sleep is the wrong instrument: six rows of CSV land in milliseconds and a
+ * 21 MB .sav takes the better part of a minute in WASM, so a wait long enough for the
+ * second makes every run of the first crawl, and one tuned to the first reports the
+ * second as "produced no dataset" — which is exactly how the GSS stress run first
+ * failed, with nothing wrong but the clock.
+ */
+async function newDataset(ct, beforeIds, { tries = 300, every = 1000 } = {}) {
+  return until(() => ct.datasets.list().find((d) => !beforeIds.has(d.id)) ?? null, { tries, every });
+}
+
 /** Put a file into the next `<input type=file>` click, and only that. */
 function stubFileDialog(bytes, filename, type = 'application/octet-stream') {
   const file = new File([bytes], filename, { type });
@@ -98,6 +173,97 @@ function stubFileDialog(bytes, filename, type = 'application/octet-stream') {
   return () => { HTMLInputElement.prototype.click = orig; };
 }
 
+/**
+ * Click File ▸ Export data…, choose `match`, name the file, and return the bytes the
+ * browser was about to save.
+ *
+ * The download is intercepted rather than suppressed: `downloadFile` makes a Blob URL
+ * and clicks an `<a download>`, so patching both hooks captures exactly what would have
+ * hit disk, by the real route. Writing to disk and reading it back would test the same
+ * bytes plus the user's Downloads folder.
+ */
+async function exportThroughMenu(ct, match, { name = 'roundtrip' } = {}) {
+  // Resolve the blob through the anchor's own href, NOT by grabbing whatever was
+  // created last: an export spins up codec and DuckDB workers from Blob URLs too, and
+  // the first version of this captured a minified worker bundle and cheerfully imported
+  // it as CSV — several hundred columns of JavaScript, which is at least an unmistakable
+  // way to find out.
+  let captured = null;
+  const blobs = new Map();
+  const origCreate = URL.createObjectURL.bind(URL);
+  const origClick = HTMLAnchorElement.prototype.click;
+  URL.createObjectURL = (blob) => {
+    const url = origCreate(blob);
+    blobs.set(url, blob);
+    return url;
+  };
+  HTMLAnchorElement.prototype.click = function patched() {
+    if (this.download) {
+      captured = blobs.get(this.href) ?? null;
+      return undefined; // swallow the save; the bytes are what we wanted
+    }
+    return origClick.apply(this, arguments);
+  };
+  try {
+    const byText = (re) => [...document.querySelectorAll('button')].find((b) => re.test(b.textContent));
+    byText(/^\s*File\s*$/).click();
+    await sleep(250);
+    byText(/Export data/).click();
+    mark('export: waiting for the format picker');
+    const picker = await until(() => document.querySelector('dialog.ct-fmt'));
+    if (!picker) throw new Error('the export picker never opened');
+    const q = picker.querySelector('input');
+    q.value = match;
+    q.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(300);
+    const row = [...picker.querySelectorAll('button, li')].find((e) => new RegExp(match, 'i').test(e.textContent));
+    if (!row) throw new Error(`no "${match}" row in the export picker`);
+    row.click();
+
+    mark('export: waiting for Save As');
+    const save = await until(() => document.querySelector('dialog.ct-saveas'));
+    if (!save) throw new Error('the Save As dialog never opened');
+    const field = save.querySelector('.ct-saveas__name');
+    if (field) {
+      field.value = name;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    // Save As is SUBMIT-driven, not returnValue-driven: it resolves the filename from
+    // the form's submit event and treats every `close` — including one we dispatch
+    // ourselves — as a cancel. Closing it "politely" therefore cancelled the export
+    // silently, with no dialog, no error and no download to notice. Press its button.
+    const go = save.querySelector('button[type=submit]');
+    if (!go) throw new Error('the Save As dialog has no submit button');
+    go.click();
+
+    // Export-at-rest is opt-out, so a passphrase prompt follows — but only once the
+    // plugin has finished writing, which for the GSS is a minute of WASM. Waiting for
+    // the prompt FIRST and the bytes second therefore timed out on every large file:
+    // the prompt had not appeared yet, and by the time it did nothing was watching.
+    // So the two are waited for together, and the prompt is answered whenever it shows.
+    mark('export: waiting for the bytes');
+    const blob = await until(() => {
+      const pp = [...document.querySelectorAll('dialog.ct-passphrase')].find((d) => d.open);
+      if (pp) {
+        // By the button that names the outcome — this harness compares plaintext bytes.
+        const skip = [...pp.querySelectorAll('button')].find((b) => /without protection/i.test(b.textContent))
+          ?? [...pp.querySelectorAll('button')][0];
+        skip.click();
+      }
+      return captured;
+    }, { tries: 600, every: 500 });
+    if (!blob) throw new Error('the export produced no file');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    // A guard against capturing the wrong blob again: an export of this fixture is a
+    // few hundred bytes to a few hundred KB, never a megabyte of bundled worker.
+    if (!bytes.length) throw new Error('the export produced an empty file');
+    return { bytes, filename: null };
+  } finally {
+    URL.createObjectURL = origCreate;
+    HTMLAnchorElement.prototype.click = origClick;
+  }
+}
+
 /** Click File ▸ Import data…, choose `match` in the format picker, answer what follows. */
 async function importThroughMenu(ct, bytes, filename, match) {
   const restore = stubFileDialog(bytes, filename);
@@ -106,6 +272,7 @@ async function importThroughMenu(ct, bytes, filename, match) {
     byText(/^\s*File\s*$/).click();
     await sleep(250);
     byText(/Import data/).click();
+    mark('import: waiting for the format picker');
     const picker = await until(() => document.querySelector('dialog.ct-fmt'));
     if (!picker) throw new Error('the format picker never opened');
     // The list is search-filtered; typing is how a person reaches a format.
@@ -121,7 +288,7 @@ async function importThroughMenu(ct, bytes, filename, match) {
     for (let i = 0; i < 6; i++) {
       const dlg = await until(() => [...document.querySelectorAll('dialog.ct-dialog')].find((d) => d.open), { tries: 8 });
       if (!dlg) break;
-      dlg.close(dlg.querySelector('button[value="new"]') ? 'new' : 'ok');
+      closeDialog(dlg, dlg.querySelector('button[value="new"]') ? 'new' : 'ok');
       await sleep(400);
     }
     await sleep(1500);
@@ -135,8 +302,88 @@ async function importThroughMenu(ct, bytes, filename, match) {
  * else is a finding. A declared loss that stops happening is reported too (see the
  * oracle), so the list cannot rot into a blind spot.
  */
+/**
+ * A codec round trip: out through File ▸ Export data…, back through File ▸ Import data…,
+ * both by their real menu paths. `match` is what the user would type into the picker's
+ * filter, so the adapter names the format the way the app does.
+ */
+function codecAdapter({ label, match, plugin, ext, expected = [], ignoreColumns = [], rename = {} }) {
+  return {
+    label,
+    plugin,
+    exportIt: (ct) => exportThroughMenu(ct, match, { name: 'roundtrip' }),
+    importIt: (ct, bytes) => importThroughMenu(ct, bytes, `roundtrip${ext}`, match),
+    expected,
+    ignoreColumns,
+    rename,
+  };
+}
+
 export const ADAPTERS = {
+  // A plain grid of text. It carries no metadata of any kind, which is the whole of
+  // what it costs — and `""` is indistinguishable from an absent field, so the empty
+  // string in row 6 returns as null. That last one is arguably fixable (quote the empty
+  // string, leave null bare) and is declared as a loss rather than hidden as a quirk.
+  csv: codecAdapter({
+    label: 'CSV', match: 'CSV', plugin: './plugins/builtin-csv-codec/index.js', ext: '.csv',
+    expected: [
+      { kind: 'label' },
+      { kind: 'value-labels' },
+      { kind: 'missing-values' },
+      { kind: 'type', column: 'site', detail: 'factor → numeric' },
+      { kind: 'measurement', column: 'site' },
+      { kind: 'values', column: 'response', detail: '"" → null' },
+    ],
+  }),
+  // JSON per line. Values keep their JSON types, so numbers stay numbers — but the
+  // records carry no schema, so everything about a COLUMN is lost. The empty string is
+  // the interesting one: JSON can say `""`, and this still returns null, so unlike CSV
+  // that is OUR behaviour rather than the format's. Declared, and worth fixing.
+  ndjson: codecAdapter({
+    label: 'NDJSON', match: 'NDJSON', plugin: './plugins/builtin-ndjson-codec/index.js', ext: '.ndjson',
+    expected: [
+      { kind: 'label' },
+      { kind: 'value-labels' },
+      { kind: 'missing-values' },
+      { kind: 'type', column: 'site', detail: 'factor → numeric' },
+      { kind: 'measurement', column: 'site' },
+      { kind: 'values', column: 'response', detail: '"" → null' },
+    ],
+  }),
+  // A typed, columnar format — so the empty string survives and the types do, but
+  // measurement level goes for EVERY column. Parquet has a key-value metadata block
+  // that could carry labels, value labels and measure; we do not write one yet, so
+  // these are our omissions rather than the format's limits.
+  parquet: codecAdapter({
+    label: 'Parquet', match: 'Parquet', plugin: './plugins/builtin-parquet-codec/index.js', ext: '.parquet',
+    expected: [
+      { kind: 'label' },
+      { kind: 'value-labels' },
+      { kind: 'missing-values' },
+      { kind: 'measurement' },
+      { kind: 'type', column: 'site', detail: 'factor → string' },
+    ],
+  }),
+  // LOSSLESS, and the only one. Labels, value labels, user-missing codes, measurement
+  // level, types, and the empty string all survive. No expectations: anything this
+  // reports is a regression.
+  spss: codecAdapter({
+    label: 'SPSS (.sav)', match: 'SPSS', plugin: './plugins/builtin-readstat-codec/index.js', ext: '.sav',
+    expected: [],
+  }),
+  // Nearly lossless. Stata keeps labels and value labels, but has no SPSS-style
+  // measurement level, and its missing values are the `.a`–`.z` sentinels rather than
+  // declared codes, so a user-missing declaration has nowhere to go.
+  stata: codecAdapter({
+    label: 'Stata (.dta)', match: 'Stata', plugin: './plugins/builtin-readstat-codec/index.js', ext: '.dta',
+    expected: [
+      { kind: 'measurement' },
+      { kind: 'missing-values' },
+    ],
+  }),
+
   qdpx: {
+    plugin: './plugins/builtin-caqdas/index.js',
     label: 'REFI-QDA / QDPX',
     /** Coding is the point of this format, so the fixture is coded before it travels. */
     async prepare(ct, dsId) {
@@ -202,12 +449,21 @@ export const ADAPTERS = {
 };
 
 /** Run one adapter end to end and return its findings. */
-export async function run(ct, name, { fixture = NASTY, keep = false } = {}) {
+export async function run(ct, name, { fixture = NASTY, keep = false, seedWith = null } = {}) {
   const adapter = ADAPTERS[name];
   if (!adapter) throw new Error(`no round-trip adapter called "${name}"`);
+  // A format cannot be round-tripped by a plugin that is switched off, and none of them
+  // are on by default — so the adapter names its own and the run turns it on.
+  if (adapter.plugin && !ct.plugins.activatedKeys().includes(adapter.plugin)) {
+    await ct.plugins.applyActivatedSet([...ct.plugins.activatedKeys(), adapter.plugin]);
+    await until(() => ct.plugins.activatedKeys().includes(adapter.plugin), { tries: 20 });
+    await sleep(800);
+  }
   const created = [];
   try {
-    const dsId = await seed(ct, fixture);
+    // `seedWith` runs the dataset in from a real file instead of the fixture — the GSS
+    // stress run, where the metadata is a survey's rather than one I thought to write.
+    const dsId = seedWith ? await seedWith(ct) : await seed(ct, fixture);
     created.push(dsId);
     if (adapter.prepare) await adapter.prepare(ct, dsId);
 
@@ -216,9 +472,15 @@ export async function run(ct, name, { fixture = NASTY, keep = false } = {}) {
       records: adapter.needsCoding ? readRecords(ct) : null,
     });
 
+    mark('export: starting');
     const { bytes, filename } = await adapter.exportIt(ct);
+    mark('import: starting');
+    const idsBeforeImport = new Set(ct.datasets.list().map((d) => d.id));
     await adapter.importIt(ct, bytes, filename ?? `roundtrip.${name}`);
+    mark('import: waiting for the dataset');
+    if (!await newDataset(ct, idsBeforeImport)) throw new Error('the import produced no dataset');
 
+    mark('diffing');
     const after = await snapshotDataset(ct, {
       // Only what the IMPORT added — codes and codings are project-scoped, so the
       // fixture's own records are still sitting there and would double every count.
@@ -235,6 +497,27 @@ export async function run(ct, name, { fixture = NASTY, keep = false } = {}) {
   } finally {
     if (!keep) await cleanUp(ct);
   }
+}
+
+/**
+ * Every adapter in turn, each from a clean project. Returns one row per format, so the
+ * answer to "what does this format cost you?" is a table rather than a folk belief.
+ */
+export async function runAll(ct, names = Object.keys(ADAPTERS), opts = {}) {
+  const out = [];
+  for (const name of names) {
+    mark(`${name}: starting`);
+    try {
+      const r = await run(ct, name, opts);
+      out.push({ name, label: r.label, ok: r.ok, bytes: r.bytes, findings: r.findings });
+    } catch (e) {
+      out.push({ name, error: String(e.message) });
+    }
+    await cleanUp(ct);
+    await sleep(500);
+  }
+  mark('all done');
+  return out;
 }
 
 /** Remove every dataset and record a run created. Safe to call twice. */

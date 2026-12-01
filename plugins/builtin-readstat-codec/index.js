@@ -539,7 +539,66 @@ async function writeFormat(app, format) {
   return { filename: `data.${format}`, mimeType: MIME[format] || 'application/octet-stream' };
 }
 
+/**
+ * The missing declarations a .sav/.dta variable can actually carry.
+ *
+ * SPSS allows a numeric variable at most THREE missing entries. CrossTab stores what
+ * the source file said, and `splitMissing` expands a declared integer RANGE into its
+ * individual values on the way in — so `MISSING VALUES x (-100 THRU -10)` is held as 91
+ * discrete codes. Writing those back as 91 entries is what every GSS export died on:
+ *
+ *     Export failed: ReadStat write: The number of defined missing values exceeds the
+ *     format limit
+ *
+ * The repair is a merge, not a cap: contiguous integers fold back into the range they
+ * came from, which for all 980 GSS variables is exactly one entry and loses nothing.
+ * A cap is still the last resort for a genuinely scattered set, and then it SAYS so
+ * rather than writing a file that quietly means something else.
+ *
+ * @param {Array<number|string>} [values] discrete codes
+ * @param {Array<Array<number>>} [ranges] `[lo, hi]` pairs
+ * @param {{limit?: number}} [opts]
+ * @returns {{missing: Array<{lo: number, hi: number}>, dropped: number}}
+ */
+export function packMissing(values = [], ranges = [], { limit = 3 } = {}) {
+  const entries = [];
+  // `Number('')` and `Number(null)` are both 0, so a blank in the list would declare
+  // ZERO missing — a real value, in a lot of datasets, silently struck out. Reject
+  // anything that is not already a number or a non-empty numeric string.
+  const num = (x) => {
+    if (typeof x === 'number') return Number.isFinite(x) ? x : null;
+    if (typeof x !== 'string' || x.trim() === '') return null;
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  };
+  for (const r of Array.isArray(ranges) ? ranges : []) {
+    const lo = num(r?.[0]);
+    const hi = num(r?.[1]);
+    if (lo != null && hi != null) entries.push({ lo: Math.min(lo, hi), hi: Math.max(lo, hi) });
+  }
+  for (const x of Array.isArray(values) ? values : []) {
+    const n = num(x);
+    if (n != null) entries.push({ lo: n, hi: n });
+  }
+  entries.sort((a, b) => a.lo - b.lo || a.hi - b.hi);
+
+  const merged = [];
+  for (const e of entries) {
+    const last = merged[merged.length - 1];
+    // Overlapping, or integer-adjacent: 8 and 9 are one run, 8.0 and 9.0 likewise, but
+    // 8.5 and 9.5 are not — joining those would mark 8.6 missing, which nobody said.
+    const adjacent = last
+      && (e.lo <= last.hi
+        || (Number.isInteger(e.lo) && Number.isInteger(last.hi) && e.lo === last.hi + 1));
+    if (adjacent) last.hi = Math.max(last.hi, e.hi);
+    else merged.push({ ...e });
+  }
+  return { missing: merged.slice(0, limit), dropped: Math.max(0, merged.length - limit) };
+}
+
 async function buildWriteSchema(app, meta) {
+  /** Variables whose declarations would not fit, reported once at the end. */
+  const overflow = [];
   const schema = meta.map((m) => {
     const measure = MEASURE_CODE[m.measurementLevel] || 0;
     const v = { name: m.name, label: m.label || '', measure, type: 'double', width: 1, labels: [], labelsAreString: false, missing: [] };
@@ -561,11 +620,18 @@ async function buildWriteSchema(app, meta) {
       v.type = 'double';
       v.labels = Object.keys(valueLabels).filter((c) => Number.isFinite(Number(c))).map((c) => ({ value: Number(c), text: String(valueLabels[c]) }));
     }
-    if (v.type === 'double' && Array.isArray(m.missingValues) && m.missingValues.length) {
-      v.missing = m.missingValues.filter((x) => Number.isFinite(Number(x))).map((x) => ({ lo: Number(x), hi: Number(x) }));
+    if (v.type === 'double') {
+      const packed = packMissing(m.missingValues, m.missingRanges);
+      v.missing = packed.missing;
+      if (packed.dropped) overflow.push(`${m.name} (${packed.dropped} more)`);
     }
     return v;
   });
+  if (overflow.length) {
+    // Loud, because the file now says something slightly different from the dataset.
+    const names = overflow.slice(0, 5).join(', ');
+    console.warn(`[readstat] ${overflow.length} variable(s) had more missing-value declarations than the format allows; kept the first 3 for ${names}${overflow.length > 5 ? ', …' : ''}`);
+  }
   const stringNames = schema.filter((s) => s.type === 'string').map((s) => s.name);
   if (stringNames.length) {
     const widths = await app.data.maxOctetLengths(stringNames);

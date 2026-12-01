@@ -335,6 +335,39 @@ empty-string-vs-null distinction, a factor whose meaning is in its labels, user-
 codes, a float beside integers, and columns named exactly what the QDPX importer calls
 its own. Adding a format means adding an adapter, not a new harness.
 
+### What each format costs
+
+Measured, not assumed — one run per format against the fixture, declared in
+`ADAPTERS[name].expected` so a NEW loss stands out against the known ones.
+
+| format | what it loses |
+|---|---|
+| **SPSS `.sav`** | **nothing** |
+| Stata `.dta` | measurement level (no such concept); user-missing codes (Stata uses `.a`–`.z` sentinels, not declared codes) |
+| Parquet | labels, value labels, measurement level, factor→string. Parquet HAS a key-value metadata block that could carry all of these; we do not write one yet |
+| NDJSON | labels, value labels, user-missing, factor→numeric, and `""` → null. JSON can express `""`, so that last one is ours to fix, not the format's |
+| CSV | the same, plus it has nowhere to put metadata at all |
+| QDPX | factor→string and value labels (no value-label map in REFI-QDA); user-missing codes |
+
+Excel is READ-ONLY — the codec declares no `write`, so there is no round trip to run.
+The `.crosstab` project bundle goes through save/load rather than a codec and has no
+adapter yet; it is the biggest remaining gap, because it carries the most.
+
+### The GSS stress run
+
+The fixture only contains losses someone thought to write down. Point the same harness
+at a real survey:
+
+```js
+rt.run(ct, 'spss', { seedWith: rt.seedFromFile('/sample-data/GSS2024.sav', 'SPSS') })
+```
+
+3,986 × 980, a 32 MB `.sav` out and back: **clean**. It took two real bugs to get there,
+both of which only a file like that would show — `octet_length(VARCHAR)` (see
+`test/duckdb-sql-dialect.test.mjs`) and 91 missing codes per variable where SPSS allows
+three (`test/readstat-missing-pack.test.mjs`). `sample-data/` is gitignored, so this is
+a helper rather than a committed fixture.
+
 **On its first run against QDPX it found four things** that all the format's own tests
 had missed — variable labels written but never read back, the import's synthetic `name`
 column displacing a real data column of the same name, the documents column losing its

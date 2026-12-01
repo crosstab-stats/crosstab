@@ -182,3 +182,27 @@ test('the fixture carries the cases formats actually lose', () => {
   assert.match(NASTY.columns.response.join(''), /[—…«»看]/, 'the unicode case');
   assert.match(NASTY.columns.response.join(''), /"/, 'the embedded-quote case');
 });
+
+test('one expectation covers every finding it matches — a claim about the FORMAT', () => {
+  // "CSV carries no variable labels" is one statement whether the dataset has three
+  // columns or three hundred, so declaring it per column would be noise that goes stale
+  // the moment someone adds a column.
+  const after = snapOf((v, c) => {
+    for (const x of v) delete x.label;
+    return { variables: v, columns: c };
+  });
+  const bare = diffSnapshots(snapOf(), after);
+  assert.ok(bare.findings.filter((f) => f.kind === 'label').length > 1, 'fixture should lose several labels');
+  assert.ok(diffSnapshots(snapOf(), after, { expected: [{ kind: 'label' }] }).ok,
+    'one label expectation must cover them all');
+});
+
+test('a column-scoped expectation stays scoped to that column', () => {
+  const after = snapOf((v, c) => {
+    delete v.find((x) => x.name === 'site').label;
+    delete v.find((x) => x.name === 'score').label;
+    return { variables: v, columns: c };
+  });
+  const d = diffSnapshots(snapOf(), after, { expected: [{ kind: 'label', column: 'site' }] });
+  assert.deepEqual(d.findings.map((f) => f.column), ['score'], 'the other column must still be reported');
+});
