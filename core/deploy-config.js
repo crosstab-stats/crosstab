@@ -57,6 +57,10 @@ const DEFAULTS = Object.freeze({
   issuesUrl: null,
   /** Full URL for "ask a question"; derived from `repo` when absent. */
   discussionsUrl: null,
+  /** Full URL for the manual test checklist; derived from `repo` when absent.
+   *  Overridden by a deployment that keeps its own checklist, or an air-gapped one
+   *  pointing at a file it serves itself. */
+  testingUrl: null,
   /** A support address for a deploy that would rather take mail than GitHub issues (#175). */
   supportEmail: null,
   /** Who runs this deployment, shown where the support routes are offered. */
@@ -341,7 +345,7 @@ export function validateDeployConfig(raw) {
     if (typeof raw.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(raw.repo)) out.repo = raw.repo;
     else warn('repo', 'expected "owner/repo"');
   }
-  for (const field of ['issuesUrl', 'discussionsUrl']) {
+  for (const field of ['issuesUrl', 'discussionsUrl', 'testingUrl']) {
     if (!(field in raw)) continue;
     const v = raw[field];
     if (v == null || v === '') continue;
@@ -394,6 +398,11 @@ export function supportLinks(cfg = deployConfig()) {
     repo: `https://github.com/${cfg.repo}`,
     issues: cfg.issuesUrl || `https://github.com/${cfg.repo}/issues/new`,
     discussions: cfg.discussionsUrl || `https://github.com/${cfg.repo}/discussions`,
+    // The manual test checklist, rendered. `blob/main` deliberately, not a tag or a copy:
+    // the checklist is only useful if it is the NEWEST one, and a second copy of it
+    // anywhere is a copy that will drift (owner, 2026-12-07 — a private artifact had
+    // drifted seven items behind this file).
+    testing: cfg.testingUrl || `https://github.com/${cfg.repo}/blob/main/docs/TESTING.md`,
     email: cfg.supportEmail || null,
     siteName: cfg.siteName || null,
   };

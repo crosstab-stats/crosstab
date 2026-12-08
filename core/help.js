@@ -578,11 +578,22 @@ export function registerHelpMenu({ menus, datasets, loader, plugins, openSyntaxG
     order: 5,
     command: () => link(supportLinks().discussions),
   });
+  // The manual test checklist (#193). Owned by the repo and opened from the app rather
+  // than kept anywhere else: a checklist is only useful if it is the newest one, and the
+  // testing happens on whichever machine is to hand — so "where is the current list" has
+  // to be answerable from inside CrossTab, not from a bookmark on one desktop.
+  menus.register({
+    id: 'core:help-testing',
+    path: ['Help'],
+    label: 'Testing checklist…',
+    order: 6,
+    command: () => link(supportLinks().testing),
+  });
   menus.register({
     id: 'core:help-source',
     path: ['Help'],
     label: 'Source code…',
-    order: 6,
+    order: 7,
     command: () => link(supportLinks().repo),
   });
 }

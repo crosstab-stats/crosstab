@@ -27,6 +27,11 @@
   // "issuesUrl": "https://helpdesk.example.edu/new-ticket",
   // "discussionsUrl": "https://forum.example.edu/crosstab",
 
+  // Help ▸ Testing checklist… opens docs/TESTING.md on `repo` by default. Override it to
+  // ship your own checklist, or to point at a copy this deployment serves itself (an
+  // air-gapped install has no github.com to reach).
+  // "testingUrl": "https://crosstab.example.edu/docs/TESTING.md",
+
   // Or take mail instead of tickets. When set, the bug dialog's primary button becomes
   // "Email support…" and opens the user's mail app with the report ready to send.
   // "supportEmail": "stats-help@example.edu",

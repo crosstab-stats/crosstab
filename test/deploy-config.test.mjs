@@ -105,6 +105,7 @@ test('the committed example file parses, and is all-defaults', async () => {
     repo: `https://github.com/${DEFAULT_REPO}`,
     issues: `https://github.com/${DEFAULT_REPO}/issues/new`,
     discussions: `https://github.com/${DEFAULT_REPO}/discussions`,
+    testing: `https://github.com/${DEFAULT_REPO}/blob/main/docs/TESTING.md`,
     email: null,
     siteName: null,
   });
@@ -131,6 +132,35 @@ test('support routes: a fork, a custom tracker, or a mailbox', () => {
   assert.equal(links.repo, `https://github.com/${DEFAULT_REPO}`);
 
   assert.equal(supportLinks(validateDeployConfig({ supportEmail: 'help@example.edu' })).email, 'help@example.edu');
+});
+
+test('the testing checklist tracks the newest file, and can be pointed elsewhere', () => {
+  // `blob/main`, not a tag and not a vendored copy: a test checklist is only worth
+  // opening if it is the current one. A second copy is a copy that drifts — a private
+  // artifact of this checklist was found seven items behind the repo (2026-12-07), which
+  // is what this route exists to prevent.
+  const ours = supportLinks(validateDeployConfig({}));
+  assert.equal(ours.testing, `https://github.com/${DEFAULT_REPO}/blob/main/docs/TESTING.md`);
+  assert.match(ours.testing, /\/main\//, 'not pinned to a release — the newest list is the point');
+
+  // A fork gets its own, by the same derivation as every other support route.
+  assert.equal(
+    supportLinks(validateDeployConfig({ repo: 'sdsu/crosstab' })).testing,
+    'https://github.com/sdsu/crosstab/blob/main/docs/TESTING.md',
+  );
+
+  // An air-gapped deployment has no github.com to reach, so it may serve its own.
+  assert.equal(
+    supportLinks(validateDeployConfig({ testingUrl: 'https://crosstab.example.edu/docs/TESTING.md' })).testing,
+    'https://crosstab.example.edu/docs/TESTING.md',
+  );
+
+  // And it is validated like the other URLs rather than trusted.
+  assert.equal(
+    mute(() => supportLinks(validateDeployConfig({ testingUrl: 'javascript:alert(1)' })).testing),
+    `https://github.com/${DEFAULT_REPO}/blob/main/docs/TESTING.md`,
+    'a non-http URL falls back to the derived one',
+  );
 });
 
 test('the plugin namespace is a slug, and the engine’s own prefixes are refused', () => {
