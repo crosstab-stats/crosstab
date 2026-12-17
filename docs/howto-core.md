@@ -163,10 +163,12 @@ Double-click a cell to edit it. Every change is a step in [the history](howto:hi
 **Transform ▸ Compute variable…** makes a new column from an expression.
 
 1. Name the new variable.
-2. Write the expression — it is SQL, so `income / 12`, `round(age / 10) * 10` and `upper(name)` all work.
+2. Write the expression — it is SQL, so `"income" / 12`, `round("age" / 10) * 10` and `upper("name")` all work.
 3. Run it. The column appears in the data grid and as a step in the history.
 
-Expressions see every variable by name. Names with spaces or punctuation go in `` `backticks` ``.
+**Variable names go in "double quotes", text values in 'single quotes'.** That is what clicking a variable inserts, and the difference matters: double quotes mean *a column of that name*, so `"region" = "North"` looks for a column called North rather than comparing against the word. Write `"region" = 'North'`.
+
+A name made only of letters, digits and underscores also works bare — `income / 12` is fine — but quoting everything is one rule instead of two, and it is the only form that works for a name with a space in it.
 
 **You do not have to know the function names.** The dialog lists the common ones under **Functions**, grouped, with a line each on what they do. Clicking one inserts it with its `⟨slots⟩` selected, so the next thing you type replaces the first slot. The list is a curated set, not a complete one: anything the database understands works here, whether or not it is on the list.
 
@@ -456,7 +458,14 @@ One statement per line. See [reading and running the script](howto:syntax-basics
 --- id: syntax-expressions
 Expressions (EXPR) are DuckDB SQL, kept verbatim — anything DuckDB can evaluate works.
 
-Variable names with spaces or punctuation go in `backticks`. Strings use "double quotes"; numbers are bare.
+**Two kinds of quoting, and they belong to different layers.** The statement's own names — the variable a `compute` creates, the one a `recode` reads — are CrossTab's, and go in `` `backticks` `` when they contain spaces or punctuation. Everything to the right of the `=` is DuckDB's, where a variable goes in `"double quotes"` and a text value in `'single quotes'`; numbers are bare in both.
+
+```
+compute `cost per head` = "total cost" / "people"
+keep if "region" = 'West'
+```
+
+Backticks do **not** work inside an expression — DuckDB rejects them — and `"West"` there would mean a column called West, not the word.
 
 Tip: run any analysis once from the menu, then open History ▸ ✎ Syntax — its exact `run …` line is right there to copy as a template.
 

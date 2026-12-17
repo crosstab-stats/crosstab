@@ -270,10 +270,10 @@ export class ComputeRecode {
       <form method="dialog" class="ct-dialog__form ct-cr">
         <h2 class="ct-dialog__title">Select cases</h2>
         <p class="ct-dialog__hint">Keep only the rows where a condition is true (e.g.
-          <code>age &gt;= 18</code>, <code>grp = 1</code>, <code>year &gt; 2000 AND region = 'West'</code>).
+          <code>"age" &gt;= 18</code>, <code>"grp" = 1</code>, <code>"year" &gt; 2000 AND "region" = 'West'</code>).
           Non-destructive — it filters the working view; undo or History restores all rows.</p>
         <label class="ct-field">Keep cases where
-          <textarea name="cond" rows="2" class="ct-cr__expr" placeholder="age >= 18 AND grp = 1"></textarea>
+          <textarea name="cond" rows="2" class="ct-cr__expr" placeholder="&quot;age&quot; >= 18 AND &quot;grp&quot; = 1"></textarea>
         </label>
         <div class="ct-cr__palette"></div>
         <p class="ct-hint">Click a variable to insert it — variables appear in <code>"double quotes"</code>
@@ -578,8 +578,9 @@ export class ComputeRecode {
       <form method="dialog" class="ct-dialog__form ct-cr">
         <h2 class="ct-dialog__title">Compute variable</h2>
         <p class="ct-dialog__hint">Create a new variable from an expression of existing
-          variables (e.g. <code>income / 1000</code>, <code>a + b + c</code>,
-          <code>sqrt(x)</code>).</p>
+          variables (e.g. <code>"income" / 1000</code>, <code>"a" + "b" + "c"</code>,
+          <code>sqrt("x")</code>). Variable names go in "double quotes" — that is what
+          clicking one below inserts; text values go in 'single quotes'.</p>
         <div class="ct-row">
           <label class="ct-field">New variable name
             <input name="name" type="text" placeholder="e.g. income_k" autocomplete="off">
@@ -589,7 +590,7 @@ export class ComputeRecode {
           </label>
         </div>
         <label class="ct-field">Expression
-          <textarea name="expr" rows="3" class="ct-cr__expr" placeholder="income / 1000"></textarea>
+          <textarea name="expr" rows="3" class="ct-cr__expr" placeholder="&quot;income&quot; / 1000"></textarea>
         </label>
         <div class="ct-cr__preview" aria-live="polite"></div>
         <div class="ct-cr__two">
