@@ -2061,12 +2061,26 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       Expect: FE drops anything time-invariant and reports within-R²; RE reports theta
       and the between/within variance split. **FE and RE coefficients must differ**;
       if they are identical something is not switching.
+      Also expect a **Which panel estimator?** table on every run — F test for effects,
+      Breusch–Pagan LM, Hausman — and a Model Fit table naming the units, periods and
+      whether the panel is balanced.
+      ⚠️ **The negative control is the Hausman test**, because a broken one that always
+      rejects passes any single panel. Build two panels: one where the unit effect is
+      *correlated* with the regressor (`x = alpha/2 + …`) and one where it is
+      *orthogonal* (`x` built without `alpha`). Hausman must reject on the first and
+      not on the second; verified 2026-12-17 at χ² = 527.79 (p < .001) against
+      χ² = 0.000 (p = .998) on the same 6 × 5 panel.
+      Switching **Effects** to two-way must move the LM test's df from 1 to 2 and the F
+      test's df from `5, 23` to `9, 19` — a df that does not move means `effect` is not
+      reaching `plm`. **Pooled OLS must not be sent an `effect`** (plm rejects it), so
+      check that `model = pooling` still runs and its caption drops the effects clause.
       Reference: **SPSS has no xtreg.** Random effects can be approximated with
       Analyze ▸ Mixed Models ▸ Linear… (random intercept by `district`), but fixed
       effects would mean entering dummies by hand. **Stata** is the comparator —
       `xtset district t` then `xtreg income_k satisfaction commute_min, fe` and again
       `, re`, with `hausman` to compare them. **R** —
-      `plm(..., model = "within")` / `"random"`, the package this wraps.
+      `plm(..., model = "within")` / `"random"` plus `pFtest` / `plmtest` / `phtest`,
+      the package and the three tests this wraps.
 
 ## 27. Survival *(2 items)*
 

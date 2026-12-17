@@ -8,7 +8,10 @@
  *    its instruments, and optional exogenous controls; plus the weak-instruments /
  *    Wu–Hausman / Sargan diagnostics.
  *  - **Panel regression**: fixed effects (within), random effects, or pooled, via
- *    plm, given a unit id and a time index.
+ *    plm, given a unit id and a time index. Effects run along units, periods or both;
+ *    SEs are classical or clustered by unit (Arellano). Every run also answers *which*
+ *    estimator belongs here — pFtest (pooled vs FE), plmtest (pooled vs RE) and phtest
+ *    (FE vs RE) — because the choice is the hard part and the tests are a line each.
  *
  * Each input is coerced to a named data.frame in R so single- vs multi-select
  * binding doesn't matter. User-missing recoded to NA; listwise.
@@ -39,7 +42,9 @@ export const manifest = {
     'Syntax: run builtin-econometrics.iv {"dv": "wage", "endog": ["educ"], "instruments": ["nearc"], "controls": ["exper"]}\n' +
     '  • iv: endog — endogenous regressor(s); instruments — instrument(s); controls — optional exogenous controls.\n' +
     'Syntax: run builtin-econometrics.panel {"dv": "wage", "ivs": ["educ"], "id": "person", "time": "year", "model": "within"}\n' +
-    '  • panel: id — unit id; time — time index; model — "within" (default) | "random" | "pooling".' +
+    '  • panel: id — unit id; time — time index; model — "within" (default) | "random" | "pooling";\n' +
+    '    effect — "individual" (default) | "time" | "twoways"; se — "classical" (default) | "cluster".\n' +
+    '    Every run also reports the F test for effects, the Breusch–Pagan LM test, and Hausman.' +
     '\n' +
     '  • plots — optional, and nothing is drawn unless you ask. The dialog lists\n'
     + '    what this analysis offers; every chart arrives live, with its error bars,\n'
@@ -69,7 +74,7 @@ export const manifest = {
       id: 'econ-panel',
       title: 'Panel regression (FE / RE)',
       category: 'Econometrics',
-      keywords: ['panel', 'fixed effects', 'random effects', 'hausman', 'within', 'between', 'longitudinal', 'entity', 'time'],
+      keywords: ['panel', 'fixed effects', 'random effects', 'hausman', 'breusch pagan lm', 'f test for effects', 'two-way', 'clustered', 'within', 'between', 'longitudinal', 'entity', 'time'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'multilevel-linear'],
     },
@@ -143,6 +148,29 @@ export const manifest = {
             { value: 'pooling', label: 'Pooled OLS' },
           ],
           default: 'within',
+        },
+        {
+          name: 'effect',
+          kind: 'choice',
+          label: 'Effects',
+          hint: 'Which dimension the effects run along: units, periods, or both.',
+          options: [
+            { value: 'individual', label: 'Unit effects' },
+            { value: 'time', label: 'Time effects' },
+            { value: 'twoways', label: 'Both (two-way)' },
+          ],
+          default: 'individual',
+        },
+        {
+          name: 'se',
+          kind: 'choice',
+          label: 'Standard errors',
+          hint: 'Clustered SEs allow each unit’s errors to be correlated over time, which they usually are.',
+          options: [
+            { value: 'classical', label: 'Classical' },
+            { value: 'cluster', label: 'Clustered by unit (Arellano)' },
+          ],
+          default: 'classical',
         },
         {
           name: 'plots',
@@ -231,29 +259,137 @@ export async function iv(app, { dv, endog, instruments, controls, plots }) {
   await app.results.appendText('Want: weak instruments **significant** (instruments are strong), Wu–Hausman **significant** (endogeneity present, so IV is needed), and Sargan **non-significant** (overidentifying restrictions hold; only with more instruments than endogenous regressors).');
 }
 
-export async function panel(app, { dv, ivs, id, time, model, plots }) {
+export async function panel(app, { dv, ivs, id, time, model, effect, se, plots }) {
   const ivNames = asArr(ivs);
   if (!dv || !ivNames.length || !id || !time) {
     return void app.results.appendError('Panel regression needs an outcome, predictor(s), a unit id, and a time index.');
   }
   const mdl = ['within', 'random', 'pooling'].includes(model) ? model : 'within';
+  const eff = ['individual', 'time', 'twoways'].includes(effect) ? effect : 'individual';
+  const clustered = se === 'cluster';
   const meta = metaMap(await app.data.getVariableMeta());
+  // Pooled OLS has no effects to run along, so `effect` is ignored there rather than
+  // handed to plm, which rejects it.
+  const effArg = mdl === 'pooling' ? '' : `, effect = ${rStr(eff)}`;
   const rCode = `
     .ivs <- as.data.frame(ivs, check.names = FALSE); names(.ivs) <- ${rNames(ivNames)}
     d <- data.frame(.y = dv, .ivs, .id = id, .time = time, check.names = FALSE)
     d <- d[stats::complete.cases(d), , drop = FALSE]
-    library(plm)
+    library(plm); library(sandwich); library(lmtest)
     pd <- pdata.frame(d, index = c(".id", ".time"))
-    fit <- plm(as.formula(${rStr(`.y ~ ${ivNames.map((n) => term(meta, n)).join(' + ')}`)}), data = pd, model = ${rStr(mdl)})
-    s <- summary(fit); co <- s$coefficients
+    fml <- as.formula(${rStr(`.y ~ ${ivNames.map((n) => term(meta, n)).join(' + ')}`)})
+    fit <- plm(fml, data = pd, model = ${rStr(mdl)}${effArg})
+    s <- summary(fit)
+    # Arellano: clustered by unit, which is what a panel's serial correlation needs.
+    co <- ${clustered
+      ? 'coeftest(fit, vcov = vcovHC(fit, method = "arellano", type = "HC1", cluster = "group"))'
+      : 's$coefficients'}
+
+    # The three tests that decide WHICH estimator belongs here. Each needs fits the user
+    # did not ask for, so each is attempted and allowed to fail: a short panel, no within
+    # variation, or a singular RE variance all legitimately leave one of them undefined.
+    pooled <- tryCatch(plm(fml, data = pd, model = "pooling"), error = function(e) NULL)
+    wfit <- tryCatch(plm(fml, data = pd, model = "within"${effArg || ', effect = "individual"'}), error = function(e) NULL)
+    rfit <- tryCatch(plm(fml, data = pd, model = "random"${effArg || ', effect = "individual"'}), error = function(e) NULL)
+    ftest <- if (!is.null(wfit) && !is.null(pooled)) tryCatch(pFtest(wfit, pooled), error = function(e) NULL) else NULL
+    lmtst <- if (!is.null(pooled)) tryCatch(plmtest(pooled${effArg || ', effect = "individual"'}, type = "bp"), error = function(e) NULL) else NULL
+    haus <- if (!is.null(wfit) && !is.null(rfit)) tryCatch(phtest(wfit, rfit), error = function(e) NULL) else NULL
+
+    .st <- function(x) if (is.null(x)) NA_real_ else unname(x$statistic)[1]
+    .pv <- function(x) if (is.null(x)) NA_real_ else unname(x$p.value)[1]
+    .d1 <- function(x) if (is.null(x) || is.null(x$parameter)) NA_real_ else unname(x$parameter)[1]
+    .d2 <- function(x) if (is.null(x) || length(x$parameter) < 2) NA_real_ else unname(x$parameter)[2]
+
+    pdi <- pdim(pd)
     list(terms = rownames(co), est = co[, 1], se = co[, 2], t = co[, 3], p = co[, 4],
-         r2 = unname(s$r.squared["rsq"]), n = length(residuals(fit)))`;
+         r2 = unname(s$r.squared["rsq"]), adjr2 = unname(s$r.squared["adjrsq"]),
+         fStat = .st(s$fstatistic), fP = .pv(s$fstatistic),
+         units = pdi$nT$n, periods = pdi$nT$T, balanced = as.integer(isTRUE(pdi$balanced)),
+         feStat = .st(ftest), feDf1 = .d1(ftest), feDf2 = .d2(ftest), feP = .pv(ftest),
+         lmStat = .st(lmtst), lmDf = .d1(lmtst), lmP = .pv(lmtst),
+         hStat = .st(haus), hDf = .d1(haus), hP = .pv(haus),
+         n = length(residuals(fit)))`;
   const r = flat((await app.webr.run(rCode)).result);
   const mdlLabel = { within: 'Fixed effects (within)', random: 'Random effects', pooling: 'Pooled OLS' }[mdl];
-  await coeffTable(app, meta, r, `Panel — ${mdlLabel} — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`, plots);
+  const effLabel = { individual: 'unit effects', time: 'time effects', twoways: 'two-way effects' }[eff];
+  const head = mdl === 'pooling' ? mdlLabel : `${mdlLabel}, ${effLabel}`;
+  await coeffTable(
+    app,
+    meta,
+    r,
+    `Panel — ${head} — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`,
+    plots,
+  );
+
+  const bal = r.num1('balanced') === 1;
   await app.results.appendTable(
-    { columns: ['', 'Value'], rows: [['R Square', f(r.num1('r2'), 3)]], rowHeaders: true },
+    {
+      columns: ['', 'Value'],
+      rows: [
+        ['Units', int(r.num1('units'))],
+        ['Periods', int(r.num1('periods'))],
+        ['Panel', bal ? 'balanced' : 'unbalanced'],
+        ['R Square', f(r.num1('r2'), 3)],
+        ['Adjusted R Square', f(r.num1('adjr2'), 3)],
+        ['F', f(r.num1('fStat'), 3)],
+        ['F Sig.', fmtP(r.num1('fP'))],
+      ],
+      rowHeaders: true,
+    },
     { caption: 'Model Fit' },
+  );
+
+  // One table, three decisions: pooled vs FE, pooled vs RE, FE vs RE. A test that could
+  // not be computed says so in its own row rather than vanishing — "not available here"
+  // is information about the panel, not an absence to hide.
+  const row = (name, stat, df, p, h0) => [
+    name,
+    Number.isFinite(stat) ? f(stat, 3) : '—',
+    df,
+    Number.isFinite(p) ? fmtP(p) : 'not available',
+    h0,
+  ];
+  const feDf1 = r.num1('feDf1');
+  const feDf2 = r.num1('feDf2');
+  const hDf = r.num1('hDf');
+  await app.results.appendTable(
+    {
+      columns: ['Test', 'Statistic', 'df', 'Sig.', 'H₀'],
+      rows: [
+        row(
+          `F test for ${effLabel} (pooled vs FE)`,
+          r.num1('feStat'),
+          Number.isFinite(feDf1) ? `${int(feDf1)}, ${int(feDf2)}` : '—',
+          r.num1('feP'),
+          'no effects — pooled OLS is enough',
+        ),
+        row(
+          'Breusch–Pagan LM (pooled vs RE)',
+          r.num1('lmStat'),
+          Number.isFinite(r.num1('lmDf')) ? int(r.num1('lmDf')) : '—',
+          r.num1('lmP'),
+          `no ${eff === 'twoways' ? 'unit or period' : eff === 'time' ? 'period' : 'unit'} variance — pooled OLS is enough`,
+        ),
+        row(
+          'Hausman (FE vs RE)',
+          r.num1('hStat'),
+          Number.isFinite(hDf) ? int(hDf) : '—',
+          r.num1('hP'),
+          'effects uncorrelated with the regressors — RE is consistent',
+        ),
+      ],
+      rowHeaders: true,
+    },
+    { caption: 'Which panel estimator?' },
+  );
+  await app.results.appendText(
+    'Read the three together. A significant **F test** or **Breusch–Pagan LM** says pooled OLS is ' +
+      'throwing away structure. A significant **Hausman** says the effects are correlated with your ' +
+      'regressors, so random effects is biased and fixed effects is the honest choice; a non-significant ' +
+      'one lets you keep random effects, which also keeps your time-invariant predictors.' +
+      (clustered
+        ? ' Standard errors are clustered by unit (Arellano), so they allow each unit’s errors to be correlated over time.'
+        : ' Standard errors are classical. If each unit’s errors are correlated over time — they usually are — rerun with clustered SEs.'),
   );
 }
 

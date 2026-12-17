@@ -40,7 +40,17 @@ For data with the same units observed repeatedly — firms over years, people ov
 
 **Fixed effects** uses only variation within each unit, so anything constant about a unit — measured or not — is differenced away. That is its strength and its limit: it controls for unobserved stable confounders, and it cannot estimate the effect of anything that does not change within a unit.
 
-**Random effects** uses both within and between variation and is more efficient, at the price of assuming the unit effects are uncorrelated with the predictors. The Hausman test is the usual arbiter.
+**Random effects** uses both within and between variation and is more efficient, at the price of assuming the unit effects are uncorrelated with the predictors.
+
+You do not have to guess which one belongs here. Every run reports the three tests that decide it, in a table called **Which panel estimator?**:
+
+- the **F test for effects** — pooled OLS against fixed effects. Significant means the units really do differ and pooling throws that away.
+- the **Breusch–Pagan LM test** — pooled OLS against random effects, asking the same question from the variance side.
+- the **Hausman test** — fixed against random. Significant means the unit effects are correlated with your predictors, so random effects is biased and fixed effects is the honest choice. Non-significant lets you keep random effects, and with it any predictor that never changes within a unit.
+
+A test that cannot be computed for your panel — too few periods, no within variation, a singular random-effects variance — says so in its own row instead of disappearing.
+
+**Effects** can run along units, along periods, or both ways at once. **Standard errors** can be clustered by unit (Arellano), which allows each unit's errors to be correlated over time; they usually are, and classical SEs will read too small when they are.
 
 [A multilevel model](howto:multilevel-linear) expresses much the same structure from a different tradition, with more interest in the variance components themselves.
 
