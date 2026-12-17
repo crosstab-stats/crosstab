@@ -27,15 +27,19 @@ export const manifest = {
   version: '0.3.0',
   apiVersion: '0.1.0',
   category: 'Regression',
-  keywords: ['lm', 'linear', 'ols', 'regression', 'vif', 'residuals', 'diagnostics', 'cook'],
+  keywords: ['lm', 'linear', 'ols', 'regression', 'vif', 'residuals', 'diagnostics', 'cook', 'beta', 'standardized', 'aic', 'bic', 'interaction', 'squared', 'quadratic', 'functional form'],
   howto:
     'GUI: Regression ▸ Linear, then pick one outcome and one or more predictors. ' +
     "You get SPSS's blocks in its order — Model Summary (R, R², adjusted R², Std. Error of the " +
-    'Estimate), the ANOVA table testing the model, and Coefficients (with VIF) — plus residual ' +
-    'diagnostic plots SPSS does not print.\n' +
+    'Estimate, AIC, BIC), the ANOVA table testing the model, and Coefficients (with Beta and VIF) ' +
+    '— plus residual diagnostic plots SPSS does not print.\n' +
     'Syntax: run builtin-regression.run {"dv": "income", "ivs": ["age", "education"]}\n' +
     '  • dv — the numeric outcome to explain.\n' +
-    '  • ivs — one or more predictor variables.' +
+    '  • ivs — one or more predictor variables.\n' +
+    '  • squared — optional: predictors to also enter as x², for an effect that bends.\n' +
+    '  • interact — optional: two or more predictors to also enter as every pairwise\n' +
+    '    product, for an effect that depends on another variable. Both draw only on\n' +
+    '    variables already in ivs.' +
     '\n' +
     '  • plots — optional, and nothing is drawn unless you ask. The dialog lists\n'
     + '    what this analysis offers; every chart arrives live, with its error bars,\n'
@@ -68,6 +72,22 @@ export const manifest = {
         { name: 'dv', kind: 'variables', label: 'Outcome', hint: 'The numeric measure you want to explain or predict.', multiple: false, types: ['numeric'], unique: true },
         { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The variables you think predict the outcome.', multiple: true, unique: true },
         {
+          name: 'squared',
+          kind: 'variables',
+          label: 'Squared terms for (optional)',
+          hint: 'Adds x² alongside x, letting the effect bend — rising then falling, like earnings over a career. Pick from the predictors above.',
+          multiple: true,
+          optional: true,
+        },
+        {
+          name: 'interact',
+          kind: 'variables',
+          label: 'Two-way interactions among (optional)',
+          hint: 'Adds every pairwise product of the variables you pick, letting one predictor’s effect depend on another. Pick two or more from the predictors above.',
+          multiple: true,
+          optional: true,
+        },
+        {
           name: 'plots',
           kind: 'choice',
           label: 'Plots',
@@ -88,7 +108,7 @@ export const manifest = {
  * @param {object} app
  * @param {{dv: string, ivs: string[]}} inputs
  */
-export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
+export async function run(app, { dv: dvName, ivs: ivNames, plots, squared, interact }) {
   if (!dvName || !ivNames || !ivNames.length) {
     await app.results.appendError('Linear Regression: choose an outcome and at least one predictor.');
     return;
@@ -97,7 +117,34 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
 
   const term = (name) =>
     meta.get(name)?.categorical ? `factor(\`${name}\`)` : `\`${name}\``;
-  const formula = `.dv ~ ${ivNames.map(term).join(' + ')}`;
+
+  // Extra terms are built from predictors the model already has, so a stray pick cannot
+  // smuggle a variable into the model through a side door. Squaring a CATEGORY is
+  // meaningless — its dummies are 0/1 and square to themselves — so those are refused
+  // rather than silently producing a duplicate column.
+  const asArr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const sqAsked = asArr(squared);
+  const sq = sqAsked.filter((n) => ivNames.includes(n) && !meta.get(n)?.categorical);
+  const ix = asArr(interact).filter((n) => ivNames.includes(n));
+  const rejected = [
+    ...sqAsked.filter((n) => !ivNames.includes(n)).map((n) => `${n} (not a predictor)`),
+    ...sqAsked.filter((n) => ivNames.includes(n) && meta.get(n)?.categorical).map((n) => `${n} (a category has nothing to square)`),
+    ...asArr(interact).filter((n) => !ivNames.includes(n)).map((n) => `${n} (not a predictor)`),
+  ];
+  const extra = [
+    ...sq.map((n) => `I(\`${n}\`^2)`),
+    ...ix.flatMap((a, i) => ix.slice(i + 1).map((b) => `${term(a)}:${term(b)}`)),
+  ];
+  const formula = `.dv ~ ${[...ivNames.map(term), ...extra].join(' + ')}`;
+
+  if (rejected.length) {
+    await app.results.appendText(`_Ignored: ${rejected.join('; ')}._`);
+  }
+  if (ix.length === 1) {
+    await app.results.appendText(
+      '_An interaction needs two variables; only one was picked, so no interaction term was added._',
+    );
+  }
 
   const rCode = `
     d <- cbind(.dv = dv, ivs)
@@ -120,8 +167,19 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
     qx <- qnorm(c(0.25, 0.75))
     qqSlope <- diff(qy) / diff(qx)
     qqInt <- qy[1] - qqSlope * qx[1]
+    # Standardised coefficients: B scaled by each regressor's SD over the outcome's, which
+    # is what scale()-ing everything before the fit would produce for the slopes. Computed
+    # from the MODEL MATRIX, so a squared or interaction column is standardised as the
+    # column it actually is rather than from the variable it came from. The intercept has
+    # no Beta — a standardised regression passes through the origin by construction.
+    .yv <- model.response(model.frame(fit))
+    .sdy <- stats::sd(.yv)
+    .sdx <- if (ncol(X) >= 1) apply(X, 2, stats::sd) else numeric(0)
+    .b <- coef(fit)[-1]
+    beta <- if (length(.b)) c(NA_real_, unname(.b * .sdx[names(.b)] / .sdy)) else NA_real_
     list(
       terms = rownames(co), estimate = co[, 1], se = co[, 2], t = co[, 3], p = co[, 4],
+      beta = beta, aic = AIC(fit), bic = BIC(fit),
       ciLo = ci[, 1], ciHi = ci[, 2], vifNames = colnames(X), vif = unname(vifv),
       r2 = s$r.squared, adjr2 = s$adj.r.squared, sigma = s$sigma,
       # The regression / residual / total partition behind the F. SPSS prints this as
@@ -147,16 +205,27 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
 
   await app.results.appendTable(
     {
-      columns: ['R', 'R Square', 'Adj. R Square', 'Std. Error of the Estimate', 'N'],
+      columns: ['R', 'R Square', 'Adj. R Square', 'Std. Error of the Estimate', 'AIC', 'BIC', 'N'],
       rows: [
         [
           f(Math.sqrt(Math.max(0, m.r2)), 3), f(m.r2, 3), f(m.adjr2, 3),
-          f(m.sigma, 3), f(m.n, 0),
+          f(m.sigma, 3), f(m.aic, 2), f(m.bic, 2), f(m.n, 0),
         ],
       ],
     },
-    { caption: `Model Summary — dependent: ${labelOf(meta.get(dvName), dvName)}` },
+    {
+      caption:
+        `Model Summary — dependent: ${labelOf(meta.get(dvName), dvName)}`
+        + (extra.length ? ` (${extra.length} extra term${extra.length === 1 ? '' : 's'})` : ''),
+    },
   );
+  if (extra.length) {
+    await app.results.appendText(
+      'AIC and BIC are for **comparing** models on the same data, not for reading alone — lower is '
+      + 'better, and they penalise the extra terms that R² cannot. Run the model without the extra '
+      + 'terms and compare, or use Econometrics ▸ Joint hypothesis test for a formal F.',
+    );
+  }
 
   // SPSS splits what used to be one row in two: Model Summary describes the fit, and a
   // separate ANOVA table tests it and shows the partition the F comes from. The F was
@@ -180,10 +249,12 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
   m.vifNames.forEach((nm, i) => (vifByTerm[nm] = m.vif[i]));
   await app.results.appendTable(
     {
-      columns: ['', 'B', 'Std. Error', 't', 'Sig.', '95% CI', 'VIF'],
+      columns: ['', 'B', 'Std. Error', 'Beta', 't', 'Sig.', '95% CI', 'VIF'],
       rows: m.terms.map((t, i) => [
-        t === '(Intercept)' ? '(Constant)' : prettyTerm(t),
-        f(m.estimate[i], 3), f(m.se[i], 3), f(m.t[i], 3), fmtP(m.p[i]),
+        t === '(Intercept)' ? '(Constant)' : modelTerm(t),
+        f(m.estimate[i], 3), f(m.se[i], 3),
+        t === '(Intercept)' || !Number.isFinite(m.beta[i]) ? '' : f(m.beta[i], 3),
+        f(m.t[i], 3), fmtP(m.p[i]),
         ci(m.ciLo[i], m.ciHi[i]),
         t === '(Intercept)' ? '' : Number.isFinite(vifByTerm[t]) ? f(vifByTerm[t], 2) : '—',
       ]),
@@ -191,12 +262,24 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
     },
     { caption: 'Coefficients' },
   );
+  if (extra.length) {
+    await app.results.appendText(
+      'With a squared or interaction term in the model, **no single row is "the effect" any more**. '
+      + 'The row for x is the slope only where the other half is zero: with x² in the model it is the '
+      + 'slope at x = 0, and in an interaction it is the effect of x when the variable it interacts '
+      + 'with is 0. Read them together, or use Regression ▸ Marginal effects, which does the adding up.'
+      + '\n\nIgnore the alarming **VIF** on those rows. x and x² are strongly correlated by '
+      + 'construction, as are x and x·z, so a high VIF here is arithmetic rather than a finding — it '
+      + 'says nothing is wrong with the model and does not inflate the joint test of the terms. '
+      + 'Centring the predictors first shrinks it, without changing the fit or the predictions.',
+    );
+  }
   // The coefficients, as the figure a paper prints beside the table. Nothing new is
   // computed — these are the same estimates and intervals, on one axis against the zero
   // line, which is the comparison a column of numbers makes the reader do in their head.
   if ([].concat(plots ?? []).includes('coef')) {
     const model = coefficientForest({
-      terms: m.terms.map((t) => prettyTerm(t)),
+      terms: m.terms.map((t) => modelTerm(t)),
       est: m.estimate,
       lo: m.ciLo,
       hi: m.ciHi,
@@ -253,6 +336,24 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots }) {
 
 // --- helpers -----------------------------------------------------------------
 
+/**
+ * A model term as a reader should see it. `prettyTerm` handles a plain variable and a
+ * factor level; this adds the two shapes the extra-terms inputs can produce, which
+ * otherwise arrive as R wrote them (`I(age^2)`, `educ:exper`).
+ *
+ * An interaction is split and each side run through `prettyTerm`, so a factor level
+ * inside one still renders as `region = South` rather than `factor(region)South`.
+ */
+function modelTerm(term) {
+  return String(term)
+    .split(':')
+    .map((part) => {
+      const sqd = /^I\(`?(.+?)`?\^2\)$/.exec(part);
+      return sqd ? `${sqd[1]}²` : prettyTerm(part);
+    })
+    .join(' × ');
+}
+
 function normalizeResult(rList) {
   const r = unpackR(rList);
   return {
@@ -263,6 +364,9 @@ function normalizeResult(rList) {
     p: r.nums('p'),
     ciLo: r.nums('ciLo'),
     ciHi: r.nums('ciHi'),
+    beta: r.nums('beta'),
+    aic: r.num1('aic'),
+    bic: r.num1('bic'),
     vifNames: r.strs('vifNames'),
     vif: r.nums('vif'),
     r2: r.num1('r2'),

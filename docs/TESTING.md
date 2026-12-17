@@ -1201,6 +1201,29 @@ referenced*. "Loaded" and "active" are not states.
       `age` **514.7** (SE 145.6, t = 3.535, p = .0016); `education` **8563.7**
       (SE 1971.0, t = 4.345, p = .0002). Residual SE **3000** on **25** df.
       R² = **.9461**, adjusted R² = **.9418**, F(2, 25) = **219.4**, p < .0001.
+      Also expect **AIC** and **BIC** in Model Summary and a **Beta** column in
+      Coefficients, blank on the constant (a standardised regression passes through the
+      origin, so the intercept has no Beta).
+      **Squared terms / two-way interactions** (Chapter 7 parity): both draw only on
+      variables already in `ivs`, and both ADD to the model rather than replacing the
+      linear term.
+      ⚠️ **Test these by recovering planted parameters, not by eyeballing a formula.**
+      Generate `wage = 5 + 1.2·educ + 0.5·exper − 0.012·exper² + 0.8·educ·female − 6·female`
+      and run with `squared = exper`, `interact = educ, female`. Verified 2026-12-17:
+      educ 1.235, exper 0.534, exper² −0.013, female −5.697, educ × female 0.772 — each
+      within noise of its true value. Terms must render as `exper²` and `educ × female`,
+      not as `I(exper^2)` and `educ:exper`.
+      Beta was checked against a standardised refit (`lm(scale(y) ~ 0 + scale(X))`) at a
+      maximum absolute difference of **1.67e-15**, including the squared and interaction
+      columns — which are standardised as the columns they are, not from the variables
+      they came from.
+      Free checks: squaring a CATEGORICAL predictor must be refused with a reason (its
+      dummies are 0/1 and square to themselves); naming a variable that is not a predictor
+      must be refused; one variable alone cannot make an interaction. All three say so in
+      prose and still run the model.
+      ⚠️ VIF on a squared or interaction row is routinely 15–20 and that is **arithmetic,
+      not a finding** — x and x² are correlated by construction. The closing note says so;
+      if it does not, students will drop good terms to chase it.
       Reference: **SPSS** — Analyze ▸ Regression ▸ Linear… → `income` into
       **Dependent**, `age` and `education` into **Independent(s)**, Method = **Enter** →
       **Statistics…** → tick **Estimates**, **Confidence intervals**, **Model fit** and
