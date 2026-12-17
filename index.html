@@ -1115,6 +1115,19 @@
       .ct-cr__previewlist li { margin: 0; }
       .ct-cr__previewnull { color: var(--ct-muted); font-style: italic; }
       .ct-cr__previewerr { color: var(--ct-danger); font-size: 11px; }
+      /* Compare models: one row per model — tick, column heading, and what it was. */
+      .ct-mc__list { max-height: 220px; overflow: auto; margin: 0 0 10px; }
+      .ct-mc__row {
+        display: grid; grid-template-columns: auto minmax(90px, 160px) minmax(0, 1fr);
+        gap: 8px; align-items: center; padding: 3px 0;
+      }
+      .ct-mc__row input[type="text"] {
+        font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; min-width: 0;
+      }
+      .ct-mc__what {
+        color: var(--ct-muted); font-size: 11px; min-width: 0; overflow: hidden;
+        text-overflow: ellipsis; white-space: nowrap;
+      }
       .ct-cr__ruleshead, .ct-cr__rule, .ct-cr__else {
         /* old-kind | old-value | → | new-kind | new-value | label | ✕. The new value
            gets its OWN column (it used to share one cell with the new-kind select, which

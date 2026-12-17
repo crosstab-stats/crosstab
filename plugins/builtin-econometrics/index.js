@@ -350,7 +350,12 @@ export async function robust(app, { dv, ivs, plots }) {
          bpStat = unname(bp$statistic), bpDf = unname(bp$parameter), bpP = bp$p.value,
          r2 = summary(fit)$r.squared, n = nrow(d))`;
   const r = flat((await app.webr.run(rCode)).result);
-  await coeffTable(app, meta, r, `Robust (HC1) Coefficients — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`, plots);
+  await coeffTable(
+    app, meta, r,
+    `Robust (HC1) Coefficients — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`,
+    plots,
+    { label: 'OLS (HC1)', dv: label(meta, dv), n: r.num1('n'), stats: [{ label: 'R²', value: r.num1('r2') }] },
+  );
   await app.results.appendTable(
     {
       columns: ['', 'Value'],
@@ -389,7 +394,12 @@ export async function iv(app, { dv, endog, instruments, controls, plots }) {
     list(terms = rownames(co), est = co[, 1], se = co[, 2], t = co[, 3], p = co[, 4],
          diagNames = rownames(dg), diagStat = dg[, "statistic"], diagP = dg[, "p-value"], n = nobs(fit))`;
   const r = flat((await app.webr.run(rCode)).result);
-  await coeffTable(app, meta, r, `2SLS Coefficients — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`, plots);
+  await coeffTable(
+    app, meta, r,
+    `2SLS Coefficients — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`,
+    plots,
+    { label: 'TSLS', dv: label(meta, dv), n: r.num1('n') },
+  );
   const dn = r.strs('diagNames');
   const ds = r.nums('diagStat');
   const dp = r.nums('diagP');
@@ -464,6 +474,15 @@ export async function panel(app, { dv, ivs, id, time, model, effect, se, plots }
     r,
     `Panel — ${head} — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))})`,
     plots,
+    {
+      label: { within: 'FE', random: 'RE', pooling: 'Pooled' }[mdl],
+      dv: label(meta, dv),
+      n: r.num1('n'),
+      stats: [
+        { label: 'R²', value: r.num1('r2') },
+        { label: 'Adjusted R²', value: r.num1('adjr2') },
+      ],
+    },
   );
 
   const bal = r.num1('balanced') === 1;
@@ -628,6 +647,19 @@ export async function wls(app, { dv, ivs, weightVar }) {
       caption:
         `Weighted Least Squares — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))}, `
         + `weights ${supplied ? `from ${label(meta, weightVar)}` : 'estimated by FGLS'})`,
+      // Only the WLS half is declared. The OLS columns beside it are context for reading
+      // this table, not a second model — declaring them would put the same unweighted fit
+      // into a comparison twice under two names.
+      model: {
+        label: 'WLS',
+        dv: label(meta, dv),
+        terms: terms.map((tm) => (tm === '(Intercept)' ? '(Constant)' : prettyTerm(tm))),
+        est,
+        se: sed,
+        p: pv,
+        n: r.num1('n'),
+        stats: [{ label: 'R²', value: r.num1('r2') }],
+      },
     },
   );
 
@@ -1018,17 +1050,18 @@ export async function chow(app, { dv, ivs, group }) {
 
 // --- shared rendering --------------------------------------------------------
 
-async function coeffTable(app, meta, r, caption, plots) {
+async function coeffTable(app, meta, r, caption, plots, declare = {}) {
   const terms = r.strs('terms', plots);
   const est = r.nums('est');
   const se = r.nums('se');
   const t = r.nums('t');
   const p = r.nums('p');
+  const rowName = (tm) => (tm === '(Intercept)' ? '(Constant)' : prettyTerm(tm));
   await app.results.appendTable(
     {
       columns: ['', 'B', 'Std. Error', 't / z', 'Sig.'],
       rows: terms.map((tm, i) => [
-        tm === '(Intercept)' ? '(Constant)' : prettyTerm(tm),
+        rowName(tm),
         f(est[i], 3),
         f(se[i], 3),
         f(t[i], 3),
@@ -1036,7 +1069,22 @@ async function coeffTable(app, meta, r, caption, plots) {
       ]),
       rowHeaders: true,
     },
-    { caption },
+    {
+      caption,
+      // All four estimators here declare their estimates the same way, which is the
+      // point of Compare models: OLS from one plugin and 2SLS from this one line up in
+      // adjacent columns because both describe themselves in the same terms.
+      model: {
+        label: declare.label || 'Model',
+        dv: declare.dv,
+        terms: terms.map(rowName),
+        est,
+        se,
+        p,
+        n: declare.n,
+        stats: declare.stats,
+      },
+    },
   );
 
   // Three estimators share this table, so they share its figure too: the same terms on

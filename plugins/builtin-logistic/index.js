@@ -502,6 +502,22 @@ ${needPred ? '    pred <- as.integer(p >= 0.5)\n' : ''}${want.has('class') ? `
             .map((v, i) => `${labelOf(meta.get(v), v)} = ${textOf(v, m.catRef[i])}`)
             .join('; ')}`
           : ''),
+      // B, not Exp(B): a comparison column has to hold the quantity the model estimates,
+      // or a logit column placed beside an OLS one would be comparing an odds ratio with
+      // a slope. The link is in the column heading so the reader knows the scale.
+      model: {
+        label: isProbit ? 'Probit' : 'Logit',
+        dv: dvLabel,
+        terms: m.terms.map((_t, i) => rowName(i)),
+        est: m.estimate,
+        se: m.se,
+        p: m.p,
+        n: m.n,
+        stats: [
+          { label: 'Nagelkerke R²', value: nagelkerke },
+          { label: 'AIC', value: m.aic },
+        ],
+      },
     },
   );
   if (isProbit) {

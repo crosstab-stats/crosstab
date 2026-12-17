@@ -48,6 +48,7 @@ import { LivePresence } from './live-presence.js';
 import { mergersFor } from './builtin-mergers.js';
 import { OutputExportService } from './output-export.js';
 import { ComputeRecode } from './compute-recode.js';
+import { ModelCompare } from './model-table.js';
 import { DatasetOps } from './dataset-ops.js';
 import { PluginManager } from './plugin-manager.js';
 import { PluginActions } from './plugin-actions.js';
@@ -1342,6 +1343,10 @@ export async function boot(mounts) {
   // Transform ▸ Compute variable… / Recode into new variable… — Phase-2 data
   // transforms that create derived variables (logged, undoable, in History).
   new ComputeRecode({ data: datasets, menus, results: results.api, ui }).activate();
+  // Edit ▸ Compare models… — several fitted models in columns, from the estimates the
+  // analyses already declared. Host-side because the models come from different plugins
+  // and are already in the output; see core/model-table.js.
+  new ModelCompare({ menus, results: results.api }).activate();
   // Transform ▸ Extract columns to a new dataset… / Join with another dataset… —
   // dataset-level manipulation: subset columns into a fresh dataset, and join two
   // open project datasets by key (all four join types) (#121).

@@ -490,6 +490,30 @@ Everything goes through one searchable picker: **File ▸ Import data…** and
       error *with its candidate suggestions*; and a lag's first row reads **missing**,
       which is a correct answer rather than a failure.
 
+- [ ] **Compare models…** — `Edit ▸ Compare models…`
+      Recipe: run two models that should DISAGREE, so the table has something to show.
+      Generate an endogenous regressor — `educ = 8 + 1.1z + 1.5u`,
+      `wage = 5 + 2·educ + 0.1·exper + 3u + e` — then run Linear regression and
+      Econometrics ▸ Instrumental variables with `z` as the instrument.
+      Expect: columns headed OLS and TSLS, coefficients aligned by term with the standard
+      error stacked underneath, the constant **last**, `N` then the fit statistics below,
+      and a note naming the star thresholds in force. Verified 2026-12-17: `educ` 2.932
+      (OLS) against 2.135 (TSLS) where the true coefficient is **2.0** — OLS biased upward
+      as it must be with cov(educ, u) > 0. Two columns that agree to three decimals mean
+      the same model has been put in the table twice.
+      ⚠️ **Run one of the models with a plot ticked.** A chart block also carries a `model`
+      key — its chart model — so a picker that filters on the key alone offers every
+      scatter plot as a candidate. The dialog must list exactly the coefficient tables
+      (measured: 2 rows, not 4, with a coefficient plot and two residual charts present).
+      Free checks: a term only one model estimates must leave the other cell **blank**,
+      not `0.000`; a statistic only one model reports (R² vs Nagelkerke R²) must leave the
+      other blank rather than copying across; switching the star scheme must move a
+      p = .03 coefficient between `*` and `**`; and with fewer than two models in the
+      output the item must refuse with a message saying what to run, not open an empty
+      dialog.
+      Reference: **R** — `stargazer::stargazer(m1, m2)`. **Stata** — `esttab` / `outreg2`.
+      **SPSS** has no equivalent at all.
+
 - [ ] **Lag / lead…**, **Difference…**, **Time trend…** — `Transform ▸ …`
       Recipe: a two-unit panel — `country` A,A,A,A,A,B,B,B,B,B with `year` 2001–2005 and
       `gdp` 100,110,121,133,146 / 50,52,55,57,60.

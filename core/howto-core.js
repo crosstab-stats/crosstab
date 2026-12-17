@@ -184,6 +184,13 @@ export const CORE_HOWTO = {
       seeAlso: ['select-cases'],
     },
     {
+      id: 'compare-models',
+      title: 'Put several models in one table',
+      category: 'Working with data',
+      keywords: ['compare', 'models', 'table', 'columns', 'side by side', 'stargazer', 'regression table', 'stars', 'significance', 'publication', 'paper'],
+      seeAlso: ['regression-linear', 'econ-iv', 'export-data'],
+    },
+    {
       id: 'history-and-undo',
       title: 'Go back, reorder, and see what you did',
       category: 'Working with data',

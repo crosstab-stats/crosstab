@@ -260,7 +260,26 @@ export async function run(app, { dv: dvName, ivs: ivNames, plots, squared, inter
       ]),
       rowHeaders: true,
     },
-    { caption: 'Coefficients' },
+    {
+      caption: 'Coefficients',
+      // The estimates behind the formatted cells, so this fit can go into a comparison
+      // table (Edit ▸ Compare models…). Declared rather than left to be parsed back out
+      // of "0.522***".
+      model: {
+        label: 'OLS',
+        dv: labelOf(meta.get(dvName), dvName),
+        terms: m.terms.map((t) => (t === '(Intercept)' ? '(Constant)' : modelTerm(t))),
+        est: m.estimate,
+        se: m.se,
+        p: m.p,
+        n: m.n,
+        stats: [
+          { label: 'R²', value: m.r2 },
+          { label: 'Adjusted R²', value: m.adjr2 },
+          { label: 'AIC', value: m.aic },
+        ],
+      },
+    },
   );
   if (extra.length) {
     await app.results.appendText(

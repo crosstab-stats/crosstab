@@ -206,6 +206,21 @@ Survey data usually comes with a weight, and ignoring it gives you the wrong num
 
 The weight shows in the **Variables** tab so you can tell at a glance which column is in force.
 
+--- id: compare-models
+**Edit ▸ Compare models…** puts several fitted models in columns, the way a published table prints them.
+
+Run the models first — they can come from different menus, which is usually the point. OLS against 2SLS, fixed against random effects, a logit against a linear probability model: whatever is in your output and reports coefficients is a candidate.
+
+Then tick two or more, name each column, and build the table. Coefficients line up by term, with the standard error underneath each one and the fit statistics below.
+
+**A blank cell means that model does not estimate that term.** That is not the same as an estimate of zero, and the table does not let the two look alike.
+
+**Significance stars are a choice, including none.** Economics stars at .10 / .05 / .01 and psychology at .05 / .01 / .001, so neither is applied behind your back, and the note under the table always states the thresholds used. "No stars" is there because a table that prints standard errors has already told the reader what a star would, and some journals now ask for it.
+
+The constant goes at the bottom. Every other term keeps the order you specified it in.
+
+If you compare models with **different outcomes**, the table says so underneath — the columns are then separate results that happen to be printed together, not rival explanations of the same thing.
+
 --- id: history-and-undo
 **Edit ▸ History…** is the whole story of what you did: every import, every transform, and every analysis you ran, numbered in one list.
 

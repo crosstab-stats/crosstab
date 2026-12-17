@@ -551,8 +551,19 @@ export class ResultsPane {
    * a `string[]` (rendered stacked, e.g. correlation's r/p/N). Cells are inserted
    * as text nodes, never parsed as HTML — so a plugin ships no markup here.
    *
+   * `opts.model` is OPTIONAL PROVENANCE for a coefficient table: the estimates behind
+   * the formatted cells, so several of them can later be put in columns beside each
+   * other (see `core/model-table.js`). Declared rather than parsed, because recovering
+   * numbers from rendered strings is guesswork — "0.52***" and "< .001" are display
+   * decisions, and a comparison built by un-formatting them would be a comparison of
+   * this release's formatting. Nothing reads it unless the user asks for a comparison,
+   * and a table without it renders exactly as before.
+   *
    * @param {object} data
-   * @param {{caption?: string, rowHeaders?: boolean}} [opts]
+   * @param {{caption?: string, rowHeaders?: boolean,
+   *   model?: {label: string, dv?: string, terms: string[], est: number[], se?: number[],
+   *            p?: number[], n?: number, stats?: Array<{label: string, value: string|number}>}
+   * }} [opts]
    */
   appendTable(data, opts = {}) {
     const block = this.#makeBlock();
@@ -566,7 +577,11 @@ export class ResultsPane {
     this.#place(block);
     // Store the spec (for structured exporters) plus the host-rendered HTML (the
     // output exporters read `.html` to reproduce the table).
-    this.#model.push({ kind: 'table', table: spec, html: tableEl.outerHTML });
+    const entry = { kind: 'table', table: spec, html: tableEl.outerHTML };
+    if (opts.model && Array.isArray(opts.model.terms) && opts.model.terms.length) {
+      entry.model = opts.model;
+    }
+    this.#model.push(entry);
     this.#bus?.emit?.('output:written');
   }
 
