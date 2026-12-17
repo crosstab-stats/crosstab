@@ -3273,6 +3273,84 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **Econometrics parity with an undergraduate text — nine items, all shipped
+      (owner, 2026-12-17). DONE.** The owner supplied the companion files for Mark V.
+      Siegler's *Introduction to Data Analysis and Econometrics* (W. W. Norton) and asked
+      what it teaches that we do not have: *"while he was writing this book he had to cut
+      out a lot of material and focus only on the bits of R that Econ majors would really
+      need. So if there's a function he included in the book it's worth considering that
+      function an important one for the topic."*
+
+      All 114 of the book's `.R` scripts were read (plus its 151 data files — 75 `.dta`,
+      67 `.csv`, 9 `.xlsx`, every format we already open). Package footprint across them:
+      **stargazer in 22 scripts**, then lmtest (5), AER (4), urca (3), plm (3), MASS, car,
+      rio, mfx, nnet, erer, brant, vars, dynlm, moments, tseries. Every one is in WebR's
+      R 4.5 index, so nothing here was blocked by the runtime — the gaps were ours.
+
+      **What shipped, in the order the gaps mattered:**
+
+      | Gap | Where it landed |
+      |---|---|
+      | Side-by-side model tables (stargazer's whole job) | `core/model-table.js` — Edit ▸ Compare models… |
+      | Panel tests: Hausman, pFtest, Breusch–Pagan LM, two-way, clustered SEs | `builtin-econometrics.panel` |
+      | Specification battery: RESET, Goldfeld–Quandt, Breusch–Godfrey, Jarque–Bera, VIF | `builtin-econometrics.spec` |
+      | Joint F, `linearHypothesis`, Chow | `builtin-econometrics.joint` / `.chow` |
+      | Weighted least squares (FGLS) | `builtin-econometrics.wls` |
+      | Probit link, omnibus + nested LR tests, AIC/BIC | `builtin-logistic` |
+      | Brant (proportional odds), Cameron–Trivedi overdispersion | `builtin-ordinal`, `builtin-countmodels` |
+      | ADF form (none/drift/trend) and lag choice, via `urca::ur.df` | `builtin-timeseries.stationarity` |
+      | Squared and interaction terms, Beta, AIC/BIC | `builtin-regression` |
+      | Lag / Difference / Time trend, function palette, live preview | `core/compute-recode.js`, `core/series-ops.js` |
+
+      **Three findings worth keeping.**
+
+      *The "hausman" keyword was lying.* Panel regression listed it as a search keyword
+      and computed coefficients and R² and nothing else, so a user searching for the test
+      that picks their estimator was led to a dead end. That is the shape to watch for
+      elsewhere: a keyword is a promise.
+
+      *Window functions always worked in Compute variable and nothing said so.* The
+      expression goes straight to DuckDB with no whitelist, so `lag(x) OVER (ORDER BY t)`
+      has been available the whole time while the hint line advertised nine functions.
+      This was verified in the browser before anything was built — the capability was
+      never the gap, the discoverability was. But on PANEL data the hand-written form is
+      a hazard, not merely undiscoverable: omit `PARTITION BY` and one unit's last value
+      silently becomes the next unit's first. Hence guided dialogs with a checkbox rather
+      than a better hint line.
+
+      *A chart block carries a `model` key too.* Found by running Compare models with a
+      plot ticked: the picker offered every scatter plot as a candidate regression,
+      because `model` on a chart block is the chart model. The unit tests were blind to it
+      — none of them built a results model containing a chart.
+
+      **Three statistics are hand-rolled rather than pulled from a package, each to avoid
+      a download, and each checked against the package it replaces:** Jarque–Bera is
+      bit-identical to `tseries::jarque.bera.test` across normal / `rexp` / `rt(3)` /
+      bimodal samples (max abs diff 0, statistics spanning 1.15–916); VIF matches
+      `car::vif` to 1.2e-13; Cameron–Trivedi matches `AER::dispersiontest` to exactly 0
+      on both an equidispersed and an overdispersed sample. AER's closure is 63 packages,
+      which is what made that last one worth writing out — `AER::dispersiontest`'s source
+      was read, not guessed.
+
+      One package WAS added, at zero cost: `car`, because **AER already pulls it** into
+      this plugin's closure, so `linearHypothesis` was free.
+
+      **Every item has a negative control, because most of these tests pass on any single
+      dataset.** Hausman 527.79 → 0.000 when the unit effect is made orthogonal; the
+      specification battery firing three-of-six on planted curvature and none-of-six on
+      its clean twin; Chow isolating the one slope that broke and leaving three unbroken
+      coefficients null; probit coefficients 1.70× smaller than logit on the same data,
+      which is the only proof the link reached `glm`; Brant 0.394 → 302.03; the ADF form
+      reversing the verdict on one trend-stationary series; WLS unbiased over 300
+      replications with a 1.72× efficiency gain; and OLS 2.932 against TSLS 2.135 where
+      the truth is 2.0. See `docs/TESTING.md`, where each recipe is written down with the
+      measured figures.
+
+      *Deliberately not built: anything resembling a course.* The book's Chapters 3–4
+      teach sampling distributions through simulation, and the tooling answer to that is
+      the tooling (Bootstrap, Plots), not a lesson. Also skipped: a probability
+      calculator, which is a teaching aid rather than an analysis.
+
 - [x] **Data ingest consolidated: six routes into the engine became one (owner, 2026-11-20).
       DONE.** The owner read the `app.data.create` analysis and reframed it: *"the root of the
       problem is that we have multiple paths to get data into the system… three paths to data
