@@ -12,7 +12,8 @@
 import { makeVarToolbar, filterVars } from './var-toolbar.js';
 import { loadVarOrder, saveVarOrder, sortVars } from './var-order.js';
 import { varNameError } from './data-store.js';
-import { el } from './plugin-stdlib.js';
+import { el, escapeHtml } from './plugin-stdlib.js';
+import { seriesExpr, seriesSummary } from './series-ops.js';
 
 export class ComputeRecode {
   #data;
@@ -57,6 +58,32 @@ export class ComputeRecode {
       order: 25,
       command: () => this.#openCount(),
     });
+    // The three series transforms. Window functions have always worked in Compute
+    // variable, but for PANEL data the hand-written form is a trap: omit PARTITION BY and
+    // the last row of one unit silently becomes the first row of the next — wrong numbers,
+    // no error, nothing on screen to suggest it. These dialogs make "within each unit" a
+    // checkbox, which is the difference between a feature and a hazard.
+    this.#menus.register({
+      id: 'core:lag',
+      path: ['Transform'],
+      label: 'Lag / lead…',
+      order: 26,
+      command: () => this.#openSeries('lag'),
+    });
+    this.#menus.register({
+      id: 'core:difference',
+      path: ['Transform'],
+      label: 'Difference…',
+      order: 27,
+      command: () => this.#openSeries('diff'),
+    });
+    this.#menus.register({
+      id: 'core:trend',
+      path: ['Transform'],
+      label: 'Time trend…',
+      order: 28,
+      command: () => this.#openSeries('trend'),
+    });
     this.#menus.register({
       id: 'core:select-cases',
       path: ['Transform'],
@@ -64,6 +91,173 @@ export class ComputeRecode {
       order: 30,
       command: () => this.#openFilter(),
     });
+  }
+
+  // --- Series transforms (lag / lead / difference / trend) -------------------
+
+  /** What each series dialog says and builds. One dialog, three shapes. */
+  static SERIES = {
+    lag: {
+      title: 'Lag / lead',
+      hint: 'Take a value from an earlier or a later period — the raw material for any dynamic model.',
+      needsSource: true,
+      needsDirection: true,
+      suffix: (n, k, dir) => `${n}_${dir === 'lead' ? 'lead' : 'lag'}${k}`,
+    },
+    diff: {
+      title: 'Difference',
+      hint: 'The change from one period to the next, or the growth rate. Differencing is the standard cure for a non-stationary series.',
+      needsSource: true,
+      needsKindChoice: true,
+      suffix: (n, k, _d, mode) => `${n}_${mode === 'pct' ? 'growth' : 'diff'}${k}`,
+    },
+    trend: {
+      title: 'Time trend',
+      hint: 'A counter — 1, 2, 3, … — in time order. The variable a "controlling for trend" regression needs.',
+      needsSource: false,
+      suffix: () => 'trend',
+    },
+  };
+
+  #openSeries(kind) {
+    if (!this.#guardData()) return;
+    const spec = ComputeRecode.SERIES[kind];
+    const vars = this.#vars();
+    // escapeHtml escapes quotes too, by design, so it is safe in an attribute — which is
+    // why core has exactly one escaper and no "text-only" sibling to pick wrongly.
+    const opts = (sel) => vars.map((m) => `<option value="${escapeHtml(m.name)}"${m.name === sel ? ' selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+    const dialog = document.createElement('dialog');
+    dialog.className = 'ct-dialog ct-dialog--wide';
+    dialog.innerHTML = `
+      <form method="dialog" class="ct-dialog__form ct-cr">
+        <h2 class="ct-dialog__title">${escapeHtml(spec.title)}</h2>
+        <p class="ct-dialog__hint">${escapeHtml(spec.hint)}</p>
+        ${spec.needsSource ? `
+        <label class="ct-field">Variable
+          <select name="source">${opts()}</select>
+        </label>` : ''}
+        <label class="ct-field">Order by
+          <select name="orderby">${opts()}</select>
+        </label>
+        <p class="ct-hint">The variable that puts the rows in time order, such as year.</p>
+        <label class="ct-check">
+          <input type="checkbox" name="bygroup"> Within each unit of
+          <select name="group" disabled>${opts()}</select>
+        </label>
+        <p class="ct-hint">Tick this for <strong>panel</strong> data — several units each
+          followed over time. Without it the series runs straight through from one unit into
+          the next, which silently produces wrong values at every boundary.</p>
+        ${spec.needsDirection ? `
+        <label class="ct-field">Direction
+          <select name="direction">
+            <option value="lag" selected>Lag — an earlier period</option>
+            <option value="lead">Lead — a later period</option>
+          </select>
+        </label>` : ''}
+        ${spec.needsKindChoice ? `
+        <label class="ct-field">Measure
+          <select name="mode">
+            <option value="abs" selected>Change — this period minus last</option>
+            <option value="pct">Growth rate — the change as a proportion</option>
+          </select>
+        </label>` : ''}
+        ${kind === 'trend' ? '' : `
+        <label class="ct-field">Periods
+          <input name="periods" type="number" min="1" step="1" value="1">
+        </label>`}
+        <label class="ct-field">New variable name
+          <input name="name" type="text" autocomplete="off">
+        </label>
+        <div class="ct-cr__preview" aria-live="polite"></div>
+        <menu class="ct-dialog__buttons">
+          <button value="cancel" type="submit">Cancel</button>
+          <button value="ok" type="submit" class="ct-dialog__primary">Create</button>
+        </menu>
+      </form>`;
+
+    const q = (sel) => dialog.querySelector(sel);
+    const byGroup = q('input[name="bygroup"]');
+    const groupSel = q('select[name="group"]');
+    byGroup.addEventListener('change', () => { groupSel.disabled = !byGroup.checked; refresh(); });
+
+    const nameInput = q('input[name="name"]');
+    let nameTouched = false;
+    nameInput.addEventListener('input', () => { nameTouched = true; });
+
+    const build = () => {
+      const source = spec.needsSource ? q('select[name="source"]').value : null;
+      const orderBy = q('select[name="orderby"]').value;
+      const group = byGroup.checked ? groupSel.value : null;
+      const direction = spec.needsDirection ? q('select[name="direction"]').value : 'lag';
+      const mode = spec.needsKindChoice ? q('select[name="mode"]').value : 'abs';
+      const periods = kind === 'trend' ? 1 : Math.max(1, Math.round(Number(q('input[name="periods"]').value) || 1));
+      return {
+        kind, source, orderBy, partitionBy: group, direction, mode, periods,
+        expr: seriesExpr({ kind, source, orderBy, partitionBy: group, direction, mode, periods }),
+      };
+    };
+
+    const previewHost = q('.ct-cr__preview');
+    let seq = 0;
+    const refresh = async () => {
+      const b = build();
+      if (!nameTouched) nameInput.value = uniqueName(spec.suffix(b.source, b.periods, b.direction, b.mode), new Set(vars.map((m) => m.name)));
+      const mine = ++seq;
+      const res = await this.#data.previewExpression(b.expr, { limit: 5 });
+      if (mine !== seq) return;
+      if (res.error) {
+        previewHost.replaceChildren(el('span', { text: res.error, class: 'ct-cr__previewerr' }));
+        return;
+      }
+      const list = el('ol', { class: 'ct-cr__previewlist' });
+      for (const v of res.values) {
+        const li = el('li', {});
+        if (v === null) li.append(el('em', { text: 'missing', class: 'ct-cr__previewnull' }));
+        else li.append(el('code', { text: previewNumber(v) }));
+        list.append(li);
+      }
+      previewHost.replaceChildren(
+        el('div', { text: `First ${res.values.length} of ${res.rows.toLocaleString()} rows`, class: 'ct-hint' }),
+        list,
+      );
+    };
+    for (const sel of ['select[name="source"]', 'select[name="orderby"]', 'select[name="group"]',
+      'select[name="direction"]', 'select[name="mode"]', 'input[name="periods"]']) {
+      q(sel)?.addEventListener('change', refresh);
+      q(sel)?.addEventListener('input', refresh);
+    }
+
+    dialog.addEventListener('close', async () => {
+      const ok = dialog.returnValue === 'ok';
+      const b = build();
+      const name = nameInput.value.trim();
+      dialog.remove();
+      if (!ok) return;
+      try {
+        // A plain computeVar, with the structured recipe carried alongside it. The fold
+        // ignores the extra field and runs the expression; script export reads it and
+        // writes `L1.x` / `LAG(x)` instead of untranslatable window SQL. Provenance at
+        // write time — the dialog is the only place that knows this was a lag.
+        const opId = await this.#data.computeVariable(name, b.expr, 'numeric', {
+          series: {
+            kind: b.kind,
+            source: b.source,
+            orderBy: b.orderBy,
+            partitionBy: b.partitionBy,
+            direction: b.direction,
+            mode: b.mode,
+            periods: b.periods,
+          },
+        });
+        this.#results.appendText(seriesSummary(b, name), { tag: opId });
+      } catch (err) {
+        this.#results.appendError(err.message);
+      }
+    });
+    this.#wireNameValidation(dialog);
+    document.body.append(dialog);
+    dialog.showModal();
+    refresh();
   }
 
   // --- Select cases (row filter) ---------------------------------------------
@@ -221,6 +415,161 @@ export class ComputeRecode {
 
   // --- Compute ---------------------------------------------------------------
 
+  /**
+   * The function palette: grouped, click-to-insert, with a one-line explanation each.
+   *
+   * **Curated, deliberately.** The expression goes straight to DuckDB, so hundreds of
+   * functions already work; mirroring that catalogue into the UI would be a second place
+   * holding knowledge the engine owns, and it would drift with every version bump of a
+   * pinned dependency. So this is the set that matches what people actually compute,
+   * and the textarea stays the escape hatch for everything else.
+   *
+   * `⟨…⟩` marks a slot. Inserting selects the first one, so the next keystroke replaces it
+   * — the template is a starting point, not something to clean up afterwards.
+   *
+   * The **Over time** group is the reason this palette exists at all. Window functions
+   * have always worked here and nothing ever said so, which left a whole chapter of
+   * time-series work reachable only by someone who already knew DuckDB. `note` flags the
+   * ones with a dedicated guided dialog, because for panel data the hand-written form is
+   * a trap: omit PARTITION BY and the last row of one unit silently becomes the first
+   * row of the next.
+   */
+  static FUNCTION_GROUPS = [
+    {
+      label: 'Arithmetic',
+      items: [
+        { ins: 'abs(⟨x⟩)', desc: 'distance from zero, sign removed' },
+        { ins: 'sqrt(⟨x⟩)', desc: 'square root' },
+        { ins: 'ln(⟨x⟩)', desc: 'natural log — the usual one in economics' },
+        { ins: 'log10(⟨x⟩)', desc: 'log base 10' },
+        { ins: 'exp(⟨x⟩)', desc: 'undoes ln' },
+        { ins: 'round(⟨x⟩, 2)', desc: 'round to 2 decimal places' },
+        { ins: 'floor(⟨x⟩)', desc: 'round down to a whole number' },
+        { ins: 'ceil(⟨x⟩)', desc: 'round up to a whole number' },
+      ],
+    },
+    {
+      label: 'Conditions',
+      items: [
+        { ins: 'CASE WHEN ⟨condition⟩ THEN ⟨value⟩ ELSE ⟨other⟩ END', desc: 'one value if a test holds, another if not' },
+        { ins: 'CASE WHEN ⟨x⟩ IS NULL THEN ⟨value⟩ ELSE ⟨x⟩ END', desc: 'fill in where a value is missing' },
+      ],
+    },
+    {
+      label: 'Whole column',
+      items: [
+        { ins: '⟨x⟩ - avg(⟨x⟩) OVER ()', desc: 'centred: each value minus the mean' },
+        { ins: '(⟨x⟩ - avg(⟨x⟩) OVER ()) / stddev(⟨x⟩) OVER ()', desc: 'standardised (z-score)' },
+        { ins: '⟨x⟩ / max(⟨x⟩) OVER ()', desc: 'as a share of the largest value' },
+      ],
+    },
+    {
+      label: 'Over time',
+      items: [
+        { ins: 'lag(⟨x⟩) OVER (ORDER BY ⟨time⟩)', desc: 'the previous period’s value', note: 'lag' },
+        { ins: 'lead(⟨x⟩) OVER (ORDER BY ⟨time⟩)', desc: 'the next period’s value', note: 'lag' },
+        { ins: '⟨x⟩ - lag(⟨x⟩) OVER (ORDER BY ⟨time⟩)', desc: 'change since last period', note: 'diff' },
+        {
+          ins: '(⟨x⟩ - lag(⟨x⟩) OVER (ORDER BY ⟨time⟩)) / lag(⟨x⟩) OVER (ORDER BY ⟨time⟩)',
+          desc: 'growth rate since last period',
+          note: 'diff',
+        },
+        { ins: 'sum(⟨x⟩) OVER (ORDER BY ⟨time⟩)', desc: 'running total' },
+        { ins: 'row_number() OVER (ORDER BY ⟨time⟩)', desc: 'a time trend: 1, 2, 3, …', note: 'trend' },
+        { ins: 'rank() OVER (ORDER BY ⟨x⟩)', desc: 'rank, largest value getting 1' },
+      ],
+    },
+  ];
+
+  /** Slot token used by the templates above. */
+  static SLOT = /⟨[^⟩]*⟩/;
+
+  /**
+   * Insert a template and put the caret on its first slot. A template with no slot (none
+   * today, but the shape allows one) just lands at the caret.
+   */
+  #insertTemplate(target, text) {
+    const start = target.selectionStart ?? target.value.length;
+    insertAtCursor(target, text);
+    const slot = ComputeRecode.SLOT.exec(text);
+    if (slot) {
+      target.selectionStart = start + slot.index;
+      target.selectionEnd = start + slot.index + slot[0].length;
+    }
+    target.focus();
+  }
+
+  /** Build the grouped function palette into `host`, inserting into `target`. */
+  #wireFnPalette(host, target) {
+    host.replaceChildren();
+    for (const group of ComputeRecode.FUNCTION_GROUPS) {
+      const box = el('div', { class: 'ct-cr__fngroup' });
+      box.append(el('div', { text: group.label, class: 'ct-cr__fnlabel' }));
+      for (const item of group.items) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ct-cr__fn';
+        // The template is the label: a reader learns the shape from the button itself,
+        // which is the whole point of showing it rather than a bare function name.
+        b.append(el('code', { text: item.ins, class: 'ct-cr__fncode' }));
+        b.append(el('span', { text: item.desc, class: 'ct-cr__fndesc' }));
+        b.addEventListener('click', () => this.#insertTemplate(target, item.ins));
+        box.append(b);
+      }
+      host.append(box);
+    }
+  }
+
+  /**
+   * Live preview of what the expression would produce, debounced.
+   *
+   * Shows values, not a verdict: a column of nulls is a legitimate and very common first
+   * result (a lag with no ORDER BY, a divide by a missing value), and it tells the user
+   * far more than "invalid" would. An error is shown verbatim, because DuckDB's messages
+   * name the offending token and the user is looking straight at the expression.
+   */
+  #wirePreview(dialog, exprEl) {
+    const host = dialog.querySelector('.ct-cr__preview');
+    if (!host) return;
+    let timer = null;
+    let seq = 0;
+    const render = async () => {
+      const mine = ++seq;
+      const text = exprEl.value.trim();
+      if (!text) {
+        host.replaceChildren(el('span', { text: 'Type an expression to see what it produces.', class: 'ct-hint' }));
+        return;
+      }
+      const res = await this.#data.previewExpression(text, { limit: 5 });
+      // A slower earlier keystroke must not overwrite a faster later one.
+      if (mine !== seq) return;
+      if (res.error) {
+        host.replaceChildren(el('span', { text: res.error, class: 'ct-cr__previewerr' }));
+        return;
+      }
+      if (!res.values.length) {
+        host.replaceChildren(el('span', { text: 'No rows to preview.', class: 'ct-hint' }));
+        return;
+      }
+      const list = el('ol', { class: 'ct-cr__previewlist' });
+      for (const v of res.values) {
+        const li = el('li', {});
+        if (v === null) li.append(el('em', { text: 'missing', class: 'ct-cr__previewnull' }));
+        else li.append(el('code', { text: previewNumber(v) }));
+        list.append(li);
+      }
+      host.replaceChildren(
+        el('div', { text: `First ${res.values.length} of ${res.rows.toLocaleString()} rows`, class: 'ct-hint' }),
+        list,
+      );
+    };
+    exprEl.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(render, 250);
+    });
+    render();
+  }
+
   #openCompute() {
     if (!this.#guardData()) return;
     const dialog = document.createElement('dialog');
@@ -242,9 +591,22 @@ export class ComputeRecode {
         <label class="ct-field">Expression
           <textarea name="expr" rows="3" class="ct-cr__expr" placeholder="income / 1000"></textarea>
         </label>
-        <div class="ct-cr__palette"></div>
-        <p class="ct-hint">Click a variable to insert it. Operators: <code>+ - * / ^</code> ·
-          functions: <code>sqrt log ln exp abs round floor ceil</code> · <code>CASE WHEN … THEN … ELSE … END</code>.</p>
+        <div class="ct-cr__preview" aria-live="polite"></div>
+        <div class="ct-cr__two">
+          <div class="ct-cr__col">
+            <div class="ct-cr__collabel">Variables</div>
+            <div class="ct-cr__palette"></div>
+          </div>
+          <div class="ct-cr__col">
+            <div class="ct-cr__collabel">Functions</div>
+            <div class="ct-cr__fns"></div>
+          </div>
+        </div>
+        <p class="ct-hint">Click a variable or a function to insert it; the
+          <code>⟨slots⟩</code> are selected so you can type straight over them. Operators:
+          <code>+ - * / ^</code>. Anything DuckDB understands works here, not only what is
+          listed. For lags and differences on <strong>panel</strong> data use
+          Transform ▸ Lag / lead…, which handles each unit separately.</p>
         <menu class="ct-dialog__buttons">
           <button value="cancel" type="submit">Cancel</button>
           <button value="ok" type="submit" class="ct-dialog__primary">Compute</button>
@@ -253,6 +615,8 @@ export class ComputeRecode {
 
     const expr = dialog.querySelector('textarea[name="expr"]');
     this.#wireVarPalette(dialog.querySelector('.ct-cr__palette'), expr);
+    this.#wireFnPalette(dialog.querySelector('.ct-cr__fns'), expr);
+    this.#wirePreview(dialog, expr);
 
     dialog.addEventListener('close', async () => {
       const ok = dialog.returnValue === 'ok';
@@ -767,6 +1131,43 @@ function insertAtCursor(ta, text) {
   ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
   ta.selectionStart = ta.selectionEnd = s + text.length;
   ta.focus();
+}
+
+/** `gdp_lag1`, then `gdp_lag1_2`… — a default name that does not collide. */
+function uniqueName(base, taken) {
+  const root = String(base || 'series').replace(/[^\w]/g, '_');
+  if (!taken.has(root)) return root;
+  for (let i = 2; i < 500; i++) if (!taken.has(`${root}_${i}`)) return `${root}_${i}`;
+  return root;
+}
+
+/**
+ * A previewed value, short enough to read.
+ *
+ * A z-score comes back as `0.30906300235475126`, and five of those in a small box is a
+ * wall rather than a check. Six significant figures answers the question a preview is
+ * asked — does this look like what I meant — and the committed column still holds the
+ * full value. NOT hidden behind a tooltip: hover-only information is not information
+ * (see CLAUDE.md), so this is a display rounding that the box is honest about rather
+ * than a detail tucked out of reach.
+ *
+ * Anything that is not a plain number is passed through untouched — dates, text and
+ * booleans all read fine as they are, and reformatting them would be the bug.
+ */
+function previewNumber(v) {
+  const s = String(v);
+  // Only plain decimal notation, and only when the DECIMAL PART is the problem. Magnitude
+  // is not: `toPrecision` on 123456789.123 returns "1.23457e+8", which is less readable
+  // than what it replaced, and on 1e-9 it pads to "1.00000e-9". Both were in the first
+  // draft of this function, and both are worse than doing nothing.
+  const m = /^(-?\d+)\.(\d{7,})$/.exec(s);
+  if (!m) return s;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return s;
+  const fixed = n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+  // A value small enough to round away entirely keeps its full text: "0" would be a lie
+  // about a number that is merely tiny.
+  return Number(fixed) === 0 && n !== 0 ? s : fixed;
 }
 
 /** Reference a variable in a DuckDB expression: double-quote it (handles spaces). */

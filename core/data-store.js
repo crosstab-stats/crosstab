@@ -1469,10 +1469,61 @@ export class DataStore {
    * @param {VariableType} [varType='numeric']
    * @returns {Promise<void>}
    */
-  async computeVariable(name, expr, varType = 'numeric') {
+  async computeVariable(name, expr, varType = 'numeric', meta = {}) {
     this.#assertNewVarName(name);
     if (!expr || !String(expr).trim()) throw new Error('Compute: the expression is empty.');
-    return this.#addDerivedVar('computeVar', { name: name.trim(), expr: String(expr), varType: normType(varType) }, `var:${name.trim()}`);
+    const payload = { name: name.trim(), expr: String(expr), varType: normType(varType) };
+    // Optional PROVENANCE, not a second source of truth: the fold still runs `expr` and
+    // nothing reads `series` to compute data. It records what the user actually asked for
+    // — "lag gdp by 1 within country" — which the generated window SQL no longer says, and
+    // which script export needs to write `L1.gdp` instead of bailing on a construct Stata
+    // and SPSS spell completely differently. Captured here because the dialog is the only
+    // place that knows; the registry cannot answer once the expression is all that is left.
+    if (meta.series && typeof meta.series === 'object') payload.series = { ...meta.series };
+    return this.#addDerivedVar('computeVar', payload, `var:${name.trim()}`);
+  }
+
+  /**
+   * **Try an expression without committing it**: the first few values it would produce,
+   * or the reason it would not run. Logs nothing, changes nothing, creates no variable.
+   *
+   * The expression language is whatever DuckDB accepts, which is a great deal more than
+   * the Compute dialog ever advertised and more than anyone can be expected to know. The
+   * dialog's answer to that is to show the result before the user commits, which turns a
+   * guess into a feedback loop — and turns a DuckDB error message from a dead end into
+   * something read *next to* the expression that caused it.
+   *
+   * Projected through the same read relation `getColumns` uses, so a preview sees exactly
+   * the rows (and the prior transforms) the real compute would. Cast to VARCHAR so any
+   * result type can be displayed; SQL NULL survives as `null`, because "this produces
+   * nothing here" is the single most useful thing a preview can tell someone who has just
+   * written their first window function.
+   *
+   * @param {string} expr - A DuckDB scalar expression over this dataset's variables.
+   * @param {{limit?: number}} [opts]
+   * @returns {Promise<{values: Array<string|null>, error: string|null, rows: number}>}
+   */
+  async previewExpression(expr, { limit = 5 } = {}) {
+    const text = String(expr ?? '').trim();
+    if (!text) return { values: [], error: null, rows: 0 };
+    if (this.#rowCount === 0) return { values: [], error: null, rows: 0 };
+    const n = Math.max(1, Math.min(50, Math.round(limit)));
+    try {
+      // The window is computed over the whole relation and only then limited, so a lag
+      // previews the value it will really hold rather than a lag within the first n rows.
+      const table = await this.#duckdb.query(
+        `SELECT TRY_CAST((${text}) AS VARCHAR) AS ct_preview FROM ${this.#readRelation().from} LIMIT ${n}`,
+      );
+      const col = table.getChild('ct_preview');
+      const values = [];
+      for (let i = 0; i < table.numRows; i++) {
+        const v = col?.get(i);
+        values.push(v == null ? null : String(v));
+      }
+      return { values, error: null, rows: this.#rowCount };
+    } catch (err) {
+      return { values: [], error: err?.message || String(err), rows: this.#rowCount };
+    }
   }
 
   /**

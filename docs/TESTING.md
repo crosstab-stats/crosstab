@@ -481,6 +481,41 @@ Everything goes through one searchable picker: **File ▸ Import data…** and
       the two −99 cases should come out missing there too — a useful cross-check that
       the missing codes imported correctly.
       Syntax: `COMPUTE income_k = income / 1000.` then `EXECUTE.`
+      Also expect a **Functions** palette beside the variable chips (four groups:
+      Arithmetic, Conditions, Whole column, Over time) and a **live preview** of the first
+      five values above them. Clicking a function must insert its template with the first
+      `⟨slot⟩` **selected**, so typing replaces it.
+      Free checks on the preview, all four worth doing: a valid expression shows values; a
+      syntax error shows DuckDB's message verbatim; a misspelled column shows the binder
+      error *with its candidate suggestions*; and a lag's first row reads **missing**,
+      which is a correct answer rather than a failure.
+
+- [ ] **Lag / lead…**, **Difference…**, **Time trend…** — `Transform ▸ …`
+      Recipe: a two-unit panel — `country` A,A,A,A,A,B,B,B,B,B with `year` 2001–2005 and
+      `gdp` 100,110,121,133,146 / 50,52,55,57,60.
+      ⚠️ **The whole point is the "within each unit" checkbox, so test it BOTH ways.**
+      Without it a lag crosses the boundary and reports one country's value against the
+      other; with it each unit starts with `missing`. Verified 2026-12-17: unpartitioned,
+      country B's first row holds **100** (country A's figure); partitioned it holds
+      **missing**, then B's own 50, 52, 57. A dialog that gives the same answer either way
+      is not passing `PARTITION BY`.
+      Expect too: Difference ▸ *Growth rate* on a series growing exactly 10% a year returns
+      **0.100** (it divides by the LAGGED value, not the current one — dividing by the
+      current one yields 0.0909 and looks just as plausible); Time trend restarts at **1**
+      for each unit; Time trend's dialog has **no** source-variable picker.
+      ⚠️ **Then export it.** These ops carry a recipe so the exporters can translate them;
+      the control is that the SAME lag written by hand in Compute variable **cannot** be
+      translated. Verified 2026-12-17: `series gdp_lag1 = lag(gdp, 1) by year within
+      country` exports to Stata as `xtset country year` + `generate gdp_lag1 = L1.gdp`
+      (translated 1, skipped 0), while
+      `compute gdp_lag1 = lag("gdp", 1) OVER (…)` comes out as
+      `* [CrossTab, not translated: function lag() has no Stata equivalent]` with
+      **skipped 1, translated 0**.
+      Free checks: the SPSS export must blank the unit boundary
+      (`IF (country <> LAG(country, 1)) … = $SYSMIS.`) because `LAG()` knows nothing about
+      units; the R export must **not** use `stats::lag`, which changes a `ts` attribute
+      rather than shifting a vector and would silently return the original column; and a
+      **lead** must be refused by SPSS rather than exported as a backwards `LAG`.
 
 - [ ] **Recode into new variable…**
       Recipe: **Transform ▸ Recode into new variable…** → source `age`, target

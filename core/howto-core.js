@@ -224,6 +224,13 @@ export const CORE_HOWTO = {
       seeAlso: ['syntax-basics'],
     },
     {
+      id: 'syntax-series',
+      title: 'series — lag, lead, difference, growth, trend',
+      category: 'Syntax',
+      keywords: ['series', 'lag', 'lead', 'difference', 'change', 'growth', 'trend', 'panel', 'within', 'time', 'window', 'previous', 'next'],
+      seeAlso: ['syntax-compute', 'syntax-basics', 'compute-a-variable'],
+    },
+    {
       id: 'syntax-recode',
       title: 'recode — map values into a new variable',
       category: 'Syntax',

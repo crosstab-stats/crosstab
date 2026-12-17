@@ -43,6 +43,7 @@
 
 import { stripEllipsis } from './text.js';
 import { buildTimeline, TRANSFORM_TYPES } from './timeline.js';
+import { seriesExpr, seriesWord, seriesFromWord } from './series-ops.js';
 
 const TYPES = new Set(['numeric', 'string', 'factor']);
 const MEASURES = new Set(['nominal', 'ordinal', 'scale']);
@@ -179,6 +180,17 @@ function opToLines(op) {
     case 'setCell':
       return [`set cell row ${op.row != null ? op.row + 1 : 1} ${ident(op.column)} = ${val(op.value)}`];
     case 'computeVar':
+      // A series op is written as its RECIPE, not as the window SQL it runs. The SQL is
+      // recoverable from the recipe (one function), while the recipe is not recoverable
+      // from the SQL — and the recipe is what Stata, SPSS and R can each be told.
+      if (op.series) {
+        const s = op.series;
+        const args = s.kind === 'trend' ? '' : `${ident(s.source)}, ${Math.max(1, Math.round(Number(s.periods) || 1))}`;
+        return [
+          `series ${ident(op.name)} = ${seriesWord(s)}(${args}) by ${ident(s.orderBy)}`
+          + (s.partitionBy ? ` within ${ident(s.partitionBy)}` : ''),
+        ];
+      }
       return [`compute ${ident(op.name)}${typeSuffix(op.varType)} = ${op.expr}`];
     case 'filterCases':
       return [`keep if ${op.expr}`];
@@ -465,6 +477,38 @@ function parseLine(line) {
       try { inputs = JSON.parse(m[3]); } catch { throw new Error(`invalid analysis inputs (not JSON): ${m[3]}`); }
     }
     return { __analysis: { pluginId: m[1], run: m[2], inputs } };
+  }
+
+  // series NAME = KIND(SOURCE, PERIODS) by ORDER [within GROUP]
+  // Reconstitutes a computeVar whose expression is DERIVED from the recipe, so the
+  // round trip cannot drift: there is one function that turns a recipe into SQL and
+  // both the dialog and this parser call it.
+  if (/^series\b/i.test(line)) {
+    m = line.match(
+      /^series\s+(.+?)\s*=\s*(lag|lead|change|growth|trend)\s*\(([^)]*)\)\s+by\s+(.+?)(?:\s+within\s+(.+?))?$/i,
+    );
+    if (!m) {
+      throw new Error('series: expected `series NAME = lag(VAR, N) by TIME [within UNIT]`');
+    }
+    const shape = seriesFromWord(m[2]);
+    const args = m[3].split(',').map((a) => a.trim()).filter(Boolean);
+    if (shape.kind !== 'trend' && args.length < 1) {
+      throw new Error(`series: ${m[2]}() needs a variable, e.g. ${m[2]}(gdp, 1)`);
+    }
+    const series = {
+      ...shape,
+      source: shape.kind === 'trend' ? null : readIdent(args[0]),
+      orderBy: readIdent(m[4].trim()),
+      partitionBy: m[5] ? readIdent(m[5].trim()) : null,
+      periods: shape.kind === 'trend' ? 1 : Math.max(1, Math.round(Number(args[1] ?? 1)) || 1),
+    };
+    return {
+      type: 'computeVar',
+      name: readIdent(m[1].trim()),
+      varType: 'numeric',
+      expr: seriesExpr(series),
+      series,
+    };
   }
 
   // compute NAME [as TYPE] = EXPR

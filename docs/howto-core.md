@@ -168,6 +168,18 @@ Double-click a cell to edit it. Every change is a step in [the history](howto:hi
 
 Expressions see every variable by name. Names with spaces or punctuation go in `` `backticks` ``.
 
+**You do not have to know the function names.** The dialog lists the common ones under **Functions**, grouped, with a line each on what they do. Clicking one inserts it with its `⟨slots⟩` selected, so the next thing you type replaces the first slot. The list is a curated set, not a complete one: anything the database understands works here, whether or not it is on the list.
+
+**The preview above the palettes shows the first five values** your expression would produce, updating as you type. That is the fastest way to tell a working expression from a plausible one — and a column of *missing* is a real answer, not a failure, usually meaning the expression divides by something absent or looks back past the start of the data.
+
+**Over time** holds the ones nobody guesses: previous and next values, period-on-period change, growth rates, running totals and a time trend. These work, and always have, but for **panel data** — several units each followed over time — use the guided dialogs instead:
+
+- **Transform ▸ Lag / lead…** — an earlier or later period's value.
+- **Transform ▸ Difference…** — the change, or the growth rate.
+- **Transform ▸ Time trend…** — a 1, 2, 3, … counter in time order.
+
+Each has a **within each unit** checkbox, and on panel data that box is the difference between right and wrong. Without it the series runs straight from one unit into the next, so the first row of every unit silently picks up the last value of the one before — a wrong number with nothing on screen to flag it. The guided dialogs also carry their recipe into [exported Stata, SPSS and R scripts](howto:syntax-basics), where a hand-written window expression cannot go.
+
 To put values into groups rather than compute them, [recode](howto:recode-a-variable) is the better tool.
 
 --- id: recode-a-variable
@@ -246,6 +258,29 @@ Create or overwrite a variable from a DuckDB expression.
 
 One statement per line. See [reading and running the script](howto:syntax-basics) for how to edit and re-run them together.
 
+
+--- id: syntax-series
+`series NAME = KIND(VAR, N) by TIME [within UNIT]`
+
+Make a variable from a value at another point in the series. `KIND` is one of:
+
+- `lag` — the value N periods earlier
+- `lead` — the value N periods later
+- `change` — this value minus the one N periods earlier
+- `growth` — that change as a proportion of the earlier value
+- `trend` — a 1, 2, 3, … counter in time order (no variable, no N: write `trend()`)
+
+`by` names the variable that puts the rows in time order. `within` names the unit in panel data, and **on panel data it is not optional**: without it the series runs from one unit straight into the next, so the first row of every unit takes the last value of the one before.
+
+**Examples**
+
+`series gdp_lag1 = lag(gdp, 1) by year within country`
+
+`series growth = growth(gdp, 1) by year within country`
+
+`series t = trend() by year`
+
+This is what **Transform ▸ Lag / lead…**, **Difference…** and **Time trend…** write. Unlike the equivalent window expression typed into [compute](howto:syntax-compute), a `series` line can be translated into Stata, SPSS and R on export.
 
 --- id: syntax-recode
 `recode SRC into NAME [as TYPE]: RULES`

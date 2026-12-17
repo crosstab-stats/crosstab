@@ -901,8 +901,11 @@ export class DatasetManager {
   setCell(rid, column, value, displayRow) {
     return this.active.setCell(rid, column, value, displayRow);
   }
-  computeVariable(name, expr, varType) {
-    return this.active.computeVariable(name, expr, varType);
+  computeVariable(name, expr, varType, meta) {
+    return this.active.computeVariable(name, expr, varType, meta);
+  }
+  previewExpression(expr, opts) {
+    return this.active.previewExpression(expr, opts);
   }
   recodeVariable(name, source, rules, varType, elseRule, meta) {
     return this.active.recodeVariable(name, source, rules, varType, elseRule, meta);

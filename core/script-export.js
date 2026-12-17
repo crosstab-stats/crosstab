@@ -440,7 +440,115 @@ function translateStatement(line, D, ctx) {
 }
 
 /** `compute NAME = EXPR`. */
+/**
+ * A series transform (lag / lead / difference / trend), written the way each language
+ * writes it rather than as the window SQL it is stored as.
+ *
+ * Without this the generated `lag(x, 1) OVER (…)` reaches the expression translator, which
+ * bails — `OVER` is not a function it knows and could not be, since the three languages
+ * express a lag through completely different machinery: Stata has time-series operators
+ * that need the data `tsset` first, SPSS has a scalar `LAG()` that respects nothing but
+ * file order, and R needs an explicit grouped shift. So the op carries what the user asked
+ * for and each dialect answers in its own words.
+ *
+ * Returns `null` when the recipe is absent or unrecognised, leaving the caller to fall
+ * back on translating the expression.
+ */
+function transSeries(op, D) {
+  const s = op.series;
+  if (!s || !['lag', 'diff', 'trend'].includes(s.kind)) return null;
+  const k = Math.max(1, Math.round(Number(s.periods) || 1));
+  const name = varName(op.name, D);
+  const src = s.source ? varName(s.source, D) : null;
+  const order = varName(s.orderBy, D);
+  const group = s.partitionBy ? varName(s.partitionBy, D) : null;
+
+  if (D.id === 'stata') {
+    // Stata's L./F./D. operators need the panel declared first, and `tsset`/`xtset` is a
+    // statement, not an expression — so it is emitted alongside rather than inlined.
+    const setup = group ? `xtset ${group} ${order}` : `tsset ${order}`;
+    if (s.kind === 'trend') {
+      // No operator for a counter: Stata spells it as a by-group running index.
+      return ok(group
+        ? [`sort ${group} ${order}`, `by ${group}: generate ${name} = _n`]
+        : [`sort ${order}`, `generate ${name} = _n`]);
+    }
+    const op1 = s.kind === 'lag' ? (s.direction === 'lead' ? 'F' : 'L') : 'L';
+    if (s.kind === 'lag') return ok([setup, `generate ${name} = ${op1}${k}.${src}`]);
+    if (s.mode === 'pct') return ok([setup, `generate ${name} = (${src} - L${k}.${src}) / L${k}.${src}`]);
+    // D. is the first difference only; a k-period change is written out.
+    return ok([setup, k === 1 ? `generate ${name} = D.${src}` : `generate ${name} = ${src} - L${k}.${src}`]);
+  }
+
+  if (D.id === 'r') {
+    const ord = group ? `order(${group}, ${order})` : `order(${order})`;
+    const lines = [`d <- d[${ord}, , drop = FALSE]`];
+    // stats::lag() on a vector does NOT shift it (it changes the ts attribute), which is
+    // the classic R trap. head/tail with an NA pad is the shift, written explicitly.
+    const shift = (dir) => (dir === 'lead'
+      ? `c(tail(d$${s.source}, -${k}), rep(NA, ${k}))`
+      : `c(rep(NA, ${k}), head(d$${s.source}, -${k}))`);
+    if (s.kind === 'trend') {
+      lines.push(group
+        ? `d$${op.name} <- ave(seq_len(nrow(d)), d$${s.partitionBy}, FUN = seq_along)`
+        : `d$${op.name} <- seq_len(nrow(d))`);
+      return ok(lines);
+    }
+    if (group) {
+      // Per unit, so the shift cannot cross a boundary — the same thing PARTITION BY does.
+      const fn = s.direction === 'lead'
+        ? `function(v) c(tail(v, -${k}), rep(NA, ${k}))`
+        : `function(v) c(rep(NA, ${k}), head(v, -${k}))`;
+      lines.push(`d$.prev <- ave(d$${s.source}, d$${s.partitionBy}, FUN = ${fn})`);
+    } else {
+      lines.push(`d$.prev <- ${shift(s.direction)}`);
+    }
+    if (s.kind === 'lag') lines.push(`d$${op.name} <- d$.prev`);
+    else if (s.mode === 'pct') lines.push(`d$${op.name} <- (d$${s.source} - d$.prev) / d$.prev`);
+    else lines.push(`d$${op.name} <- d$${s.source} - d$.prev`);
+    lines.push('d$.prev <- NULL');
+    return ok(lines);
+  }
+
+  // SPSS. LAG() is file-order only and has no LEAD at all, so a lead is refused rather
+  // than silently exported as something that looks the other way.
+  if (s.kind === 'lag' && s.direction === 'lead') {
+    bail('SPSS has no LEAD function — only LAG, which looks backwards');
+  }
+  const sortCmd = group ? `SORT CASES BY ${group} ${order}.` : `SORT CASES BY ${order}.`;
+  if (s.kind === 'trend') {
+    if (!group) return ok([sortCmd, `COMPUTE ${name} = \$CASENUM.`]);
+    return ok([
+      sortCmd,
+      `DO IF (\$CASENUM = 1 OR ${group} <> LAG(${group})).`,
+      `COMPUTE ${name} = 1.`,
+      'ELSE.',
+      `COMPUTE ${name} = LAG(${name}) + 1.`,
+      'END IF.',
+    ]);
+  }
+  const prev = `LAG(${src}, ${k})`;
+  const body = s.kind === 'lag'
+    ? `COMPUTE ${name} = ${prev}.`
+    : s.mode === 'pct'
+      ? `COMPUTE ${name} = (${src} - ${prev}) / ${prev}.`
+      : `COMPUTE ${name} = ${src} - ${prev}.`;
+  if (!group) return ok([sortCmd, body]);
+  // LAG() does not know about units, so the boundary rows are blanked by hand — the
+  // PARTITION BY equivalent, spelled out.
+  return ok([
+    sortCmd,
+    body,
+    `IF (${group} <> LAG(${group}, ${k})) ${name} = \$SYSMIS.`,
+  ]);
+}
+
 function transCompute(op, D, ctx) {
+  const series = transSeries(op, D);
+  if (series) {
+    if (D.id === 'spss') ctx.needsExecute = true;
+    return series;
+  }
   const name = varName(op.name, D);
   const tokens = tokenize(op.expr);
   const kase = wholeCase(tokens);
