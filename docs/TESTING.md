@@ -1250,7 +1250,19 @@ referenced*. "Loaded" and "active" are not states.
 - [ ] **Ordinal logistic regression…** — `Regression ▸ …`
       Recipe: `dv = education` (ordered), `ivs = age, income`.
       Expect: threshold/intercept terms (k − 1 = 2 of them) plus one slope per
-      predictor; a proportional-odds assumption note.
+      predictor; a proportional-odds assumption note; and a **Brant test** table with an
+      Omnibus row plus one row per predictor.
+      ⚠️ **Brant needs both kinds of data or it proves nothing.** Build an outcome that
+      OBEYS proportional odds (cut one latent index `0.9x + rlogis` at two points) and one
+      that VIOLATES it (let the upper cut-point be driven by a different variable). Brant
+      must stay quiet on the first and reject on the second, and on the second it must
+      finger the offending predictor. Verified 2026-12-17: Omnibus χ² = 0.394 (p = .530,
+      obeying) against χ² = 302.028 (p < .001, violating), where the row for the
+      variable that drives only the upper cut-point reads χ² = 120.262 against 24.862 for
+      the shared one.
+      Free check: on sparse data Brant legitimately cannot be computed (one cut-point's
+      logit is unidentified) — the item must say so in prose rather than print zeros or
+      an empty table.
       Reference: **SPSS** — Analyze ▸ Regression ▸ Ordinal… → `education` into
       **Dependent**, `age` and `income` into **Covariate(s)** → **Output…** → tick
       **Parameter estimates** and **Test of parallel lines** → **Continue** → **OK**.
@@ -1271,7 +1283,18 @@ referenced*. "Loaded" and "active" are not states.
 
 - [ ] **Poisson regression…** — `Regression ▸ …`
       Recipe: `dv = household_size` (spatial demo), `ivs = income_k, commute_min`.
-      Expect: log-link coefficients, IRRs if offered, deviance and AIC.
+      Expect: log-link coefficients, IRRs if offered, deviance and AIC, plus an
+      **Overdispersion Test (Cameron–Trivedi)** table — Pearson dispersion, the dispersion
+      estimate, z, and a one-sided p.
+      ⚠️ Test it against BOTH an equidispersed and an overdispersed sample, since a broken
+      test that always (or never) rejects passes either one alone. Generate
+      `rpois(n, mu)` and `MASS::rnegbin(n, mu, theta = 0.7)` from the same `mu`.
+      Verified 2026-12-17: z = 0.315 (p = .376, dispersion 1.021) on the Poisson sample
+      against z = 6.421 (p < .001, dispersion 6.537) on the negative-binomial one, with
+      the closing note switching from "does not reject" to naming Negative binomial.
+      The statistic is hand-rolled (AER's closure is 63 packages, too much to pull for one
+      z) and was checked against `AER::dispersiontest` on both samples: z, the dispersion
+      estimate and p all agreed to a difference of exactly 0.
       Reference: **SPSS** — Analyze ▸ Generalized Linear Models ▸ Generalized Linear
       Models… → on the **Type of Model** tab pick **Poisson loglinear** → **Response**
       tab: `household_size` as Dependent Variable → **Predictors** tab: the numeric

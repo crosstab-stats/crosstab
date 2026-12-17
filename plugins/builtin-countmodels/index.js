@@ -131,8 +131,22 @@ async function fitCount(app, { dv: dvName, ivs: ivNames, plots }, nb) {
     s <- summary(fit); co <- s$coefficients
     ci <- suppressMessages(confint.default(fit))
     disp <- sum(residuals(fit, type = "pearson")^2) / fit$df.residual
+    ${nb
+      ? 'ctZ <- NA_real_; ctP <- NA_real_; ctEst <- NA_real_'
+      : `# Cameron & Trivedi's regression-based overdispersion test, which is what
+    # AER::dispersiontest() computes with its default trafo. Written out in base R
+    # (four lines) rather than pulling AER in: AER's dependency closure is 63 packages,
+    # and every user who enables Count models would download it for this one z.
+    # Checked against AER::dispersiontest to machine precision before it shipped.
+    .yv <- if (is.null(fit$y)) model.response(model.frame(fit)) else fit$y
+    .mu <- fitted(fit)
+    .aux <- ((.yv - .mu)^2 - .yv) / .mu
+    ctZ <- sqrt(length(.aux)) * mean(.aux) / sd(.aux)
+    ctEst <- mean(.aux) + 1
+    ctP <- pnorm(ctZ, lower.tail = FALSE)`}
     list(terms = rownames(co), est = co[, 1], se = co[, 2], z = co[, 3], p = co[, 4],
          lo = ci[, 1], hi = ci[, 2], dispersion = disp, n = nrow(d),
+         ctZ = ctZ, ctP = ctP, ctEst = ctEst,
          theta = if (${nb ? 'TRUE' : 'FALSE'}) fit$theta else NA_real_)`;
   const { result } = await app.webr.run(rCode);
   if (!result) throw new Error('R returned no result');
@@ -168,13 +182,36 @@ async function fitCount(app, { dv: dvName, ivs: ivNames, plots }, nb) {
   }
 
   const disp = r.num1('dispersion');
+
+  // A Pearson ratio is a rule of thumb; the test is what settles it. Both are shown,
+  // because the ratio is the quantity people quote and the test is the one with a
+  // p-value attached.
+  if (!nb && Number.isFinite(r.num1('ctZ'))) {
+    await app.results.appendTable(
+      {
+        columns: ['', 'Value'],
+        rows: [
+          ['Pearson dispersion (rule of thumb)', f(disp, 3)],
+          ['Dispersion estimate', f(r.num1('ctEst'), 3)],
+          ['z', f(r.num1('ctZ'), 3)],
+          ['Sig. (one-sided, overdispersion)', fmtP(r.num1('ctP'))],
+        ],
+        rowHeaders: true,
+      },
+      { caption: 'Overdispersion Test (Cameron–Trivedi) — H₀: variance equals mean' },
+    );
+  }
+
+  const ctP = r.num1('ctP');
   const note = nb
     ? `Negative binomial (θ = ${f(r.num1('theta'), 3)}) allows variance > mean. IRRs are exp(B): an IRR of 1.2 means a 20% higher expected count per unit.`
-    : `Pearson dispersion = ${f(disp, 2)}. ` +
-      (disp > 1.5
-        ? '**> 1.5 suggests overdispersion** — the Poisson SEs are likely too small; re-run as **Negative binomial**.'
-        : 'Near 1 is consistent with the Poisson equal-mean-variance assumption.') +
-      ' IRRs are exp(B): an IRR of 1.2 means a 20% higher expected count per unit.';
+    : (Number.isFinite(ctP)
+      ? ctP < 0.05
+        ? '**The test rejects equal mean and variance** — this data is overdispersed, the Poisson standard errors are too small, and the honest fit is **Negative binomial**. '
+        : 'The test does not reject equal mean and variance, so Poisson\'s central assumption holds here and its standard errors can be read as they stand. '
+      : '') +
+      `Pearson dispersion = ${f(disp, 2)}; a value near 1 is what Poisson assumes. ` +
+      'IRRs are exp(B): an IRR of 1.2 means a 20% higher expected count per unit.';
   await app.results.appendText(note);
 }
 

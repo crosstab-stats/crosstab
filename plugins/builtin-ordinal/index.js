@@ -67,7 +67,7 @@ export const manifest = {
       seeAlso: ['ordinal-ordinal', 'logistic-binary'],
     },
   ],
-  rPackages: ['MASS', 'nnet'],
+  rPackages: ['MASS', 'brant', 'nnet'],
   menu: [
     {
       howto: 'ordinal-ordinal',
@@ -128,7 +128,7 @@ export async function ordinal(app, { dv: dvName, ivs: ivNames, plots }) {
     await app.results.appendError('Ordinal regression: choose an ordered outcome and at least one predictor.');
     return;
   }
-  await app.webr.installPackages(['MASS']);
+  await app.webr.installPackages(['MASS', 'brant']);
   const meta = metaMap(await app.data.getVariableMeta());
   const dvMeta = meta.get(dvName);
   const term = (n) => (meta.get(n)?.categorical ? `factor(\`${n}\`)` : `\`${n}\``);
@@ -145,9 +145,26 @@ export async function ordinal(app, { dv: dvName, ivs: ivNames, plots }) {
     co <- ct_[!isThr, , drop = FALSE]; thr <- ct_[isThr, , drop = FALSE]
     ll1 <- logLik(fit); ll0 <- logLik(fit0)
     lr <- as.numeric(2 * (ll1 - ll0)); lrdf <- attr(ll1, "df") - attr(ll0, "df")
+
+    # Brant's test of the proportional-odds assumption — the one this model rests on.
+    # It fits a binary logit at every cut-point and asks whether the coefficients agree,
+    # so it can legitimately fail to compute: a sparse cut-point leaves one of those
+    # logits unidentified. Allowed to fail, and reported as unavailable when it does.
+    # brant() also prints its own table; capture.output keeps that out of the console.
+    .bt <- tryCatch({
+      suppressMessages(library(brant))
+      invisible(capture.output(.m <- brant(fit)))
+      .m
+    }, error = function(err) NULL, warning = function(w) NULL)
+    brantRows <- if (is.null(.bt)) character(0) else rownames(.bt)
+    brantX2 <- if (is.null(.bt)) numeric(0) else unname(.bt[, 1])
+    brantDf <- if (is.null(.bt)) numeric(0) else unname(.bt[, 2])
+    brantP <- if (is.null(.bt)) numeric(0) else unname(.bt[, 3])
+
     list(terms = rownames(co), est = co[, 1], se = co[, 2], t = co[, 3],
          thrNames = rownames(thr), thrEst = thr[, 1], thrSe = thr[, 2],
          lr = lr, lrdf = lrdf, lrp = pchisq(lr, lrdf, lower.tail = FALSE),
+         brantRows = brantRows, brantX2 = brantX2, brantDf = brantDf, brantP = brantP,
          mcfadden = as.numeric(1 - ll1 / ll0), aic = AIC(fit), n = nrow(d))`;
   const { result } = await app.webr.run(rCode);
   if (!result) throw new Error('R returned no result');
@@ -206,8 +223,47 @@ export async function ordinal(app, { dv: dvName, ivs: ivNames, plots }) {
     },
     { caption: 'Category Thresholds (cutpoints)' },
   );
+  // --- Brant: is the assumption this whole model rests on actually true? -----------
+  const bRows = r.strs('brantRows');
+  if (bRows.length) {
+    const bX2 = r.nums('brantX2');
+    const bDf = r.nums('brantDf');
+    const bP = r.nums('brantP');
+    await app.results.appendTable(
+      {
+        columns: ['', 'Chi-square', 'df', 'Sig.'],
+        rows: bRows.map((nm, i) => [
+          /omnibus/i.test(nm) ? 'Omnibus (the whole model)' : prettyTerm(nm),
+          f(bX2[i], 3),
+          f(bDf[i], 0),
+          fmtP(bP[i]),
+        ]),
+        rowHeaders: true,
+      },
+      { caption: 'Test of the Proportional-Odds Assumption (Brant) — H₀: the assumption holds' },
+    );
+    const omni = bRows.findIndex((nm) => /omnibus/i.test(nm));
+    const failed = omni >= 0 && bP[omni] < 0.05;
+    await app.results.appendText(
+      failed
+        ? '**The Omnibus row rejects proportional odds**, so the single set of coefficients above is '
+          + 'not describing every cut-point. Any predictor row that is also significant is one of the '
+          + 'offenders. The usual answer is multinomial logistic, which spends more parameters and '
+          + 'assumes nothing about the ordering — run it from this same menu and compare.'
+        : 'The Omnibus row does **not** reject proportional odds, so reading one set of odds ratios '
+          + 'across all cut-points is defensible for this data. That is a failure to reject, not proof: '
+          + 'with a small sample the test has little power to detect a violation.',
+    );
+  } else {
+    await app.results.appendText(
+      '_Brant’s test of proportional odds could not be computed here — it fits a separate logit at '
+      + 'every cut-point, and one of those is unidentified for this data (usually a sparse category). '
+      + 'Collapsing adjacent categories often makes it computable._',
+    );
+  }
+
   await app.results.appendText(
-    'Odds ratios are **proportional**: each predictor has the same effect on the odds of being in a higher category across all cutpoints (the proportional-odds assumption). An OR > 1 means higher values shift the outcome toward higher categories. If the assumption is implausible, consider multinomial logistic instead.',
+    'Odds ratios are **proportional**: each predictor has the same effect on the odds of being in a higher category across all cutpoints (the proportional-odds assumption). An OR > 1 means higher values shift the outcome toward higher categories.',
   );
 }
 
