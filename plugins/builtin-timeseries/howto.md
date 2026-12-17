@@ -21,11 +21,23 @@ Most time-series methods assume the series is **stationary** — that its mean a
 
 The two tests are set up opposite ways round, which catches people out: **ADF**'s null is that the series has a unit root (non-stationary), while **KPSS**'s null is that it IS stationary. Agreement between them is reassuring; disagreement usually means the evidence is weak either way.
 
+**Pick the form before you read the result — it can change the answer completely.** The ADF regression can include nothing, a constant (drift), or a constant and a trend, and that choice is a statement about what the series is allowed to be doing:
+
+- **With drift** is the usual default: the series wanders around some constant level.
+- **With drift and trend** is for a series that climbs or falls steadily. If a series trends and you test it with the drift form, the test will mistake the trend for a unit root and tell you it is non-stationary when it is nothing of the kind.
+- **Neither** is for a series already centred on zero, such as a return or a differenced series.
+
+Because the form changes the test, it changes the critical values too — roughly −1.95, −2.87 and −3.42 at 5% for the three forms. The output prints the 1%, 5% and 10% values alongside the statistic rather than a p-value, which is what the test actually produces; `tseries::adf.test` interpolates a p-value off a table, and the critical values are the honest primitive.
+
+**Which way each row rejects is not the same.** The **τ** row rejects the unit root when it falls *below* its critical value — a large negative number is evidence of stationarity. The **φ** rows are joint F-type tests and reject when they rise *above* theirs. The "At 5%" column resolves this for you.
+
+**Lags**: leave the box blank and the number of lagged differences is chosen by AIC from a Schwert-rule maximum. Fix it when you are reproducing a published result that names one.
+
 The standard remedy for a non-stationary series is differencing. Running a regression of one drifting series on another without doing so is how spurious relationships are manufactured — which is what [cointegration](howto:cointegration-johansen) exists to distinguish from the real thing.
 
 Syntax:
 
-`run builtin-timeseries.stationarity {"series": "value"}`
+`run builtin-timeseries.stationarity {"series": "value", "form": "trend", "lags": 2}`
 
 --- id: ts-decompose
 Splits a series into trend, seasonal and remainder components.

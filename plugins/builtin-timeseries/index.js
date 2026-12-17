@@ -3,7 +3,9 @@
  * Built-in plugin: Time Series ▸ the econometrician's starting kit, run on a
  * numeric column taken in row order as the series:
  *  - **Correlogram** — ACF & PACF plots + a Ljung–Box test for autocorrelation.
- *  - **Stationarity** — ADF and KPSS tests (tseries), with their opposite nulls.
+ *  - **Stationarity** — ADF via `urca::ur.df` with a choice of form (none / drift /
+ *    drift+trend) and lag count, reported against its critical values; plus KPSS
+ *    (tseries) asking the opposite question about the matching shape of series.
  *  - **Decomposition** — STL into trend / seasonal / remainder (needs a seasonal
  *    frequency, e.g. 12 for monthly, 4 for quarterly).
  *  - **ARIMA forecast** — auto.arima picks the model (forecast), then forecasts h
@@ -20,7 +22,7 @@
  * helpers and `app` exists only inside an invoked function. One implementation, because
  * the local copies had drifted: 32 of `fmtP` in three different spellings of "p < .001".
  */
-const { fmtP, fixed: f, rounded: int, metaMap, unpackR: flat, cleanSvg } = globalThis.ctStd;
+const { fmtP, fixed: f, rounded: int, metaMap, rStr, unpackR: flat, cleanSvg } = globalThis.ctStd;
 
 /** @type {import('../../core/loader.js').PluginManifest} */
 export const manifest = {
@@ -34,11 +36,14 @@ export const manifest = {
   howto:
     'GUI: Time Series ▸ Correlogram… / Stationarity tests… / Decomposition… / ARIMA forecast…, then pick a numeric series (taken in row order). You get ACF/PACF, ADF & KPSS tests, an STL split, or a forecast.\n' +
     'Syntax: run builtin-timeseries.correlogram {"series": "value", "maxlag": 0}\n' +
-    'Syntax: run builtin-timeseries.stationarity {"series": "value"}\n' +
+    'Syntax: run builtin-timeseries.stationarity {"series": "value", "form": "drift", "lags": 2}\n' +
     'Syntax: run builtin-timeseries.decompose {"series": "value", "frequency": 12}\n' +
     'Syntax: run builtin-timeseries.arima {"series": "value", "h": 10, "frequency": 1}\n' +
     '  • series — the numeric column, in time order.\n' +
-    '  • frequency — steps per seasonal cycle (12 monthly, 4 quarterly); h — forecast horizon.',
+    '  • frequency — steps per seasonal cycle (12 monthly, 4 quarterly); h — forecast horizon.\n' +
+    '  • form — "drift" (default) | "trend" | "none": what the ADF regression includes. A\n' +
+    '    trending series needs "trend", or the test mistakes the trend for a unit root.\n' +
+    '  • lags — fix the number of lagged differences; omit it and AIC chooses.',
   // How-to topics (#192). The index is small and always-resident; the prose lives
   // in howto.md, which ships with the plugin and is read when a topic is opened.
   howtoFile: 'howto.md',
@@ -55,7 +60,7 @@ export const manifest = {
       id: 'ts-stationarity',
       title: 'Stationarity tests (ADF, KPSS)',
       category: 'Time Series',
-      keywords: ['stationarity', 'adf', 'kpss', 'unit root', 'dickey fuller', 'differencing', 'trend', 'time series'],
+      keywords: ['stationarity', 'adf', 'kpss', 'unit root', 'dickey fuller', 'ur.df', 'urca', 'drift', 'critical values', 'tau', 'phi', 'random walk', 'differencing', 'trend', 'time series'],
       needs: ['builtin-timeseries'],
       seeAlso: ['ts-correlogram', 'ts-arima', 'cointegration-johansen'],
     },
@@ -76,7 +81,7 @@ export const manifest = {
       seeAlso: ['ts-stationarity', 'ts-decompose'],
     },
   ],
-  rPackages: ['tseries', 'forecast', 'svglite'],
+  rPackages: ['tseries', 'urca', 'forecast', 'svglite'],
   menu: [
     {
       howto: 'ts-correlogram',
@@ -93,7 +98,29 @@ export const manifest = {
       label: 'Stationarity tests (ADF, KPSS)…',
       run: 'stationarity',
       order: 20,
-      inputs: [{ name: 'series', kind: 'variables', label: 'Series', hint: 'The numeric column to test for a stable mean over time.', types: ['numeric'] }],
+      inputs: [
+        { name: 'series', kind: 'variables', label: 'Series', hint: 'The numeric column to test for a stable mean over time.', types: ['numeric'] },
+        {
+          name: 'form',
+          kind: 'choice',
+          label: 'Form of the test',
+          hint: 'What the series is allowed to do under the alternative: wander around zero, around a constant, or around a trend line.',
+          options: [
+            { value: 'drift', label: 'With drift — a constant (the usual default)' },
+            { value: 'trend', label: 'With drift and trend — a trending series' },
+            { value: 'none', label: 'Neither — a series centred on zero' },
+          ],
+          default: 'drift',
+          optional: true,
+        },
+        {
+          name: 'lags',
+          kind: 'number',
+          label: 'Lags (blank = chosen by AIC)',
+          hint: 'How many lagged differences to include. Leave blank and the test picks the number by AIC.',
+          optional: true,
+        },
+      ],
     },
     {
       howto: 'ts-decompose',
@@ -169,28 +196,115 @@ export async function correlogram(app, { series, maxlag }) {
   );
 }
 
-export async function stationarity(app, { series }) {
+/**
+ * ADF via `urca::ur.df` rather than `tseries::adf.test`, because the FORM of the test is
+ * a modelling choice and adf.test does not offer one: it always fits drift and trend, and
+ * interpolates a p-value off a table. A random walk with drift and one without are
+ * different hypotheses about an economic series, and this is where you say which you mean.
+ *
+ * ur.df reports critical values rather than a p-value, which is also the honest primitive
+ * — so the table prints the 1/5/10% values and a verdict, not a manufactured p.
+ *
+ * The two tails are not the same: a tau statistic rejects when it falls BELOW its critical
+ * value (left tail), while the phi joint statistics are F-like and reject when they rise
+ * above (right tail). Getting that backwards inverts every conclusion, which is why the
+ * direction is chosen per statistic from its own name.
+ */
+export async function stationarity(app, { series, form, lags }) {
   if (!series) return void app.results.appendError('Pick a series.');
   const meta = metaMap(await app.data.getVariableMeta());
+  const type = ['none', 'drift', 'trend'].includes(form) ? form : 'drift';
+  const fixed = Number.isFinite(lags) && lags >= 0;
+  const k = fixed ? Math.round(lags) : null;
+  // KPSS asks the opposite question, so it has to be asked about the same shape of series:
+  // "stationary around a trend" when a trend is in the ADF, "around a level" otherwise.
+  const kpssNull = type === 'trend' ? 'Trend' : 'Level';
   const rCode = `
     x <- series[is.finite(series)]
-    library(tseries)
-    adf <- suppressWarnings(adf.test(x)); kp <- suppressWarnings(kpss.test(x))
-    list(adfStat = unname(adf$statistic), adfP = adf$p.value,
+    library(tseries); library(urca)
+    # Schwert's rule for the maximum lag to search when the user has not fixed one.
+    .maxlag <- max(1L, floor(12 * (length(x) / 100)^0.25))
+    .maxlag <- min(.maxlag, max(1L, floor((length(x) - 2) / 3)))
+    res <- ${fixed
+      ? `ur.df(x, type = ${rStr(type)}, lags = ${k})`
+      : `ur.df(x, type = ${rStr(type)}, lags = .maxlag, selectlags = "AIC")`}
+    tst <- res@teststat; cv <- res@cval
+    usedLag <- tryCatch(as.integer(res@lags), error = function(err) NA_integer_)
+    kp <- suppressWarnings(kpss.test(x, null = ${rStr(kpssNull)}))
+    list(statNames = rownames(cv), stat = as.numeric(tst[1, ]),
+         cv1 = unname(cv[, 1]), cv5 = unname(cv[, 2]), cv10 = unname(cv[, 3]),
+         usedLag = usedLag, maxLag = .maxlag,
          kpssStat = unname(kp$statistic), kpssP = kp$p.value, n = length(x))`;
   const r = flat((await app.webr.run(rCode)).result);
+
+  const names = r.strs('statNames');
+  const stat = r.nums('stat');
+  const cv5 = r.nums('cv5');
+  // What each statistic is actually testing, in words rather than in urca's shorthand.
+  const MEANING = {
+    tau1: ['τ (unit root)', 'a unit root — the series is non-stationary'],
+    tau2: ['τ (unit root)', 'a unit root — the series is non-stationary'],
+    tau3: ['τ (unit root)', 'a unit root — the series is non-stationary'],
+    phi1: ['φ₁ (unit root and no drift)', 'a unit root AND no drift — a driftless random walk'],
+    phi2: ['φ₂ (unit root, no drift, no trend)', 'a random walk with no drift and no trend'],
+    phi3: ['φ₃ (unit root and no trend)', 'a unit root AND no trend'],
+  };
+  await app.results.appendTable(
+    {
+      columns: ['Statistic', 'Value', '1%', '5%', '10%', 'At 5%', 'Null hypothesis'],
+      rows: names.map((nm, i) => {
+        const leftTail = nm.startsWith('tau');
+        const rejects = leftTail ? stat[i] < cv5[i] : stat[i] > cv5[i];
+        const [shown, h0] = MEANING[nm] || [nm, ''];
+        return [
+          shown,
+          f(stat[i], 3),
+          f(r.nums('cv1')[i], 2),
+          f(cv5[i], 2),
+          f(r.nums('cv10')[i], 2),
+          rejects ? 'reject' : 'do not reject',
+          h0,
+        ];
+      }),
+      rowHeaders: true,
+    },
+    {
+      caption:
+        `Augmented Dickey–Fuller — ${label(meta, series)} `
+        + `(${type === 'none' ? 'no drift or trend' : type === 'drift' ? 'with drift' : 'with drift and trend'}, `
+        + `${Number.isFinite(r.num1('usedLag')) ? `${int(r.num1('usedLag'))} lag${r.num1('usedLag') === 1 ? '' : 's'}` : 'lags'}`
+        + `${fixed ? ' fixed' : ' by AIC'}, N = ${int(r.num1('n'))})`,
+    },
+  );
   await app.results.appendTable(
     {
       columns: ['Test', 'Statistic', 'Sig.', 'Null hypothesis'],
-      rows: [
-        ['Augmented Dickey–Fuller', f(r.num1('adfStat'), 3), fmtP(r.num1('adfP')), 'unit root (non-stationary)'],
-        ['KPSS', f(r.num1('kpssStat'), 3), fmtP(r.num1('kpssP')), 'stationary'],
-      ],
+      rows: [['KPSS', f(r.num1('kpssStat'), 3), fmtP(r.num1('kpssP')), `stationary around a ${kpssNull.toLowerCase()}`]],
       rowHeaders: true,
     },
-    { caption: `Stationarity — ${label(meta, series)} (N = ${int(r.num1('n'))})` },
+    { caption: 'KPSS — the same question from the other side' },
   );
-  await app.results.appendText('Stationary if ADF is significant (p < .05, reject unit root) **and** KPSS is not (p > .05). The two have opposite nulls, so they cross-check each other. (p-values are clipped to the tests’ tables at the extremes.)');
+
+  const tauIdx = names.findIndex((nm) => nm.startsWith('tau'));
+  const tauRejects = tauIdx >= 0 && stat[tauIdx] < cv5[tauIdx];
+  await app.results.appendText(
+    'The **τ** row is the unit-root test: a value **below** the critical value rejects the unit '
+    + 'root, so a large negative number is evidence of stationarity. '
+    + (names.some((nm) => nm.startsWith('phi'))
+      ? 'The **φ** rows are joint F-type tests and go the other way — they reject when the value is '
+        + '*above* the critical value. '
+      : '')
+    + `Here τ = ${f(stat[tauIdx], 3)} against a 5% critical value of ${f(cv5[tauIdx], 2)}, which `
+    + `**${tauRejects ? 'rejects' : 'does not reject'}** the unit root. `
+    + 'KPSS asks the opposite question, so the clean verdicts are: stationary when τ rejects and '
+    + 'KPSS does not, non-stationary when τ does not reject and KPSS does. When they agree with '
+    + 'each other, the series is telling you something awkward and the usual next step is to '
+    + 'difference it and test again.'
+    + (type === 'drift'
+      ? ' The form is the modelling choice here: a series that trends needs the trend form, or the '
+        + 'test will mistake a trend for a unit root.'
+      : ''),
+  );
 }
 
 export async function decompose(app, { series, frequency }) {

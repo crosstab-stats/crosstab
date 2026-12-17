@@ -1997,15 +1997,33 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       Syntax: `ACF VARIABLES=age /MXAUTO 10 /PARTIAL.`
 
 - [ ] **Stationarity tests (ADF, KPSS)…** — same menu.
-      Recipe: `series = age`.
-      Expect: ADF statistic and p, KPSS statistic and p, with their **opposite null
-      hypotheses** stated (ADF null = non-stationary; KPSS null = stationary). If the
-      output does not say which null is which, that is a usability finding.
-      Reference: **no SPSS equivalent.** **Stata** — `dfuller age, lags(1)` and
-      `kpss age`. **R** — `tseries::adf.test(x)` and `tseries::kpss.test(x)`, the
-      package this wraps. **EViews** — View ▸ Unit Root Test.
-      ⚠️ Their nulls are opposite (ADF: non-stationary; KPSS: stationary), so "both
-      significant" is a real and common state, not a contradiction.
+      Recipe: three generated series, because one proves nothing — `rw = cumsum(rnorm(n))`
+      (a unit root really is there), `wn = rnorm(n)` (stationary), and
+      `trendy = 0.08*(1:n) + rnorm(n)` (trend-stationary: no unit root, but it trends).
+      Expect: an ADF table of τ (and the φ joint statistics for the drift/trend forms)
+      with 1/5/10% **critical values** and an "At 5%" verdict — not a p-value, which
+      ur.df does not produce — plus a KPSS table with the **opposite null** stated.
+      ⚠️ **The form control is the thing to test, and `trendy` is how.** With the drift
+      form a trend-stationary series looks non-stationary; with the trend form it does
+      not. Verified 2026-12-17 at n = 300: `trendy` under **drift** gives τ = −0.167
+      against −2.87, "do not reject" — the wrong answer — while under **trend** it gives
+      τ = −11.724 against −3.42, "reject", with KPSS agreeing (0.098, p = .100). If both
+      forms give the same verdict on a trending series, `form` is not reaching `ur.df`.
+      Free checks: the 5% critical value must move with the form (−1.95 none, −2.87 drift,
+      −3.42 trend); `rw` must fail to reject under drift (measured τ = −2.367) while `wn`
+      rejects hard (−10.563); setting **Lags** must change the caption from "15 lags by
+      AIC" to "2 lags fixed" and move τ (−2.367 → −2.259); and the KPSS null must follow
+      the form — under the trend form it reads "stationary around a trend" and `trendy`
+      scores 0.098 (p = .100) where the level null scores 5.101 (p = .010).
+      ⚠️ **τ and φ reject in opposite directions.** τ rejects BELOW its critical value,
+      the φ joint statistics ABOVE theirs. A verdict column that treats them alike inverts
+      half the conclusions.
+      Reference: **no SPSS equivalent.** **Stata** — `dfuller rw, lags(1)` / `, trend` and
+      `kpss rw`. **R** — `urca::ur.df(x, type = "trend", selectlags = "AIC")` and
+      `tseries::kpss.test(x, null = "Trend")`, the calls this wraps. **EViews** — View ▸
+      Unit Root Test, where the same three forms appear as radio buttons.
+      ⚠️ ADF and KPSS nulls are opposite (ADF: non-stationary; KPSS: stationary), so
+      "both significant" is a real and common state, not a contradiction.
 
 - [ ] **Decomposition (STL)…** — same menu.
       Recipe: a series with a visible cycle; `frequency = 12`.
