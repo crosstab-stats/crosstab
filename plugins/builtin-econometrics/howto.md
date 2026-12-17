@@ -113,3 +113,20 @@ One caution: Chow's test assumes the error variance is the same in every group. 
 Syntax:
 
 `run builtin-econometrics.chow {"dv": "wage", "ivs": ["educ"], "group": "region"}`
+
+--- id: econ-wls
+The other answer to heteroskedasticity. [Robust standard errors](howto:econ-robust) accept that OLS is inefficient and repair the inference; **weighted least squares** repairs the inefficiency itself, by giving the noisy observations less say in the fit.
+
+**Analyze ▸ Econometrics ▸ Weighted least squares (WLS)…**, then pick the outcome and predictors.
+
+If you have a variable proportional to 1/variance — group size is the classic one, when each row is a group average — put it in **Weight variable**. Leave it blank and the weights are estimated from the data: fit OLS, regress log(e²) on the same predictors, exponentiate to get an estimated variance for each observation, and weight by its inverse. That is feasible GLS, and it is log(e²) rather than e² because exponentiating guarantees a positive variance — regressing e² directly can fit a negative one, and a negative weight is not a weight.
+
+**The before/after Breusch–Pagan is the part to read.** WLS is only worth running if it worked, and "it worked" means the heteroskedasticity is gone from the weighted model. A significant test before and a non-significant one after is the result you want. If it is still significant afterwards, the variance depends on something other than these predictors, or on them in a different shape — and robust standard errors are the fallback, because they do not need the variance to be modelled correctly at all.
+
+Both the WLS and the OLS coefficients are printed side by side. With heteroskedasticity correctly modelled the **estimates should barely move** while the **standard errors tighten** — that is the efficiency gain, and it is the only thing WLS is buying you. Coefficients that jump are a sign the weights are wrong.
+
+One caution the output cannot fix: when the weights are estimated rather than supplied, they are themselves estimates, and the standard errors do not know that. In small samples that makes them slightly optimistic.
+
+Syntax:
+
+`run builtin-econometrics.wls {"dv": "price", "ivs": ["size"], "weightVar": "households"}`

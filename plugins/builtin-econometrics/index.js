@@ -12,6 +12,9 @@
  *    SEs are classical or clustered by unit (Arellano). Every run also answers *which*
  *    estimator belongs here — pFtest (pooled vs FE), plmtest (pooled vs RE) and phtest
  *    (FE vs RE) — because the choice is the hard part and the tests are a line each.
+ *  - **Weighted least squares**: the other answer to heteroskedasticity — weights from
+ *    a supplied variable, or estimated by FGLS, with Breusch–Pagan before and after so
+ *    the user can see whether it worked.
  *  - **Specification tests**: the battery a regression has to survive — RESET,
  *    Breusch–Pagan, Goldfeld–Quandt, Durbin–Watson, Breusch–Godfrey (lmtest),
  *    Jarque–Bera on the residuals, and VIF.
@@ -43,7 +46,7 @@ export const manifest = {
   keywords: ['econometrics', 'robust', 'heteroskedasticity', 'hc', 'instrumental variables', '2sls', 'ivreg', 'panel', 'fixed effects', 'random effects', 'plm', 'breusch-pagan'],
   disciplines: ['Economics', 'Political Science', 'Public Policy & Administration'],
   howto:
-    'GUI: Econometrics ▸ pick Robust (HC) regression…, Instrumental variables (2SLS)…, Panel regression (FE / RE)…, Specification tests…, Joint hypothesis test (F)… or Chow test (structural break)…, then choose the variables. You get coefficient tables with the relevant diagnostics.\n' +
+    'GUI: Econometrics ▸ pick Robust (HC) regression…, Weighted least squares (WLS)…, Instrumental variables (2SLS)…, Panel regression (FE / RE)…, Specification tests…, Joint hypothesis test (F)… or Chow test (structural break)…, then choose the variables. You get coefficient tables with the relevant diagnostics.\n' +
     'Syntax: run builtin-econometrics.robust {"dv": "wage", "ivs": ["educ", "exper"]}\n' +
     '  • robust: dv — numeric outcome; ivs — one or more predictors (HC1 SEs + Breusch–Pagan).\n' +
     'Syntax: run builtin-econometrics.iv {"dv": "wage", "endog": ["educ"], "instruments": ["nearc"], "controls": ["exper"]}\n' +
@@ -56,6 +59,11 @@ export const manifest = {
     '  • spec: the specification battery on one OLS fit — RESET, Breusch–Pagan,\n' +
     '    Goldfeld–Quandt, Jarque–Bera on the residuals, and VIF. Add timeOrder to get\n' +
     '    Durbin–Watson and Breusch–Godfrey; add gqOrder to sort the Goldfeld–Quandt split.\n' +
+    'Syntax: run builtin-econometrics.wls {"dv": "price", "ivs": ["size"]}\n' +
+    '  • wls: weightVar — optional, a variable proportional to 1/variance used as the\n' +
+    '    weight directly. Omit it and the weights are estimated by FGLS (regress log(e²)\n' +
+    '    on the predictors). Reports Breusch–Pagan before and after, so you can see\n' +
+    '    whether the weighting actually fixed anything.\n' +
     'Syntax: run builtin-econometrics.joint {"dv": "wage", "ivs": ["educ", "exper", "age"], "testVars": ["exper", "age"]}\n' +
     '  • joint: testVars — predictors tested jointly against zero (nested F);\n' +
     '    restrictions — optional free-form linear restrictions, one per line, over\n' +
@@ -103,6 +111,14 @@ export const manifest = {
       keywords: ['specification', 'reset', 'ramsey', 'functional form', 'goldfeld quandt', 'breusch pagan', 'breusch godfrey', 'durbin watson', 'jarque bera', 'serial correlation', 'autocorrelation', 'heteroskedasticity', 'vif', 'multicollinearity', 'diagnostics'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'regression-linear', 'regression-assumptions'],
+    },
+    {
+      id: 'econ-wls',
+      title: 'Weighted least squares (WLS)',
+      category: 'Econometrics',
+      keywords: ['wls', 'weighted least squares', 'fgls', 'gls', 'heteroskedasticity', 'weights', 'efficiency', 'variance', 'generalized least squares'],
+      needs: ['builtin-econometrics'],
+      seeAlso: ['econ-robust', 'econ-spec', 'regression-linear'],
     },
     {
       id: 'econ-joint',
@@ -249,6 +265,24 @@ export const manifest = {
           kind: 'variables',
           label: 'Goldfeld–Quandt: sort by (optional)',
           hint: 'The variable you suspect drives the error variance. The test splits the sample along it.',
+          optional: true,
+          unique: true,
+        },
+      ],
+    },
+    {
+      howto: 'econ-wls',
+      label: 'Weighted least squares (WLS)…',
+      run: 'wls',
+      order: 15,
+      inputs: [
+        { name: 'dv', kind: 'variables', label: 'Outcome', hint: 'The numeric outcome you want to explain.', types: ['numeric'], unique: true },
+        { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The variables you think drive the outcome.', multiple: true, unique: true },
+        {
+          name: 'weightVar',
+          kind: 'variables',
+          label: 'Weight variable (optional)',
+          hint: 'A variable proportional to 1/variance, used as the weight directly — group size, for instance. Leave it blank and the weights are estimated from the data.',
           optional: true,
           unique: true,
         },
@@ -501,6 +535,150 @@ export async function panel(app, { dv, ivs, id, time, model, effect, se, plots }
       (clustered
         ? ' Standard errors are clustered by unit (Arellano), so they allow each unit’s errors to be correlated over time.'
         : ' Standard errors are classical. If each unit’s errors are correlated over time — they usually are — rerun with clustered SEs.'),
+  );
+}
+
+/**
+ * Weighted least squares — the other answer to heteroskedasticity, and the one robust SEs
+ * are not. Robust SEs accept the inefficiency and fix the inference; WLS fixes the
+ * inefficiency by giving the noisy observations less say.
+ *
+ * With no weight variable it runs the textbook **FGLS** procedure: fit OLS, regress
+ * log(e²) on the same predictors, exponentiate the fitted values to get an estimated
+ * variance per observation, and weight by its inverse. log(e²) rather than e² because the
+ * exponentiation then guarantees a positive variance — regressing e² directly can fit a
+ * negative one, and a negative weight is not a weight.
+ *
+ * The before/after Breusch–Pagan is the point of the output. WLS is only worth running if
+ * it worked, and "it worked" means the heteroskedasticity is gone from the TRANSFORMED
+ * model — which is why the second test is run on an explicitly rebuilt
+ * y·√w ~ X·√w rather than on the weighted fit. `bptest` on a weighted `lm` reads its raw
+ * residuals, which are still heteroskedastic by construction, and would report failure
+ * every time.
+ */
+export async function wls(app, { dv, ivs, weightVar }) {
+  const ivNames = asArr(ivs);
+  if (!dv || !ivNames.length) return void app.results.appendError('Pick an outcome and at least one predictor.');
+  const meta = metaMap(await app.data.getVariableMeta());
+  const supplied = !!weightVar;
+  const rhs = ivNames.map((n) => term(meta, n)).join(' + ');
+  const rCode = `
+    .ivs <- as.data.frame(ivs, check.names = FALSE); names(.ivs) <- ${rNames(ivNames)}
+    d <- data.frame(.y = dv, .ivs${supplied ? ', .w = weightVar' : ''}, check.names = FALSE)
+    d <- d[stats::complete.cases(d), , drop = FALSE]
+    library(lmtest)
+    fml <- as.formula(${rStr(`.y ~ ${rhs}`)})
+    ols <- lm(fml, data = d)
+    ${supplied
+      ? `if (any(d$.w <= 0)) stop("A weight has to be positive; this variable has values of zero or less.")
+    w <- d$.w`
+      : `# FGLS: the variance is modelled, not assumed. log(e^2) keeps exp() positive.
+    .aux <- lm(update(fml, log(residuals(ols)^2) ~ .), data = d)
+    .hhat <- exp(fitted(.aux))
+    w <- 1 / .hhat`}
+    fit <- lm(fml, data = d, weights = w)
+    s <- summary(fit); co <- s$coefficients
+    bpBefore <- tryCatch(bptest(ols), error = function(err) NULL)
+
+    # The weighted fit IS ordinary least squares on y*sqrt(w) against X*sqrt(w), so that
+    # is the model to test for leftover heteroskedasticity.
+    .sw <- sqrt(w)
+    .dt <- as.data.frame(model.matrix(ols) * .sw)
+    names(.dt) <- paste0("v", seq_len(ncol(.dt)))
+    .dt$.yw <- d$.y * .sw
+    trans <- lm(.yw ~ 0 + ., data = .dt)
+    bpAfter <- tryCatch(bptest(trans), error = function(err) NULL)
+
+    .st <- function(x) if (is.null(x)) NA_real_ else unname(x$statistic)[1]
+    .pv <- function(x) if (is.null(x)) NA_real_ else unname(x$p.value)[1]
+    .d1 <- function(x) if (is.null(x) || is.null(x$parameter)) NA_real_ else unname(x$parameter)[1]
+    list(terms = rownames(co), est = co[, 1], se = co[, 2], t = co[, 3], p = co[, 4],
+         olsEst = unname(coef(ols)), olsSe = unname(summary(ols)$coefficients[, 2]),
+         bpBStat = .st(bpBefore), bpBDf = .d1(bpBefore), bpBP = .pv(bpBefore),
+         bpAStat = .st(bpAfter), bpADf = .d1(bpAfter), bpAP = .pv(bpAfter),
+         wMin = min(w), wMax = max(w), wRatio = max(w) / min(w),
+         r2 = s$r.squared, n = nrow(d))`;
+  const r = flat((await app.webr.run(rCode)).result);
+
+  const terms = r.strs('terms');
+  const est = r.nums('est');
+  const sed = r.nums('se');
+  const olsEst = r.nums('olsEst');
+  const olsSe = r.nums('olsSe');
+  const tv = r.nums('t');
+  const pv = r.nums('p');
+  // OLS beside WLS, because the question a reader has is whether the weighting moved
+  // anything — and with correctly specified heteroskedasticity it should move the
+  // standard errors far more than the coefficients.
+  await app.results.appendTable(
+    {
+      columns: ['', 'B (WLS)', 'Std. Error (WLS)', 'B (OLS)', 'Std. Error (OLS)', 't', 'Sig.'],
+      rows: terms.map((tm, i) => [
+        tm === '(Intercept)' ? '(Constant)' : prettyTerm(tm),
+        f(est[i], 3),
+        f(sed[i], 3),
+        f(olsEst[i], 3),
+        f(olsSe[i], 3),
+        f(tv[i], 3),
+        fmtP(pv[i]),
+      ]),
+      rowHeaders: true,
+    },
+    {
+      caption:
+        `Weighted Least Squares — dependent: ${label(meta, dv)} (N = ${int(r.num1('n'))}, `
+        + `weights ${supplied ? `from ${label(meta, weightVar)}` : 'estimated by FGLS'})`,
+    },
+  );
+
+  await app.results.appendTable(
+    {
+      columns: ['', 'Breusch–Pagan χ²', 'df', 'Sig.'],
+      rows: [
+        ['Before — unweighted OLS', f(r.num1('bpBStat'), 3), int(r.num1('bpBDf')), fmtP(r.num1('bpBP'))],
+        ['After — the weighted model', f(r.num1('bpAStat'), 3), int(r.num1('bpADf')), fmtP(r.num1('bpAP'))],
+      ],
+      rowHeaders: true,
+    },
+    { caption: 'Did the weighting work? (H₀: homoskedastic)' },
+  );
+
+  const before = r.num1('bpBP');
+  const after = r.num1('bpAP');
+  const fixed = Number.isFinite(before) && Number.isFinite(after) && before < 0.05 && after >= 0.05;
+  await app.results.appendTable(
+    {
+      columns: ['', 'Value'],
+      rows: [
+        ['R Square (weighted)', f(r.num1('r2'), 3)],
+        ['Smallest weight', f(r.num1('wMin'), 4)],
+        ['Largest weight', f(r.num1('wMax'), 4)],
+        ['Largest / smallest', f(r.num1('wRatio'), 1)],
+      ],
+      rowHeaders: true,
+    },
+    { caption: 'Weights' },
+  );
+
+  await app.results.appendText(
+    (fixed
+      ? '**It worked**: the unweighted model is heteroskedastic and the weighted one is not. '
+      : Number.isFinite(before) && before >= 0.05
+        ? '**There was little to fix** — the unweighted model already looks homoskedastic, so '
+          + 'WLS buys you nothing here and plain OLS is the simpler honest answer. '
+        : '**The weighting did not clear it up.** Leftover heteroskedasticity usually means the '
+          + 'variance depends on something other than these predictors, or on them in a different '
+          + 'shape. Robust (HC) regression is the fallback: it does not need the variance to be '
+          + 'modelled correctly. ')
+    + 'WLS and robust standard errors answer the same problem differently. Robust SEs leave the '
+    + 'estimates alone and repair the inference; WLS changes the estimates, giving the noisy '
+    + 'observations less weight, and is more efficient **when the variance model is right**. That '
+    + 'conditional is the whole trade: a wrong variance model makes things worse, which is why the '
+    + 'before/after test above is printed rather than assumed.'
+    + (supplied
+      ? ''
+      : ' Here the weights were estimated by regressing log(e²) on the same predictors — so they '
+        + 'are themselves estimates, and the standard errors do not know that.'),
   );
 }
 

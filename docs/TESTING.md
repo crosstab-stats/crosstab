@@ -2161,6 +2161,33 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       `plm(..., model = "within")` / `"random"` plus `pFtest` / `plmtest` / `phtest`,
       the package and the three tests this wraps.
 
+- [ ] **Weighted least squares (WLS)…** — same menu.
+      Recipe: build heteroskedasticity in the exact shape FGLS models, plus a
+      homoskedastic twin — `het = 2 + 0.6x + rnorm(n)·exp(0.25x)` and
+      `hom = 2 + 0.6x + 3·rnorm(n)`, with `vproxy = 1/exp(0.5x)` as an explicit weight.
+      Expect on **het** with no weight variable: Breusch–Pagan **significant before and
+      not after**, a "It worked" note, and the WLS standard error on x **smaller** than
+      the OLS one in the same row. Verified 2026-12-17 at BP 67.234 (p < .001) → 0.150
+      (p = .699), SE 0.100 → 0.073.
+      Expect on **hom**: BP non-significant both times and the note saying there was
+      little to fix — WLS must not claim a win where there is nothing to win.
+      ⚠️ **Two independent cross-checks, both worth running.** Supplying `vproxy` (which is
+      proportional to the true 1/σ²) must reproduce the FGLS run almost exactly — measured
+      0.745 against 0.744 — since the two routes are estimating the same weights. And the
+      estimator must be UNBIASED, not merely tighter: over 300 replications OLS averaged
+      0.5878 and WLS 0.5941 against a true 0.6, with WLS's sampling SD 1.72× smaller
+      (0.0735 vs 0.1265). A single run cannot show this — a WLS that were biased would
+      still produce a tidy before/after table.
+      Free check: a weight variable with a zero or negative value must be refused with a
+      reason, not silently fitted.
+      ⚠️ The "after" test must be run on the REBUILT `y·√w ~ X·√w` model, not on the
+      weighted `lm`. `bptest` on a weighted fit reads its raw residuals, which stay
+      heteroskedastic by construction, so it would report failure every single time.
+      Reference: **R** — `lm(y ~ x, weights = w)`; the FGLS weights are
+      `1/exp(fitted(lm(log(residuals(ols)^2) ~ x)))`. **Stata** — `regress y x [aw=w]`.
+      **SPSS** — Analyze ▸ Regression ▸ **Weight Estimation…** searches a power family for
+      the weight instead, so it will not match term for term.
+
 - [ ] **Specification tests…** — same menu.
       Recipe: this one needs data built to FAIL, or you cannot tell a working battery
       from a broken one. Two datasets, same `x`:
