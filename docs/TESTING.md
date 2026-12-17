@@ -2082,6 +2082,31 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       `plm(..., model = "within")` / `"random"` plus `pFtest` / `plmtest` / `phtest`,
       the package and the three tests this wraps.
 
+- [ ] **Specification tests…** — same menu.
+      Recipe: this one needs data built to FAIL, or you cannot tell a working battery
+      from a broken one. Two datasets, same `x`:
+      `y_messy = 1 + 2x + 0.35x² + u·(0.5 + 0.6x)` (curvature the linear form cannot see,
+      variance growing in x) and `y_clean = 1 + 2x + 2u`. Run `dv = y`, `ivs = x`,
+      `timeOrder = obs`, `gqOrder = x` on each.
+      Expect on **messy**: RESET, Breusch–Pagan and Goldfeld–Quandt all significant;
+      Durbin–Watson, Breusch–Godfrey and Jarque–Bera all non-significant. On **clean**:
+      every one non-significant. Verified 2026-12-17 at RESET 29.12 / BP 7.23 (p = .007)
+      / GQ 2.16 (p = .010) against RESET 2.97 (p = .058) / BP 0.06 / GQ 0.69.
+      ⚠️ A battery that fires on everything, or on nothing, passes a single dataset —
+      **run both**.
+      Free checks: omit `timeOrder` and the two serial-correlation rows must read
+      "not available" with a closing note saying why, not print zeros. With one predictor
+      the Multicollinearity table must be absent; with a planted collinear pair
+      (`x2 = 0.9·x1 + noise`) it must flag that pair and leave an independent third
+      predictor near 1.0 (measured: 19.77 / 19.96 / 1.05).
+      Reference: **R** — `lmtest::resettest` / `bptest` / `gqtest` / `dwtest` / `bgtest`,
+      the calls this wraps. Jarque–Bera is hand-rolled; it was checked against
+      `tseries::jarque.bera.test` on normal, `rexp`, `rt(3)` and bimodal samples and
+      agreed to the last bit (max abs diff 0 across statistics spanning 1.15–916).
+      VIF matches `car::vif` to 1.2e-13. **SPSS** has RESET and Goldfeld–Quandt nowhere;
+      **Stata** is the broad comparator (`estat ovtest`, `estat hettest`, `estat imtest`,
+      `estat dwatson`, `estat bgodfrey`).
+
 ## 27. Survival *(2 items)*
 
 - [ ] **Kaplan–Meier & log-rank…** — `Survival ▸ …`

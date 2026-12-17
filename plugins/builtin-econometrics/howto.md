@@ -57,3 +57,22 @@ A test that cannot be computed for your panel — too few periods, no within var
 Syntax:
 
 `run builtin-econometrics.panel {"dv": "y", "ivs": ["x"], "id": "firm", "time": "year"}`
+
+--- id: econ-spec
+The questions a regression has to survive before its standard errors mean anything.
+
+**Analyze ▸ Econometrics ▸ Specification tests…**, then pick the same outcome and predictors you gave the regression.
+
+Every row of the table states what **passing** looks like, so a non-significant result is the clean one:
+
+- **RESET** asks whether the functional form is adequate — whether powers of the fitted values add anything. Significant means curvature is missing: try logs, a squared term, or the variable you left out. No amount of robust standard errors fixes a wrong form, because the coefficients themselves are wrong.
+- **Breusch–Pagan** and **Goldfeld–Quandt** both ask whether the error variance is constant. Significant means it moves, which is what [Robust (HC) regression](howto:econ-robust) is for. Goldfeld–Quandt splits the sample in half and compares the two residual variances, so it wants to be sorted by whatever you suspect drives the variance — that is the optional **sort by** input.
+- **Durbin–Watson** and **Breusch–Godfrey** ask whether this period's error knows about last period's. Both need the rows in time order, so they only run when you supply a **time order** variable; on cross-sectional data their blank rows are the right answer, not a gap.
+- **Jarque–Bera** asks whether the residuals are normal, from their skewness and kurtosis. It matters most in small samples; in large ones the estimates stay fine and only exact small-sample inference suffers.
+- **VIF** asks how much of each predictor the *other* predictors already explain. Above about 5–10 the coefficient is imprecise — but the model is not wrong, and dropping a variable to chase a VIF usually costs more than it saves. The table is omitted with a single predictor, which has nothing to be collinear with.
+
+A test that cannot be computed says so in its own row rather than printing a zero.
+
+Syntax:
+
+`run builtin-econometrics.spec {"dv": "price", "ivs": ["size", "age"], "timeOrder": "year", "gqOrder": "size"}`

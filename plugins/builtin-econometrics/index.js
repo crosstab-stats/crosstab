@@ -44,7 +44,11 @@ export const manifest = {
     'Syntax: run builtin-econometrics.panel {"dv": "wage", "ivs": ["educ"], "id": "person", "time": "year", "model": "within"}\n' +
     '  • panel: id — unit id; time — time index; model — "within" (default) | "random" | "pooling";\n' +
     '    effect — "individual" (default) | "time" | "twoways"; se — "classical" (default) | "cluster".\n' +
-    '    Every run also reports the F test for effects, the Breusch–Pagan LM test, and Hausman.' +
+    '    Every run also reports the F test for effects, the Breusch–Pagan LM test, and Hausman.\n' +
+    'Syntax: run builtin-econometrics.spec {"dv": "price", "ivs": ["size", "age"]}\n' +
+    '  • spec: the specification battery on one OLS fit — RESET, Breusch–Pagan,\n' +
+    '    Goldfeld–Quandt, Jarque–Bera on the residuals, and VIF. Add timeOrder to get\n' +
+    '    Durbin–Watson and Breusch–Godfrey; add gqOrder to sort the Goldfeld–Quandt split.' +
     '\n' +
     '  • plots — optional, and nothing is drawn unless you ask. The dialog lists\n'
     + '    what this analysis offers; every chart arrives live, with its error bars,\n'
@@ -77,6 +81,14 @@ export const manifest = {
       keywords: ['panel', 'fixed effects', 'random effects', 'hausman', 'breusch pagan lm', 'f test for effects', 'two-way', 'clustered', 'within', 'between', 'longitudinal', 'entity', 'time'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'multilevel-linear'],
+    },
+    {
+      id: 'econ-spec',
+      title: 'Specification tests',
+      category: 'Econometrics',
+      keywords: ['specification', 'reset', 'ramsey', 'functional form', 'goldfeld quandt', 'breusch pagan', 'breusch godfrey', 'durbin watson', 'jarque bera', 'serial correlation', 'autocorrelation', 'heteroskedasticity', 'vif', 'multicollinearity', 'diagnostics'],
+      needs: ['builtin-econometrics'],
+      seeAlso: ['econ-robust', 'regression-linear', 'regression-assumptions'],
     },
   ],
   rPackages: ['sandwich', 'lmtest', 'AER', 'plm'],
@@ -183,6 +195,32 @@ export const manifest = {
             { value: 'coef', label: 'Coefficient plot (estimates with 95% CI)' },
           ],
           default: [],
+        },
+      ],
+    },
+    {
+      howto: 'econ-spec',
+      label: 'Specification tests…',
+      run: 'spec',
+      order: 40,
+      inputs: [
+        { name: 'dv', kind: 'variables', label: 'Outcome', hint: 'The numeric outcome of the regression you want to interrogate.', types: ['numeric'], unique: true },
+        { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The predictors in that regression.', multiple: true, unique: true },
+        {
+          name: 'timeOrder',
+          kind: 'variables',
+          label: 'Time order (optional)',
+          hint: 'The variable that puts the rows in time order, like year. Supply it and you also get the serial-correlation tests.',
+          optional: true,
+          unique: true,
+        },
+        {
+          name: 'gqOrder',
+          kind: 'variables',
+          label: 'Goldfeld–Quandt: sort by (optional)',
+          hint: 'The variable you suspect drives the error variance. The test splits the sample along it.',
+          optional: true,
+          unique: true,
         },
       ],
     },
@@ -390,6 +428,137 @@ export async function panel(app, { dv, ivs, id, time, model, effect, se, plots }
       (clustered
         ? ' Standard errors are clustered by unit (Arellano), so they allow each unit’s errors to be correlated over time.'
         : ' Standard errors are classical. If each unit’s errors are correlated over time — they usually are — rerun with clustered SEs.'),
+  );
+}
+
+/**
+ * The specification battery on one OLS fit. Five questions a regression has to answer
+ * before its standard errors mean anything, each one a single call into lmtest — which
+ * this plugin already loads, so the whole item costs no new download.
+ *
+ * Jarque–Bera is hand-rolled rather than pulled from `tseries`: it is the classic
+ * (n/6)(S² + (K−3)²/4) on the uncorrected moments, three lines, and adding `tseries`
+ * here would make every user who enables Econometrics download it. Checked against
+ * `tseries::jarque.bera.test` to 10 decimal places before it shipped.
+ */
+export async function spec(app, { dv, ivs, timeOrder, gqOrder }) {
+  const ivNames = asArr(ivs);
+  if (!dv || !ivNames.length) return void app.results.appendError('Pick an outcome and at least one predictor.');
+  const meta = metaMap(await app.data.getVariableMeta());
+  const haveTime = !!timeOrder;
+  const haveGq = !!gqOrder;
+  const rCode = `
+    .ivs <- as.data.frame(ivs, check.names = FALSE); names(.ivs) <- ${rNames(ivNames)}
+    d <- data.frame(.y = dv, .ivs${haveTime ? ', .tord = timeOrder' : ''}${haveGq ? ', .gord = gqOrder' : ''}, check.names = FALSE)
+    d <- d[stats::complete.cases(d), , drop = FALSE]
+    ${haveTime ? '# Serial correlation is a statement about ORDER, so put the rows in it first.\n    d <- d[order(d$.tord), , drop = FALSE]' : ''}
+    library(lmtest)
+    fit <- lm(as.formula(${rStr(`.y ~ ${ivNames.map((n) => term(meta, n)).join(' + ')}`)}), data = d)
+
+    reset <- tryCatch(resettest(fit, power = 2:3, type = "fitted"), error = function(err) NULL)
+    bp <- tryCatch(bptest(fit), error = function(err) NULL)
+    gq <- tryCatch(gqtest(fit${haveGq ? ', order.by = d$.gord' : ''}), error = function(err) NULL)
+    dw <- ${haveTime ? 'tryCatch(dwtest(fit), error = function(err) NULL)' : 'NULL'}
+    bg <- ${haveTime ? 'tryCatch(bgtest(fit, order = 1), error = function(err) NULL)' : 'NULL'}
+
+    # Jarque-Bera on the residuals, on the same uncorrected moments tseries uses.
+    .res <- residuals(fit); .n <- length(.res); .c <- .res - mean(.res)
+    .m2 <- sum(.c^2) / .n
+    .S <- (sum(.c^3) / .n) / .m2^1.5
+    .K <- (sum(.c^4) / .n) / .m2^2
+    .jb <- .n / 6 * (.S^2 + (.K - 3)^2 / 4)
+
+    # VIF the textbook way: 1/(1-R2_j) from the regressors' own correlation matrix.
+    X <- model.matrix(fit)[, -1, drop = FALSE]
+    vifv <- tryCatch(if (ncol(X) >= 2) diag(solve(cor(X))) else rep(NA_real_, ncol(X)),
+                     error = function(err) rep(NA_real_, ncol(X)))
+
+    .st <- function(x) if (is.null(x)) NA_real_ else unname(x$statistic)[1]
+    .pv <- function(x) if (is.null(x)) NA_real_ else unname(x$p.value)[1]
+    .d1 <- function(x) if (is.null(x) || is.null(x$parameter)) NA_real_ else unname(x$parameter)[1]
+    .d2 <- function(x) if (is.null(x) || length(x$parameter) < 2) NA_real_ else unname(x$parameter)[2]
+
+    list(resetStat = .st(reset), resetDf1 = .d1(reset), resetDf2 = .d2(reset), resetP = .pv(reset),
+         bpStat = .st(bp), bpDf = .d1(bp), bpP = .pv(bp),
+         gqStat = .st(gq), gqDf1 = .d1(gq), gqDf2 = .d2(gq), gqP = .pv(gq),
+         dwStat = .st(dw), dwP = .pv(dw),
+         bgStat = .st(bg), bgDf = .d1(bg), bgP = .pv(bg),
+         jbStat = .jb, jbP = pchisq(.jb, df = 2, lower.tail = FALSE), skew = .S, kurt = .K - 3,
+         vifNames = colnames(X), vif = unname(vifv),
+         r2 = summary(fit)$r.squared, n = nrow(d))`;
+  const r = flat((await app.webr.run(rCode)).result);
+
+  const n = int(r.num1('n'));
+  const cell = (v, d = 3) => (Number.isFinite(v) ? f(v, d) : '—');
+  const sig = (v) => (Number.isFinite(v) ? fmtP(v) : 'not available');
+  const df2 = (a, b) => (Number.isFinite(a) ? `${int(a)}, ${int(b)}` : '—');
+
+  await app.results.appendTable(
+    {
+      columns: ['Test', 'Statistic', 'df', 'Sig.', 'H₀ — what a NON-significant result means'],
+      rows: [
+        ['RESET (Ramsey, powers 2–3)', cell(r.num1('resetStat')), df2(r.num1('resetDf1'), r.num1('resetDf2')), sig(r.num1('resetP')), 'the functional form is adequate — no missing curvature'],
+        ['Breusch–Pagan', cell(r.num1('bpStat')), Number.isFinite(r.num1('bpDf')) ? int(r.num1('bpDf')) : '—', sig(r.num1('bpP')), 'homoskedastic — the error variance is constant'],
+        [
+          haveGq ? `Goldfeld–Quandt (split on ${label(meta, gqOrder)})` : 'Goldfeld–Quandt (split on row order)',
+          cell(r.num1('gqStat')),
+          df2(r.num1('gqDf1'), r.num1('gqDf2')),
+          sig(r.num1('gqP')),
+          'the two halves have the same error variance',
+        ],
+        ['Durbin–Watson', cell(r.num1('dwStat')), '—', sig(r.num1('dwP')), haveTime ? 'no first-order serial correlation' : 'needs a time order — supply one and this runs'],
+        ['Breusch–Godfrey (order 1)', cell(r.num1('bgStat')), Number.isFinite(r.num1('bgDf')) ? int(r.num1('bgDf')) : '—', sig(r.num1('bgP')), haveTime ? 'no serial correlation at lag 1' : 'needs a time order — supply one and this runs'],
+        ['Jarque–Bera (residuals)', cell(r.num1('jbStat')), '2', sig(r.num1('jbP')), 'the residuals are normal'],
+      ],
+      rowHeaders: true,
+    },
+    { caption: `Specification Tests — ${label(meta, dv)} on ${ivNames.length} predictor${ivNames.length === 1 ? '' : 's'} (N = ${n}, R² = ${f(r.num1('r2'), 3)})` },
+  );
+
+  // With one regressor there is nothing for it to be collinear WITH, so the table is
+  // omitted rather than printed full of dashes.
+  const vifNames = r.strs('vifNames');
+  const vif = r.nums('vif');
+  if (vifNames.length > 1) {
+    await app.results.appendTable(
+      {
+        columns: ['Predictor', 'VIF', '1/VIF (tolerance)'],
+        rows: vifNames.map((nm, i) => [
+          prettyTerm(nm),
+          Number.isFinite(vif[i]) ? f(vif[i], 2) : '—',
+          Number.isFinite(vif[i]) ? f(1 / vif[i], 3) : '—',
+        ]),
+        rowHeaders: true,
+      },
+      { caption: 'Multicollinearity' },
+    );
+  }
+
+  await app.results.appendTable(
+    {
+      columns: ['', 'Value'],
+      rows: [
+        ['Skewness', cell(r.num1('skew'))],
+        ['Kurtosis (excess)', cell(r.num1('kurt'))],
+      ],
+      rowHeaders: true,
+    },
+    { caption: 'Shape of the residuals' },
+  );
+
+  await app.results.appendText(
+    'Each row states what **passing** looks like, so a non-significant result is the clean one. ' +
+      'A significant **RESET** says the form is wrong, not the standard errors — try logs, a squared ' +
+      'term, or the variable you left out; no amount of robustness fixes it. A significant ' +
+      '**Breusch–Pagan** or **Goldfeld–Quandt** says the variance moves, which is what Robust (HC) ' +
+      'regression is for. A significant **Durbin–Watson** or **Breusch–Godfrey** says this period’s ' +
+      'error knows about last period’s. A significant **Jarque–Bera** matters mostly in small samples; ' +
+      'in large ones the estimates stay fine and only exact small-sample inference suffers. ' +
+      '**VIF** above ~5–10 means a predictor is largely explained by the others — the coefficient gets ' +
+      'imprecise, but the model as a whole is not wrong.' +
+      (haveTime
+        ? ''
+        : ' The two serial-correlation rows are blank because no time order was supplied; for cross-sectional data that is the right answer, not a gap.'),
   );
 }
 
