@@ -1221,6 +1221,21 @@ referenced*. "Loaded" and "active" are not states.
       level choice deliberately.
       Also check: `cats` + `ref` (categorical predictors with a chosen reference
       category), and the `opts` extras.
+      **Probit** (`link = "probit"`): the Exp(B) column and its CI must disappear, the CI
+      headings must read "for B", the Model Summary caption must say probit, and the
+      odds-ratio plot must retitle itself as a coefficient plot on a linear axis.
+      ⚠️ **The negative control for the link is the coefficients themselves**, because a
+      `link` that never reaches `glm` produces a perfectly plausible table. Generate an
+      outcome through `pnorm` and fit it both ways: probit coefficients must come out
+      roughly **1.6–1.8× smaller** than logit on the same data. Verified 2026-12-17 on
+      400 simulated rows — `educ` 0.257 under probit against 0.438 under logit (ratio
+      1.70), with probit recovering the planted 0.25 and the intercept −3.987 against a
+      true −4.
+      **Likelihood-ratio tests** appear on every run. Omnibus (model vs intercept-only)
+      and, when `testVars` is set, a nested row. Verified against `lmtest::lrtest` to a
+      difference of exactly 0 on both links (χ² = 1.44624 probit, 1.321165 logit, df 2).
+      Its own control: ticking two planted-irrelevant predictors gives χ² = 1.446
+      (p = .485); ticking the two real ones gives χ² = 160.313 (p < .001).
       Reference: **SPSS** — Analyze ▸ Regression ▸ Binary Logistic… → `gender` into
       **Dependent**, `age` and `income` into **Covariates** → **Options…** → tick
       **CI for exp(B) 95%** → **Continue** → **OK**. For a categorical predictor use

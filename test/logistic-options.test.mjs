@@ -55,6 +55,37 @@ async function invoke(inputs, { result = FIXTURE } = {}) {
 
 const captioned = (out, needle) => out.tables.find((t) => t.caption.includes(needle));
 
+/**
+ * The recorded fixture predates the likelihood-ratio block, and re-recording it needs the
+ * source microdata, which this repo does not carry. So the LR fields are appended in the
+ * shape webR's `toJs()` produces, rather than edited into the recorded file — the file
+ * stays exactly what R returned.
+ *
+ * The omnibus values are arithmetic on the fixture's OWN recorded deviances
+ * (684.149454538003 − 636.1875562165256), so they are still R's numbers. `lrChi`/`lrDf`
+ * is a stand-in for the restricted refit, present only so the second row's wiring can be
+ * asserted; its statistical correctness was established separately against
+ * `lmtest::lrtest` (difference exactly 0 on both links) in the browser, which is the only
+ * place the restricted fit can actually run.
+ */
+const dbl = (v) => ({ type: ['double'], values: [[v]] });
+function withLr(extra = {}) {
+  const f = JSON.parse(JSON.stringify(FIXTURE));
+  const fields = {
+    omniChi: 684.149454538003 - 636.1875562165256,
+    omniDf: 3,
+    omniP: 2.3e-10,
+    aic: 644.1875562165256,
+    bic: 660.9247,
+    ...extra,
+  };
+  for (const [k, v] of Object.entries(fields)) {
+    f.names.push(k);
+    f.values.push(dbl(v));
+  }
+  return f;
+}
+
 // --- the menu contract -------------------------------------------------------
 
 test('the dialog offers every option SPSS puts behind its Options button', () => {
@@ -77,7 +108,11 @@ test('the dialog offers every option SPSS puts behind its Options button', () =>
 
 test('an option that is off emits none of its R', async () => {
   const { rCode } = await invoke({ opts: [] });
-  assert.ok(!/hoslem|pchisq/i.test(rCode), 'no Hosmer-Lemeshow block');
+  // Matched on `hlChisq`, the block's OWN marker, not on `pchisq`. The original pattern
+  // used pchisq as a proxy for Hosmer-Lemeshow, which stopped identifying it the moment
+  // the unconditional omnibus LR test started calling pchisq too — a guard that fires on
+  // a shared primitive is testing the primitive, not the block.
+  assert.ok(!/hoslem|hlChisq/i.test(rCode), 'no Hosmer-Lemeshow block');
   assert.ok(!/cwTotal/.test(rCode), 'no casewise block');
   assert.ok(!/plBin/.test(rCode), 'no classification-plot block');
   assert.ok(!/ct00/.test(rCode), 'no classification-table block');
@@ -148,13 +183,70 @@ test('a stray pick in Categorical… is ignored, and says so', async () => {
 
 // --- half 2: the tables rendered from R's real return value ------------------
 
-test('with no options ticked the output is the two original tables', async () => {
+test('with no options ticked the output is the three unconditional tables', async () => {
   const out = await invoke({ opts: [] });
-  assert.equal(out.tables.length, 2);
+  // Three, not two: the omnibus likelihood-ratio test is the model's overall
+  // significance and is not hidden behind an option.
+  assert.equal(out.tables.length, 3);
   assert.match(out.tables[0].caption, /^Model Summary/);
-  assert.equal(out.tables[1].caption.split(' —')[0], 'Variables in the Equation');
-  assert.deepEqual(out.tables[1].columns, ['', 'B', 'S.E.', 'Wald', 'df', 'Sig.', 'Exp(B)']);
+  assert.equal(out.tables[1].caption, 'Likelihood-Ratio Tests');
+  assert.equal(out.tables[2].caption.split(' —')[0], 'Variables in the Equation');
+  assert.deepEqual(out.tables[2].columns, ['', 'B', 'S.E.', 'Wald', 'df', 'Sig.', 'Exp(B)']);
   assert.equal(out.charts.length, 0);
+});
+
+test('probit drops Exp(B) and relabels the interval, logit keeps both', async () => {
+  const pro = captioned(await invoke({ opts: ['ci'], link: 'probit' }), 'Variables in the Equation');
+  assert.ok(!pro.columns.includes('Exp(B)'), 'no odds ratio exists for a probit coefficient');
+  assert.deepEqual(pro.columns.slice(-2), ['95% C.I. for B — Lower', '95% C.I. for B — Upper']);
+
+  const log = captioned(await invoke({ opts: ['ci'], link: 'logit' }), 'Variables in the Equation');
+  assert.ok(log.columns.includes('Exp(B)'));
+  assert.deepEqual(log.columns.slice(-2), [
+    '95% C.I. for Exp(B) — Lower', '95% C.I. for Exp(B) — Upper',
+  ]);
+
+  // The link has to reach glm, not just the headings: a `link` that were ignored would
+  // still produce a correctly-relabelled probit table full of logit numbers.
+  assert.match((await invoke({ link: 'probit' })).rCode, /binomial\(link = "probit"\)/);
+  assert.match((await invoke({ link: 'logit' })).rCode, /binomial\(link = "logit"\)/);
+});
+
+test('the omnibus LR test reports R’s own deviance difference', async () => {
+  const out = await invoke({ opts: [] }, { result: withLr() });
+  const rows = captioned(out, 'Likelihood-Ratio Tests').rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0][0], 'Model vs intercept only');
+  // 684.149454538003 − 636.1875562165256, from the fixture's recorded deviances.
+  assert.equal(rows[0][1], '47.962');
+  assert.equal(rows[0][2], '3');
+});
+
+test('a nested LR test appears only when predictors are ticked for it', async () => {
+  const none = await invoke({ opts: [] }, { result: withLr() });
+  assert.equal(captioned(none, 'Likelihood-Ratio Tests').rows.length, 1);
+  assert.ok(!/\.rest <- glm/.test(none.rCode), 'no restricted refit without testVars');
+
+  const some = await invoke(
+    { opts: [], testVars: ['AGE'] },
+    { result: withLr({ lrChi: 12.5, lrDf: 1, lrP: 0.0004 }) },
+  );
+  const rows = captioned(some, 'Likelihood-Ratio Tests').rows;
+  assert.equal(rows.length, 2);
+  assert.match(rows[1][0], /^Dropping Age/);
+  assert.equal(rows[1][1], '12.500');
+  assert.match(some.rCode, /\.rest <- glm/);
+  // The restricted model must keep the predictors that were NOT ticked.
+  assert.match(some.rCode, /\.y ~ `LANGUAGE`/);
+
+  // A ticked name that is not a predictor cannot be dropped from a model that never
+  // estimated it: no second row, and no restricted refit in the emitted R either.
+  const stray = await invoke(
+    { opts: [], testVars: ['not_a_variable'] },
+    { result: withLr({ lrChi: 12.5, lrDf: 1, lrP: 0.0004 }) },
+  );
+  assert.equal(captioned(stray, 'Likelihood-Ratio Tests').rows.length, 1);
+  assert.ok(!/\.rest <- glm/.test(stray.rCode));
 });
 
 test('CI for Exp(B) adds two columns, and only when ticked', async () => {
@@ -264,6 +356,9 @@ test('all five options at once render in SPSS order', async () => {
   const order = out.tables.map((t) => t.caption.split(' —')[0]);
   assert.deepEqual(order, [
     'Model Summary',
+    // Unconditional, and placed with the fit statistics it belongs beside rather than
+    // behind an option — the omnibus LR test is the model's overall significance.
+    'Likelihood-Ratio Tests',
     'Hosmer and Lemeshow Test',
     'Contingency Table for Hosmer and Lemeshow Test',
     'Classification Table',

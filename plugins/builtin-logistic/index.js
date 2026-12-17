@@ -2,10 +2,20 @@
  * @file plugins/builtin-logistic/index.js
  * Built-in plugin: Regression ▸ Binary Logistic.
  *
- * `glm` binomial logistic regression. The outcome is recoded to 0/1 (modelling
- * the higher category, named in the caption); SPSS-style Model Summary (−2LL,
- * Cox & Snell / Nagelkerke R²) + Variables in the Equation (B, S.E., Wald=z², df,
- * Sig., Exp(B)). Factor predictors are dummy-coded; user-missing recoded to NA.
+ * `glm` binomial regression with a **logit or probit** link. The outcome is recoded
+ * to 0/1 (modelling the higher category, named in the caption); SPSS-style Model
+ * Summary (−2LL, Cox & Snell / Nagelkerke R², AIC, BIC) + Variables in the Equation
+ * (B, S.E., Wald=z², df, Sig., Exp(B)). Factor predictors are dummy-coded;
+ * user-missing recoded to NA.
+ *
+ * Under **probit** the Exp(B) column and its interval are dropped, and the odds-ratio
+ * figure becomes a coefficient figure. exp() of a probit coefficient is not an odds
+ * ratio — it is not any quantity at all — so printing the column and letting the reader
+ * assume otherwise would be worse than omitting it.
+ *
+ * Every run also reports the **omnibus likelihood-ratio test** (model vs intercept-only),
+ * and `testVars` adds a **nested LR test** — the logit/probit counterpart of a joint F,
+ * computed as the deviance difference, which is what lmtest::lrtest returns for a glm.
  *
  * Everything SPSS puts behind its **Options** button is here too (#178), because a
  * methods class is assigned that exact click-path: CI for Exp(B), Hosmer–Lemeshow
@@ -47,13 +57,15 @@ export const manifest = {
   version: '0.3.0',
   apiVersion: '0.1.0',
   category: 'Regression',
-  keywords: ['glm', 'logistic', 'odds', 'binary', 'regression', 'hosmer', 'lemeshow', 'classification', 'casewise', 'residuals'],
+  keywords: ['glm', 'logistic', 'probit', 'logit', 'odds', 'binary', 'regression', 'hosmer', 'lemeshow', 'classification', 'casewise', 'residuals', 'likelihood ratio', 'lrtest'],
   disciplines: ['Political Science', 'Sociology', 'Psychology', 'Public Health', 'Economics', 'Criminology', 'Social Science'],
   howto:
-    'GUI: Regression ▸ Binary Logistic…, then pick a binary outcome and one or more predictors. You get a Model Summary (−2LL, Cox & Snell / Nagelkerke R²) and Variables in the Equation (B, Wald, Sig., Exp(B)).\n'
+    'GUI: Regression ▸ Binary Logistic…, then pick a binary outcome and one or more predictors. You get a Model Summary (−2LL, Cox & Snell / Nagelkerke R², AIC, BIC), likelihood-ratio tests, and Variables in the Equation (B, Wald, Sig., Exp(B)).\n'
     + 'Syntax: run builtin-logistic.run {"dv": "passed", "ivs": ["studyhrs", "attendance"], "cats": ["attendance"], "ref": "first", "opts": ["class", "ci", "hl"]}\n'
     + '  • dv — binary outcome (exactly two categories).\n'
     + '  • ivs — one or more predictors.\n'
+    + '  • link — "logit" (default) or "probit". Probit drops the Exp(B) column, because a probit coefficient has no odds ratio; use Marginal effects for an interpretable size.\n'
+    + '  • testVars — optional predictors tested jointly against zero with a likelihood-ratio test (the logit/probit answer to a joint F).\n'
     + '  • cats — predictors to dummy-code (SPSS\'s "Categorical…"). Variables already typed as factor/text are dummy-coded anyway; list a NUMERICALLY CODED one here so it is fitted as categories rather than as a slope.\n'
     + '  • ref — "first" (default) or "last": which category of each dummy-coded predictor is the reference. SPSS defaults to LAST, which is why assignments tell you to change it; CrossTab defaults to first.\n'
     + '  • opts — any of "class" (classification table, on by default, as in SPSS), "ci" (95% CI for Exp(B)), "hl" (Hosmer–Lemeshow + its contingency table), "plot" (classification plot), "casewise" (cases with |ZResid| > 2).\n'
@@ -66,7 +78,7 @@ export const manifest = {
       id: 'logistic-binary',
       title: 'Binary logistic regression',
       category: 'Regression',
-      keywords: ['logistic', 'binary', 'odds ratio', 'exp b', 'wald', 'nagelkerke', 'hosmer', 'lemeshow', 'classification', 'probability', 'yes no'],
+      keywords: ['logistic', 'binary', 'probit', 'logit', 'odds ratio', 'exp b', 'wald', 'nagelkerke', 'hosmer', 'lemeshow', 'classification', 'probability', 'yes no', 'likelihood ratio', 'lrtest', 'jointly zero'],
       needs: ['builtin-logistic'],
       seeAlso: ['logistic-categorical', 'margins-effects', 'ordinal-ordinal'],
     },
@@ -88,8 +100,28 @@ export const manifest = {
       order: 20,
       inputs: [
         { name: 'dv', kind: 'variables', label: 'Outcome (binary)', hint: 'The yes/no outcome to model; must have exactly two categories.', multiple: false, unique: true },
-        { name: 'modelled', kind: 'level', of: 'dv', preferLast: true, label: 'Which category is being modelled?', hint: 'Exp(B) is the odds of THIS category. SPSS models the higher code; with 1 = Yes / 2 = No that is No, so pick Yes if you want the odds of Yes.' },
+        { name: 'modelled', kind: 'level', of: 'dv', preferLast: true, label: 'Which category is being modelled?', hint: 'The coefficients describe the probability of THIS category. SPSS models the higher code; with 1 = Yes / 2 = No that is No, so pick Yes if you want the odds of Yes.' },
         { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The variables you think predict the outcome.', multiple: true, unique: true },
+        {
+          name: 'link',
+          kind: 'choice',
+          label: 'Model',
+          hint: 'Logit gives odds ratios; probit gives the same story in standard-deviation units of a latent index. They almost always agree about what matters.',
+          options: [
+            { value: 'logit', label: 'Logit (odds ratios)' },
+            { value: 'probit', label: 'Probit' },
+          ],
+          default: 'logit',
+          optional: true,
+        },
+        {
+          name: 'testVars',
+          kind: 'variables',
+          label: 'Test these jointly = 0 (optional)',
+          hint: 'Predictors to test together with a likelihood-ratio test — the logit/probit answer to a joint F. Pick them from the predictors above.',
+          multiple: true,
+          optional: true,
+        },
         {
           name: 'cats',
           kind: 'variables',
@@ -115,11 +147,11 @@ export const manifest = {
           multiple: true,
           options: [
             { value: 'class', label: 'Classification table' },
-            { value: 'ci', label: `CI for Exp(B) (${CI_LEVEL}%)` },
+            { value: 'ci', label: `CI for Exp(B) (${CI_LEVEL}%) — for B itself under probit` },
             { value: 'hl', label: 'Hosmer–Lemeshow goodness-of-fit' },
             { value: 'plot', label: 'Classification plot' },
             { value: 'roc', label: 'ROC curve (with AUC)' },
-            { value: 'or', label: 'Odds-ratio plot (log axis)' },
+            { value: 'or', label: 'Odds-ratio plot (log axis) — a coefficient plot under probit' },
             { value: 'casewise', label: `Casewise listing of residuals (|ZResid| > ${CASEWISE_SD})` },
           ],
           default: ['class'],
@@ -134,7 +166,7 @@ export const manifest = {
  * @param {object} app
  * @param {{dv: string, ivs: string[], cats?: string[], ref?: string, opts?: string[]}} inputs
  */
-export async function run(app, { dv: dvName, ivs: ivNames, modelled, cats, ref, opts }) {
+export async function run(app, { dv: dvName, ivs: ivNames, modelled, cats, ref, opts, link, testVars }) {
   if (!dvName || !ivNames || !ivNames.length) {
     await app.results.appendError('Binary Logistic: choose an outcome and at least one predictor.');
     return;
@@ -142,6 +174,13 @@ export async function run(app, { dv: dvName, ivs: ivNames, modelled, cats, ref, 
   const meta = new Map((await app.data.getVariableMeta()).map((m) => [m.name, m]));
   const want = new Set([].concat(opts ?? []).map(String));
   const refLast = String(ref ?? 'first').toLowerCase() === 'last';
+  // Probit has no odds ratio — exp(B) on a probit coefficient is a number with no
+  // interpretation, so the Exp(B) column and its CI are dropped rather than printed
+  // for a reader to misread. Everything else about the output is link-agnostic.
+  const isProbit = String(link ?? 'logit').toLowerCase() === 'probit';
+  const linkName = isProbit ? 'probit' : 'logit';
+  // A joint LR test needs predictors that are actually in the model.
+  const lrNames = [].concat(testVars ?? []).filter((n) => ivNames.includes(n));
 
   // Which predictors are dummy-coded: anything CrossTab already calls categorical,
   // plus anything the user named in "Categorical…". A name ticked there that isn't
@@ -177,9 +216,24 @@ export async function run(app, { dv: dvName, ivs: ivNames, modelled, cats, ref, 
       if (${refLast ? 'TRUE' : 'FALSE'} && nlevels(f) > 1) f <- relevel(f, ref = levels(f)[nlevels(f)])
       d[[nm]] <- f
     }
-    fit <- glm(as.formula(${rStr(formula)}), data = d, family = binomial())
+    fit <- glm(as.formula(${rStr(formula)}), data = d, family = binomial(link = ${rStr(linkName)}))
     s <- summary(fit); co <- s$coefficients
     p <- fitted(fit); yv <- fit$model$.y
+
+    # Omnibus likelihood-ratio test: this model against intercept-only. The deviance
+    # difference IS lmtest::lrtest's statistic for a glm, with no extra package.
+    omniChi <- fit$null.deviance - fit$deviance
+    omniDf <- fit$df.null - fit$df.residual
+    omniP <- if (omniDf > 0) pchisq(omniChi, omniDf, lower.tail = FALSE) else NA_real_
+    ${lrNames.length
+      ? `# Nested LR test: refit without the named predictors and difference the deviances.
+    .rest <- glm(as.formula(${rStr(
+      `.y ~ ${ivNames.filter((n) => !lrNames.includes(n)).map((n) => `\`${n}\``).join(' + ') || '1'}`,
+    )}), data = d, family = binomial(link = ${rStr(linkName)}))
+    lrChi <- .rest$deviance - fit$deviance
+    lrDf <- .rest$df.residual - fit$df.residual
+    lrP <- if (lrDf > 0) pchisq(lrChi, lrDf, lower.tail = FALSE) else NA_real_`
+      : 'lrChi <- NA_real_; lrDf <- NA_real_; lrP <- NA_real_'}
 
     # Split each coefficient name into (variable, level) using the model's own level
     # table, so "LANGUAGE2" can be printed with its value label instead of guessing
@@ -205,7 +259,10 @@ export async function run(app, { dv: dvName, ivs: ivNames, modelled, cats, ref, 
       positive = as.character(u[2]), negative = as.character(u[1]),
       catVar = names(xl),
       catRef = if (length(xl)) vapply(xl, function(l) l[1], character(1), USE.NAMES = FALSE) else character(0),
-      expbLo = exp(co[, 1] - zc * co[, 2]), expbHi = exp(co[, 1] + zc * co[, 2])
+      expbLo = exp(co[, 1] - zc * co[, 2]), expbHi = exp(co[, 1] + zc * co[, 2]),
+      bLo = co[, 1] - zc * co[, 2], bHi = co[, 1] + zc * co[, 2],
+      omniChi = omniChi, omniDf = omniDf, omniP = omniP,
+      lrChi = lrChi, lrDf = lrDf, lrP = lrP, aic = AIC(fit), bic = BIC(fit)
     )
 ${needPred ? '    pred <- as.integer(p >= 0.5)\n' : ''}${want.has('class') ? `
     res <- c(res, list(
@@ -300,11 +357,45 @@ ${needPred ? '    pred <- as.integer(p >= 0.5)\n' : ''}${want.has('class') ? `
 
   await app.results.appendTable(
     {
-      columns: ['−2 Log likelihood', 'Cox & Snell R Square', 'Nagelkerke R Square', 'N'],
-      rows: [[f(m.resdev, 3), f(coxSnell, 3), f(nagelkerke, 3), f(m.n, 0)]],
+      columns: ['−2 Log likelihood', 'Cox & Snell R Square', 'Nagelkerke R Square', 'AIC', 'BIC', 'N'],
+      rows: [[f(m.resdev, 3), f(coxSnell, 3), f(nagelkerke, 3), f(m.aic, 3), f(m.bic, 3), f(m.n, 0)]],
     },
-    { caption: `Model Summary — dependent: ${dvLabel} (modelling ${outcomeText(m.positive)})` },
+    {
+      caption:
+        `Model Summary — ${isProbit ? 'probit' : 'logit'} — dependent: ${dvLabel} `
+        + `(modelling ${outcomeText(m.positive)})`,
+    },
   );
+
+  // --- Omnibus and nested likelihood-ratio tests ----------------------------------
+  // The glm answer to "is this model worth anything" and "do these predictors belong",
+  // which the R² analogues above cannot settle on their own.
+  {
+    const rows = [[
+      'Model vs intercept only',
+      f(m.omniChi, 3),
+      String(m.omniDf),
+      fmtP(m.omniP),
+    ]];
+    if (lrNames.length && Number.isFinite(m.lrChi)) {
+      rows.push([
+        `Dropping ${lrNames.map((n) => labelOf(meta.get(n), n)).join(', ')}`,
+        f(m.lrChi, 3),
+        String(m.lrDf),
+        fmtP(m.lrP),
+      ]);
+    }
+    await app.results.appendTable(
+      { columns: ['', 'Chi-square', 'df', 'Sig.'], rows, rowHeaders: true },
+      { caption: 'Likelihood-Ratio Tests' },
+    );
+    if (lrNames.length) {
+      await app.results.appendText(
+        'The second row is the likelihood-ratio answer to a joint F: a significant χ² says those '
+        + 'predictors carry information **together**, whatever their individual Wald tests say.',
+      );
+    }
+  }
 
   // --- Hosmer–Lemeshow ----------------------------------------------------------
   if (want.has('hl') && Number.isFinite(m.hlChisq)) {
@@ -380,16 +471,26 @@ ${needPred ? '    pred <- as.integer(p >= 0.5)\n' : ''}${want.has('class') ? `
   await app.results.appendTable(
     {
       columns: [
-        '', 'B', 'S.E.', 'Wald', 'df', 'Sig.', 'Exp(B)',
-        ...(ci ? [`${CI_LEVEL}% C.I. for Exp(B) — Lower`, `${CI_LEVEL}% C.I. for Exp(B) — Upper`] : []),
+        '', 'B', 'S.E.', 'Wald', 'df', 'Sig.',
+        ...(isProbit ? [] : ['Exp(B)']),
+        ...(ci
+          ? isProbit
+            ? [`${CI_LEVEL}% C.I. for B — Lower`, `${CI_LEVEL}% C.I. for B — Upper`]
+            : [`${CI_LEVEL}% C.I. for Exp(B) — Lower`, `${CI_LEVEL}% C.I. for Exp(B) — Upper`]
+          : []),
       ],
       rows: m.terms.map((t, i) => {
         const wald = Number.isFinite(m.z[i]) ? m.z[i] * m.z[i] : NaN;
         const name = rowName(i);
         return [
           name,
-          f(m.estimate[i], 3), f(m.se[i], 3), f(wald, 3), '1', fmtP(m.p[i]), f(m.expb[i], 3),
-          ...(ci ? [f(m.expbLo[i], 3), f(m.expbHi[i], 3)] : []),
+          f(m.estimate[i], 3), f(m.se[i], 3), f(wald, 3), '1', fmtP(m.p[i]),
+          ...(isProbit ? [] : [f(m.expb[i], 3)]),
+          ...(ci
+            ? isProbit
+              ? [f(m.bLo[i], 3), f(m.bHi[i], 3)]
+              : [f(m.expbLo[i], 3), f(m.expbHi[i], 3)]
+            : []),
         ];
       }),
       rowHeaders: true,
@@ -403,6 +504,14 @@ ${needPred ? '    pred <- as.integer(p >= 0.5)\n' : ''}${want.has('class') ? `
           : ''),
     },
   );
+  if (isProbit) {
+    await app.results.appendText(
+      'There is no Exp(B) column because a probit coefficient has no odds ratio — exponentiating '
+      + 'one produces a number that means nothing. B is the change in the latent index, in standard '
+      + 'deviations, per unit of the predictor, so only its **sign and significance** read directly. '
+      + 'For an effect in percentage points, run Regression ▸ Marginal effects with the probit family.',
+    );
+  }
 
   // --- Casewise listing of residuals ---------------------------------------------
   if (want.has('casewise')) {
@@ -467,15 +576,18 @@ ${needPred ? '    pred <- as.integer(p >= 0.5)\n' : ''}${want.has('class') ? `
 
   // --- Odds ratios ----------------------------------------------------------------
   if (want.has('or')) {
+    // Under probit this is a coefficient plot, not an odds-ratio plot: there is no ratio
+    // to put on a log axis, and plotting exp(B) anyway would draw a quantity that does
+    // not exist. Same control, honest figure.
     const model = coefficientForest({
       terms: m.terms.map((_t, i) => rowName(i)),
-      est: m.expb,
-      lo: m.expbLo,
-      hi: m.expbHi,
-      title: 'Odds ratios (95% CI)',
-      xTitle: 'Odds ratio',
-      valueHeading: 'OR [95% CI]',
-      ratio: true,
+      est: isProbit ? m.estimate : m.expb,
+      lo: isProbit ? m.bLo : m.expbLo,
+      hi: isProbit ? m.bHi : m.expbHi,
+      title: isProbit ? 'Probit coefficients (95% CI)' : 'Odds ratios (95% CI)',
+      xTitle: isProbit ? 'B (latent index, SD)' : 'Odds ratio',
+      valueHeading: isProbit ? 'B [95% CI]' : 'OR [95% CI]',
+      ratio: !isProbit,
     });
     if (model) await app.results.appendChart(model);
   }
@@ -512,6 +624,16 @@ function normalizeResult(rList) {
     expb: r.nums('expb'),
     expbLo: r.nums('expbLo'),
     expbHi: r.nums('expbHi'),
+    bLo: r.nums('bLo'),
+    bHi: r.nums('bHi'),
+    omniChi: r.num1('omniChi'),
+    omniDf: r.num1('omniDf'),
+    omniP: r.num1('omniP'),
+    lrChi: r.num1('lrChi'),
+    lrDf: r.num1('lrDf'),
+    lrP: r.num1('lrP'),
+    aic: r.num1('aic'),
+    bic: r.num1('bic'),
     n: r.num1('n'),
     nulldev: r.num1('nulldev'),
     resdev: r.num1('resdev'),
