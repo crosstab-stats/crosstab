@@ -2107,6 +2107,45 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       **Stata** is the broad comparator (`estat ovtest`, `estat hettest`, `estat imtest`,
       `estat dwatson`, `estat bgodfrey`).
 
+- [ ] **Joint hypothesis test (F)…** — same menu.
+      Recipe: build 200 rows where two predictors matter and two are pure noise —
+      `wage = 5 + 3·educ + 0.1·exper + e`, plus `noise1`, `noise2` from `rnorm`. Full
+      model `ivs = educ, exper, noise1, noise2`.
+      Expect: testing **noise1, noise2** jointly gives a non-significant F; testing
+      **educ, exper** jointly gives a large one. Verified 2026-12-17 at F = 0.917
+      (p = .401) against F = 58.124 (p < .001), df `2, 195` both times.
+      ⚠️ **Both halves are the test.** A broken implementation that always rejects looks
+      right on the real pair alone; one that never rejects looks right on the noise pair
+      alone.
+      Free checks: both RSS values must be printed and the restricted one must be the
+      LARGER (dropping predictors cannot reduce residual sum of squares). Typing a
+      restriction over a misspelled coefficient (`education = exper`) must produce an
+      **error block naming the valid coefficient names** — not a silent pass and not a
+      table of zeros.
+      Reference: **R** — `anova(restricted, unrestricted)` for the subset case and
+      `car::linearHypothesis` for the typed restrictions, both of which this calls
+      directly. **Stata** — `test exper age` and `test educ = exper`.
+
+- [ ] **Chow test (structural break)…** — same menu.
+      Recipe: plant a break and check it is found *in the right place*. 200 rows, two
+      groups, `wage = 5 + (2 if A else 4)·educ + 0.1·exper + e` — so the `educ` slope
+      breaks by exactly 2 and nothing else does.
+      Expect: a large Chow F, and in the unrestricted table `educ` ≈ 2, the
+      `group:educ` interaction ≈ 2 and significant, while the intercept shift and the
+      `group:exper` interaction both stay non-significant. Verified 2026-12-17 at
+      F = 1554.58 (df 3, 194) with educ 1.988, `grp=2:educ` 2.011 (p < .001),
+      `grp=2` 0.045 (p = .982), `grp=2:exper` −0.001 (p = .989).
+      ⚠️ That table IS the control: three coefficients that did not break must read null
+      alongside the one that did. A significant Chow F on its own proves very little.
+      Negative control: rerun with a pure-noise outcome — F must collapse
+      (measured: 1.542, p = .205).
+      Free checks: df₁ = (predictors + 1) × (groups − 1); the separate-by-group RSS must
+      be smaller than the pooled one. **Chow assumes equal variance across groups**, so a
+      significant result on heteroskedastic data may be a variance difference — the item's
+      closing note says so.
+      Reference: **R** — `anova(lm(y ~ x), lm(y ~ g * x))`. **Stata** — the same nested
+      F, or `estat sbknown` for a known break point.
+
 ## 27. Survival *(2 items)*
 
 - [ ] **Kaplan–Meier & log-rank…** — `Survival ▸ …`

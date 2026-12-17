@@ -76,3 +76,40 @@ A test that cannot be computed says so in its own row rather than printing a zer
 Syntax:
 
 `run builtin-econometrics.spec {"dv": "price", "ivs": ["size", "age"], "timeOrder": "year", "gqOrder": "size"}`
+
+--- id: econ-joint
+For a question about **several coefficients at once**, which no single t-test can answer.
+
+**Analyze ▸ Econometrics ▸ Joint hypothesis test (F)…**, then give it the full model and tick the predictors you want to test together.
+
+The common case is *joint significance*: are these coefficients all zero? That is not the same question as whether each one is individually significant, and the answers routinely disagree. Two collinear predictors can share a real effect that neither can claim alone — each t-test says "not significant", the joint F says "together, clearly". Dropping both on the strength of the t-tests would be a mistake; the F test is what catches it.
+
+CrossTab answers it the way the derivation does: by fitting the model again without those predictors and comparing the two residual sums of squares. Both RSS values are in the output, so you can see the F being formed. That route also handles a categorical predictor correctly, dropping all of its dummies as one block.
+
+The **other restrictions** box is for hypotheses that are not about zero. Write them over coefficient names, one per line:
+
+- `educ = exper` — the two effects are the same size.
+- `educ + exper = 1` — they sum to one, which for a log-log production function is constant returns to scale.
+
+If a name does not match, the error comes back with the list of coefficient names that *would* have matched — model terms are not always spelled the way the variable is.
+
+Syntax:
+
+`run builtin-econometrics.joint {"dv": "wage", "ivs": ["educ", "exper", "age"], "testVars": ["exper", "age"]}`
+
+--- id: econ-chow
+Asks whether **one regression fits both halves** of your data.
+
+**Analyze ▸ Econometrics ▸ Chow test (structural break)…**, then pick the outcome, the predictors, and the variable the sample might break across — before/after a policy, region, sex, regime.
+
+The test compares a single regression for everyone against one that lets the intercept and every slope differ by group. A significant F rejects the single regression: something really does differ.
+
+The second table is the part worth reading. "The samples differ" is only half an answer; the useful half is *which* coefficient differs. Each row named for a group is that group's **difference** from the reference group — so a significant interaction row is the slope that broke, and a significant plain group row is a shift in the intercept with the slopes intact.
+
+It generalises past two groups without any extra work.
+
+One caution: Chow's test assumes the error variance is the same in every group. If it is not, the test can report a break that is really a variance difference — check [Specification tests](howto:econ-spec) first when you suspect one.
+
+Syntax:
+
+`run builtin-econometrics.chow {"dv": "wage", "ivs": ["educ"], "group": "region"}`

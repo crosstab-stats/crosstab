@@ -12,6 +12,13 @@
  *    SEs are classical or clustered by unit (Arellano). Every run also answers *which*
  *    estimator belongs here — pFtest (pooled vs FE), plmtest (pooled vs RE) and phtest
  *    (FE vs RE) — because the choice is the hard part and the tests are a line each.
+ *  - **Specification tests**: the battery a regression has to survive — RESET,
+ *    Breusch–Pagan, Goldfeld–Quandt, Durbin–Watson, Breusch–Godfrey (lmtest),
+ *    Jarque–Bera on the residuals, and VIF.
+ *  - **Joint hypothesis test**: a subset of coefficients against zero as a nested
+ *    `anova()`, plus arbitrary linear restrictions via car's linearHypothesis.
+ *  - **Chow test**: a structural break, as the nested F between one regression for
+ *    everyone and a fully interacted one.
  *
  * Each input is coerced to a named data.frame in R so single- vs multi-select
  * binding doesn't matter. User-missing recoded to NA; listwise.
@@ -36,7 +43,7 @@ export const manifest = {
   keywords: ['econometrics', 'robust', 'heteroskedasticity', 'hc', 'instrumental variables', '2sls', 'ivreg', 'panel', 'fixed effects', 'random effects', 'plm', 'breusch-pagan'],
   disciplines: ['Economics', 'Political Science', 'Public Policy & Administration'],
   howto:
-    'GUI: Econometrics ▸ pick Robust (HC) regression…, Instrumental variables (2SLS)…, or Panel regression (FE / RE)…, then choose the variables. You get coefficient tables with the relevant diagnostics.\n' +
+    'GUI: Econometrics ▸ pick Robust (HC) regression…, Instrumental variables (2SLS)…, Panel regression (FE / RE)…, Specification tests…, Joint hypothesis test (F)… or Chow test (structural break)…, then choose the variables. You get coefficient tables with the relevant diagnostics.\n' +
     'Syntax: run builtin-econometrics.robust {"dv": "wage", "ivs": ["educ", "exper"]}\n' +
     '  • robust: dv — numeric outcome; ivs — one or more predictors (HC1 SEs + Breusch–Pagan).\n' +
     'Syntax: run builtin-econometrics.iv {"dv": "wage", "endog": ["educ"], "instruments": ["nearc"], "controls": ["exper"]}\n' +
@@ -48,7 +55,14 @@ export const manifest = {
     'Syntax: run builtin-econometrics.spec {"dv": "price", "ivs": ["size", "age"]}\n' +
     '  • spec: the specification battery on one OLS fit — RESET, Breusch–Pagan,\n' +
     '    Goldfeld–Quandt, Jarque–Bera on the residuals, and VIF. Add timeOrder to get\n' +
-    '    Durbin–Watson and Breusch–Godfrey; add gqOrder to sort the Goldfeld–Quandt split.' +
+    '    Durbin–Watson and Breusch–Godfrey; add gqOrder to sort the Goldfeld–Quandt split.\n' +
+    'Syntax: run builtin-econometrics.joint {"dv": "wage", "ivs": ["educ", "exper", "age"], "testVars": ["exper", "age"]}\n' +
+    '  • joint: testVars — predictors tested jointly against zero (nested F);\n' +
+    '    restrictions — optional free-form linear restrictions, one per line, over\n' +
+    '    coefficient names ("educ = exper", "educ + exper = 1").\n' +
+    'Syntax: run builtin-econometrics.chow {"dv": "wage", "ivs": ["educ"], "group": "region"}\n' +
+    '  • chow: group — the variable the sample might break across. Reports the Chow F\n' +
+    '    and the fully interacted model, so you can see which coefficient broke.' +
     '\n' +
     '  • plots — optional, and nothing is drawn unless you ask. The dialog lists\n'
     + '    what this analysis offers; every chart arrives live, with its error bars,\n'
@@ -90,8 +104,24 @@ export const manifest = {
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'regression-linear', 'regression-assumptions'],
     },
+    {
+      id: 'econ-joint',
+      title: 'Joint hypothesis test (F)',
+      category: 'Econometrics',
+      keywords: ['joint', 'f test', 'restriction', 'nested model', 'jointly zero', 'linear hypothesis', 'wald', 'constant returns to scale', 'equality of coefficients', 'restricted', 'unrestricted'],
+      needs: ['builtin-econometrics'],
+      seeAlso: ['econ-chow', 'regression-linear', 'econ-spec'],
+    },
+    {
+      id: 'econ-chow',
+      title: 'Chow test (structural break)',
+      category: 'Econometrics',
+      keywords: ['chow', 'structural break', 'stability', 'subsample', 'break', 'regime change', 'interaction', 'differ across groups'],
+      needs: ['builtin-econometrics'],
+      seeAlso: ['econ-joint', 'regression-linear'],
+    },
   ],
-  rPackages: ['sandwich', 'lmtest', 'AER', 'plm'],
+  rPackages: ['sandwich', 'lmtest', 'AER', 'car', 'plm'],
   menu: [
     {
       howto: 'econ-robust',
@@ -220,6 +250,49 @@ export const manifest = {
           label: 'Goldfeld–Quandt: sort by (optional)',
           hint: 'The variable you suspect drives the error variance. The test splits the sample along it.',
           optional: true,
+          unique: true,
+        },
+      ],
+    },
+    {
+      howto: 'econ-joint',
+      label: 'Joint hypothesis test (F)…',
+      run: 'joint',
+      order: 50,
+      inputs: [
+        { name: 'dv', kind: 'variables', label: 'Outcome', hint: 'The numeric outcome of the full model.', types: ['numeric'], unique: true },
+        { name: 'ivs', kind: 'variables', label: 'Predictors (the full model)', hint: 'Every predictor in the unrestricted model.', multiple: true, unique: true },
+        {
+          name: 'testVars',
+          kind: 'variables',
+          label: 'Test these jointly = 0',
+          hint: 'The predictors whose coefficients you want to test together. Pick them from the list above.',
+          multiple: true,
+          optional: true,
+        },
+        {
+          name: 'restrictions',
+          kind: 'text',
+          label: 'Other restrictions (optional)',
+          hint: 'One per line, written over coefficient names — "educ = exper" to test equality, "educ + exper = 1" for constant returns to scale.',
+          optional: true,
+          default: '',
+        },
+      ],
+    },
+    {
+      howto: 'econ-chow',
+      label: 'Chow test (structural break)…',
+      run: 'chow',
+      order: 60,
+      inputs: [
+        { name: 'dv', kind: 'variables', label: 'Outcome', hint: 'The numeric outcome.', types: ['numeric'], unique: true },
+        { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The predictors whose coefficients might differ across groups.', multiple: true, unique: true },
+        {
+          name: 'group',
+          kind: 'variables',
+          label: 'Break across',
+          hint: 'The variable splitting the sample — before/after, region, sex. The test asks whether one regression fits both sides.',
           unique: true,
         },
       ],
@@ -559,6 +632,209 @@ export async function spec(app, { dv, ivs, timeOrder, gqOrder }) {
       (haveTime
         ? ''
         : ' The two serial-correlation rows are blank because no time order was supplied; for cross-sectional data that is the right answer, not a gap.'),
+  );
+}
+
+/**
+ * Joint restrictions on an OLS fit — "are these coefficients all zero?" and "is this
+ * combination of them equal to that?".
+ *
+ * The subset case goes through `anova(restricted, unrestricted)` rather than naming
+ * coefficients, for two reasons: it is exactly the restricted-vs-unrestricted SSR
+ * comparison the textbooks derive, and it drops a factor's dummies as a BLOCK, which a
+ * coefficient-name restriction would get wrong the moment a predictor is categorical.
+ *
+ * Arbitrary restrictions need coefficient names, so those go to `car::linearHypothesis`
+ * — free here, since AER already pulls car into this plugin's closure. When a name does
+ * not match, the error is reported next to the list of names that WOULD have matched;
+ * guessing a spelling is the whole difficulty of that input.
+ */
+export async function joint(app, { dv, ivs, testVars, restrictions }) {
+  const ivNames = asArr(ivs);
+  const testNames = asArr(testVars).filter((n) => ivNames.includes(n));
+  const rules = String(restrictions || '')
+    .split(/[\n;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!dv || !ivNames.length) return void app.results.appendError('Pick an outcome and the full model’s predictors.');
+  if (!testNames.length && !rules.length) {
+    return void app.results.appendError(
+      'Nothing to test. Either tick the predictors to test jointly against zero, or type a restriction like "educ = exper".',
+    );
+  }
+  const dropped = asArr(testVars).filter((n) => !ivNames.includes(n));
+  const meta = metaMap(await app.data.getVariableMeta());
+  const keep = ivNames.filter((n) => !testNames.includes(n));
+  const fullRhs = ivNames.map((n) => term(meta, n)).join(' + ');
+  const restRhs = keep.length ? keep.map((n) => term(meta, n)).join(' + ') : '1';
+  const rCode = `
+    .ivs <- as.data.frame(ivs, check.names = FALSE); names(.ivs) <- ${rNames(ivNames)}
+    d <- data.frame(.y = dv, .ivs, check.names = FALSE)
+    d <- d[stats::complete.cases(d), , drop = FALSE]
+    full <- lm(as.formula(${rStr(`.y ~ ${fullRhs}`)}), data = d)
+    ${testNames.length
+      ? `rest <- lm(as.formula(${rStr(`.y ~ ${restRhs}`)}), data = d)
+    a <- anova(rest, full)
+    subF <- a[["F"]][2]; subDf <- a[["Df"]][2]; subRes <- a[["Res.Df"]][2]
+    subP <- a[["Pr(>F)"]][2]; rssR <- a[["RSS"]][1]; rssU <- a[["RSS"]][2]`
+      : `subF <- NA_real_; subDf <- NA_real_; subRes <- NA_real_; subP <- NA_real_
+    rssR <- NA_real_; rssU <- NA_real_`}
+    ${rules.length
+      ? `library(car)
+    lh <- tryCatch(linearHypothesis(full, c(${rules.map((s) => rStr(s)).join(', ')})),
+                   error = function(err) conditionMessage(err))
+    if (is.character(lh)) {
+      lhF <- NA_real_; lhDf <- NA_real_; lhRes <- NA_real_; lhP <- NA_real_; lhErr <- lh
+    } else {
+      lhF <- lh[["F"]][2]; lhDf <- lh[["Df"]][2]; lhRes <- lh[["Res.Df"]][2]
+      lhP <- lh[["Pr(>F)"]][2]; lhErr <- ""
+    }`
+      : `lhF <- NA_real_; lhDf <- NA_real_; lhRes <- NA_real_; lhP <- NA_real_; lhErr <- ""`}
+    list(subF = subF, subDf = subDf, subRes = subRes, subP = subP, rssR = rssR, rssU = rssU,
+         lhF = lhF, lhDf = lhDf, lhRes = lhRes, lhP = lhP, lhErr = lhErr,
+         coefNames = names(coef(full)), r2 = summary(full)$r.squared, n = nrow(d))`;
+  const r = flat((await app.webr.run(rCode)).result);
+  const n = int(r.num1('n'));
+
+  if (dropped.length) {
+    await app.results.appendText(
+      `Ignored — not in the full model: ${dropped.map((d2) => label(meta, d2)).join(', ')}. ` +
+        'A coefficient can only be restricted if the model estimates it.',
+    );
+  }
+
+  if (testNames.length) {
+    await app.results.appendTable(
+      {
+        columns: ['', 'Value'],
+        rows: [
+          ['Restriction', `${testNames.map((nm) => label(meta, nm)).join(' = ')} = 0`],
+          ['Restrictions (df)', int(r.num1('subDf'))],
+          ['RSS — restricted', f(r.num1('rssR'), 3)],
+          ['RSS — unrestricted', f(r.num1('rssU'), 3)],
+          ['F', f(r.num1('subF'), 3)],
+          ['df', `${int(r.num1('subDf'))}, ${int(r.num1('subRes'))}`],
+          ['Sig.', fmtP(r.num1('subP'))],
+        ],
+        rowHeaders: true,
+      },
+      { caption: `Joint Significance — ${testNames.length} coefficient${testNames.length === 1 ? '' : 's'} (N = ${n}, full-model R² = ${f(r.num1('r2'), 3)})` },
+    );
+    await app.results.appendText(
+      'A significant F rejects the restriction: **together** these predictors carry information about ' +
+        'the outcome, even if no single one of them is significant on its own. That gap between the ' +
+        'joint test and the individual t-tests is the point of running it — collinear predictors ' +
+        'routinely share a real effect that neither can claim alone.',
+    );
+  }
+
+  const lhErr = r.strs('lhErr')[0] || '';
+  if (rules.length && lhErr) {
+    await app.results.appendError(
+      `Could not apply the restriction: ${lhErr}\n\nCoefficient names in this model: ${r.strs('coefNames').join(', ')}`,
+    );
+  } else if (rules.length) {
+    await app.results.appendTable(
+      {
+        columns: ['', 'Value'],
+        rows: [
+          ['Restrictions', rules.join('; ')],
+          ['F', f(r.num1('lhF'), 3)],
+          ['df', `${int(r.num1('lhDf'))}, ${int(r.num1('lhRes'))}`],
+          ['Sig.', fmtP(r.num1('lhP'))],
+        ],
+        rowHeaders: true,
+      },
+      { caption: `Linear Restriction Test (N = ${n})` },
+    );
+    await app.results.appendText(
+      'H₀ is the restriction as written. A significant F says the data reject it — the coefficients ' +
+        'are **not** equal, or they do **not** sum to the value you named.',
+    );
+  }
+}
+
+/**
+ * Chow's test for a structural break, as the nested F it actually is: one regression
+ * for everyone against a fully interacted one that lets every slope and the intercept
+ * differ by group. Reported with the interacted coefficients, because "the samples
+ * differ" is only half an answer — the useful half is WHICH coefficient differs.
+ *
+ * Generalises past two groups for free, and inherits Chow's own assumption: it reads a
+ * variance difference between groups as a coefficient difference, so a significant
+ * result on heteroskedastic data is worth a second look.
+ */
+export async function chow(app, { dv, ivs, group }) {
+  const ivNames = asArr(ivs);
+  if (!dv || !ivNames.length || !group) {
+    return void app.results.appendError('Pick an outcome, predictors, and the variable to break across.');
+  }
+  const meta = metaMap(await app.data.getVariableMeta());
+  const rhs = ivNames.map((n) => term(meta, n)).join(' + ');
+  const rCode = `
+    .ivs <- as.data.frame(ivs, check.names = FALSE); names(.ivs) <- ${rNames(ivNames)}
+    d <- data.frame(.y = dv, .ivs, .g = as.factor(group), check.names = FALSE)
+    d <- d[stats::complete.cases(d), , drop = FALSE]
+    d$.g <- droplevels(d$.g)
+    if (nlevels(d$.g) < 2) stop("The break variable needs at least 2 groups with data.")
+    rest <- lm(as.formula(${rStr(`.y ~ ${rhs}`)}), data = d)
+    unres <- lm(as.formula(${rStr(`.y ~ .g * (${rhs})`)}), data = d)
+    a <- anova(rest, unres)
+    co <- summary(unres)$coefficients
+    gn <- table(d$.g)
+    list(F = a[["F"]][2], df1 = a[["Df"]][2], df2 = a[["Res.Df"]][2], p = a[["Pr(>F)"]][2],
+         rssR = a[["RSS"]][1], rssU = a[["RSS"]][2],
+         terms = rownames(co), est = co[, 1], se = co[, 2], t = co[, 3], pv = co[, 4],
+         groups = names(gn), counts = as.integer(gn),
+         k = nlevels(d$.g), n = nrow(d))`;
+  const r = flat((await app.webr.run(rCode)).result);
+  const k = int(r.num1('k'));
+  const n = int(r.num1('n'));
+
+  await app.results.appendTable(
+    {
+      columns: ['', 'Value'],
+      rows: [
+        ['Groups', `${k} (${r.strs('groups').map((g, i) => `${g}: n = ${r.nums('counts')[i]}`).join(', ')})`],
+        ['Coefficients allowed to differ', int(r.num1('df1'))],
+        ['RSS — one regression for all', f(r.num1('rssR'), 3)],
+        ['RSS — separate by group', f(r.num1('rssU'), 3)],
+        ['Chow F', f(r.num1('F'), 3)],
+        ['df', `${int(r.num1('df1'))}, ${int(r.num1('df2'))}`],
+        ['Sig.', fmtP(r.num1('p'))],
+      ],
+      rowHeaders: true,
+    },
+    { caption: `Chow Test — break in ${label(meta, dv)} across ${label(meta, group)} (N = ${n})` },
+  );
+
+  const terms = r.strs('terms');
+  const est = r.nums('est');
+  const sed = r.nums('se');
+  const tv = r.nums('t');
+  const pv = r.nums('pv');
+  await app.results.appendTable(
+    {
+      columns: ['', 'B', 'Std. Error', 't', 'Sig.'],
+      rows: terms.map((tm, i) => [
+        tm === '(Intercept)' ? '(Constant)' : prettyTerm(tm.replace(/^\.g/, `${label(meta, group)}=`)),
+        f(est[i], 3),
+        f(sed[i], 3),
+        f(tv[i], 3),
+        fmtP(pv[i]),
+      ]),
+      rowHeaders: true,
+    },
+    { caption: 'Unrestricted model — every slope free to differ by group' },
+  );
+
+  await app.results.appendText(
+    'A significant **Chow F** rejects one-regression-fits-all: at least one coefficient differs across ' +
+      `${label(meta, group)}. Which one is in the table below it — a row named for the group is that ` +
+      'group’s *difference* from the reference, so a significant interaction row is the coefficient ' +
+      'that broke, and a significant plain group row is a shift in the intercept alone. ' +
+      'One caution: Chow’s test assumes the error variance is the same in every group, so it can read a ' +
+      'variance difference as a coefficient difference — check Specification tests first if you suspect one.',
   );
 }
 
