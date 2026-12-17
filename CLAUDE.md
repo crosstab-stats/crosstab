@@ -124,6 +124,15 @@ wrong answer that had to be retracted later.
 - **An assertion that something is ABSENT from source must read comment-stripped code.** A
   guard written against raw text matches the doc comment explaining why the thing is absent.
   This has happened repeatedly. Prefer matching a definition (`/name\s*[=:]/`) over a mention.
+- **A keyword is a promise.** A manifest keyword naming a specific procedure — `hausman`,
+  `lisa`, `tukey` — commits the item to either *computing* that procedure or *naming it in
+  its own output*. Silence is the failure: Panel regression advertised `hausman` while
+  reporting coefficients and an R² and nothing else, so the search worked, the output
+  looked complete, and the user was sent somewhere that could not answer them. Topic words
+  (`regression`, `nvivo`) are exempt — they claim relevance, not output.
+  `test/keyword-honesty.test.mjs` enforces this across every plugin and carries an
+  allowlist, with reasons, for the handful of cases where the word and the implementation
+  legitimately differ (`theil-sen` is `sens.slope`).
 - **Keep work in reviewable units:** one commit plus one in-browser check per item.
 - **Never hold a layout metric in two places.** Measure it from computed style rather than
   duplicating it in a constant; an inline `font:` shorthand cannot be overridden by a later
