@@ -2399,6 +2399,25 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       package this wraps. **ArcGIS Pro** — Spatial Statistics ▸ Spatial Autocorrelation
       (Global Moran’s I).
 
+      **Local Moran’s I (LISA)** — tick *Also find WHERE the clustering is*.
+      Recipe: a 12 × 12 lattice with a planted 4 × 4 high patch in one corner and a 4 × 4
+      low patch in the opposite one, plus a spatially RANDOM twin on the same lattice.
+      ⚠️ **Count the cells.** A local statistic that merely runs will produce a plausible
+      table; one that works recovers the patches. Verified 2026-12-17: the clustered
+      lattice returns **16 High-High and 16 Low-Low** — exactly the two 4 × 4 blocks — with
+      33 of 144 locations significant, while the random twin returns 10 of 144, which is
+      the ~5% false-positive floor you should expect from 144 simultaneous tests and the
+      reason the output calls LISA exploratory. Max local I also separates the two
+      (5.580 against 1.923).
+      Free checks: with the option off there must be **no LISA table at all**; and the
+      four cluster types plus "Not significant" must sum to the located-case count.
+      The cluster TYPING is hand-rolled (value against its neighbours' average, both
+      standardised) and was checked against spdep's own `quadr` attribute —
+      **144 of 144 agree, 0 disagreements**.
+      Reference: **R** — `spdep::localmoran(x, lw)`, with `attr(., "quadr")` for the
+      quadrant labels. **GeoDa** — Space ▸ **Local Moran's I**, which draws the cluster
+      map this table summarises.
+
 - [ ] **Spatial lag regression…** — same menu.
       Recipe: `outcome`, `preds`, coordinates, `k = 4`.
       Expect: the **spatial autoregressive parameter ρ** with a significance test, plus

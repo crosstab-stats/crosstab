@@ -955,11 +955,17 @@ export async function joint(app, { dv, ivs, testVars, restrictions }) {
         ],
         rowHeaders: true,
       },
-      { caption: `Linear Restriction Test (N = ${n})` },
+      // Named as a Wald test because that is what car::linearHypothesis computes, and
+      // because the word was already a search keyword here while nothing in the output
+      // said it — the same shape as a "hausman" keyword over a run that reported no
+      // Hausman test. A keyword is a promise; this is the output keeping it.
+      { caption: `Linear Restriction Test — Wald (N = ${n})` },
     );
     await app.results.appendText(
       'H₀ is the restriction as written. A significant F says the data reject it — the coefficients ' +
-        'are **not** equal, or they do **not** sum to the value you named.',
+        'are **not** equal, or they do **not** sum to the value you named. This is a **Wald test**: it ' +
+        'asks how far the unrestricted estimates fall from the restriction, measured against their own ' +
+        'covariance matrix, without refitting the model under it.',
     );
   }
 }

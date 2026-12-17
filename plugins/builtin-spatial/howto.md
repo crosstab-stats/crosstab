@@ -14,7 +14,17 @@ Are nearby places alike? Moran's I tests whether a value clusters geographically
 
 You get Moran's I and Geary's C.
 
-**k is a modelling choice, not a detail.** It defines what counts as a neighbour, and the answer can change with it — so report the k you used, and check whether the conclusion survives a different one.
+**Both of those are one number for the whole map**, which answers "is there clustering" and not "where". Tick **Also find WHERE the clustering is** for **local Moran's I — LISA** — which scores every location separately and sorts it into one of four types:
+
+- **High-High** — a high value surrounded by high values. A hot spot.
+- **Low-Low** — the cold counterpart.
+- **High-Low** and **Low-High** — a value marooned among its opposites. These are the cases a global statistic hides completely, contributing to neither clustering nor randomness in the overall figure, and they are often the most interesting places on the map.
+
+Locations are typed only where the local statistic reaches p < .05; everything else is reported as not significant, because the point of a LISA map is which places are *really* unusual.
+
+**Read LISA as exploratory.** Every location gets its own test, so on 144 locations you should expect around seven to clear .05 by chance even when nothing is clustered at all. A handful of scattered significant points is noise; a contiguous block of them is a finding.
+
+**k is a modelling choice, not a detail.** It defines what counts as a neighbour, and the answer can change with it — so report the k you used, and check whether the conclusion survives a different one. This applies to LISA more than to the global test, since every local score is computed from k neighbours alone.
 
 Spatial clustering also matters for ordinary analyses: if your observations are geographically correlated, they are not independent, and [a spatial lag model](howto:spatial-lag) is the regression that accounts for it.
 

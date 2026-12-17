@@ -3,7 +3,7 @@
  * Built-in plugin: **Spatial analysis** — the on-brand analytical wing of GIS
  * (no tile servers, nothing leaves the device). Two tools to start:
  *
- *  - **Spatial autocorrelation (Moran's I / Geary's C)** — is a value clustered
+ *  - **Spatial autocorrelation (Moran's I / Geary's C, and LISA)** — is a value clustered
  *    geographically, or scattered at random? Builds a k-nearest-neighbour spatial
  *    weights matrix from point coordinates and tests global autocorrelation.
  *  - **Choropleth map** — shade regions by a value. Ships nothing proprietary:
@@ -54,11 +54,14 @@ export const manifest = {
     'geocode', 'geocoding', 'point in polygon', 'spatial join', 'latitude', 'longitude', 'coordinates', 'region', 'assign regions'],
   howto:
     'GUI: Spatial ▸ Spatial autocorrelation (Moran’s I), Spatial lag regression, or Choropleth map — pick the variables ' +
-    '(and a GeoJSON boundary file for the map). You get Moran\'s I / Geary\'s C tests, a spatial-lag model, or a shaded region map.\n' +
-    'Syntax: run builtin-spatial.autocorrelation {"value": "rate", "xcoord": "lon", "ycoord": "lat", "k": 4}\n' +
+    '(and a GeoJSON boundary file for the map). You get Moran\'s I / Geary\'s C tests — optionally with local Moran\'s I (LISA) naming the hot and cold spots — a spatial-lag model, or a shaded region map.\n' +
+    'Syntax: run builtin-spatial.autocorrelation {"value": "rate", "xcoord": "lon", "ycoord": "lat", "k": 4, "local": "yes"}\n' +
     'Syntax: run builtin-spatial.lagregression {"outcome": "price", "preds": ["rooms", "age"], "xcoord": "lon", "ycoord": "lat", "k": 5}\n' +
     'Syntax: run builtin-spatial.choropleth {"region": "GEOID", "value": "rate", "boundary": "counties.geojson", "keyprop": "GEOID"}\n' +
     '  • value / xcoord / ycoord / k — autocorrelation: the measure, its coordinates, and neighbours k (default 4).\n' +
+    '  • local — "no" (default) | "yes": add local Moran\'s I (LISA), which scores every location\n' +
+    '    separately and types it High-High / Low-Low / High-Low / Low-High, so you can see WHERE the\n' +
+    '    clustering is rather than only whether there is any.\n' +
     '  • outcome / preds — lag regression: the numeric outcome and its predictors (k default 5).\n' +
     '  • region / value / boundary / keyprop — choropleth: region key, value to shade, a GeoJSON file, and its matching property.\n' +
     'GUI: Map layers workspace ▸ Load boundaries… then **Assign regions…** to geocode: given longitude and latitude '
@@ -74,7 +77,7 @@ export const manifest = {
       id: 'spatial-autocorrelation',
       title: 'Spatial autocorrelation (Moran\'s I)',
       category: 'Spatial',
-      keywords: ['moran', 'spatial autocorrelation', 'geary', 'clustering', 'neighbours', 'neighbors', 'coordinates', 'geography', 'spatial'],
+      keywords: ['moran', 'spatial autocorrelation', 'geary', 'clustering', 'neighbours', 'neighbors', 'coordinates', 'geography', 'spatial', 'lisa', 'local moran', 'hot spot', 'cold spot', 'cluster map'],
       needs: ['builtin-spatial'],
       seeAlso: ['spatial-lag', 'spatial-choropleth', 'inequality-segregation'],
     },
@@ -151,6 +154,18 @@ export const manifest = {
         { name: 'xcoord', kind: 'variables', label: 'X / longitude', hint: 'The east–west coordinate of each case.', multiple: false, types: ['numeric'], unique: true },
         { name: 'ycoord', kind: 'variables', label: 'Y / latitude', hint: 'The north–south coordinate of each case.', multiple: false, types: ['numeric'], unique: true },
         { name: 'k', kind: 'number', label: 'Neighbours (k)', hint: 'How many nearest neighbours define each point’s local area.', default: 4 },
+        {
+          name: 'local',
+          kind: 'choice',
+          label: 'Also find WHERE the clustering is',
+          hint: 'Moran’s I is one number for the whole map. The local version scores every location, so you can see which places form the clusters.',
+          options: [
+            { value: 'no', label: 'No — the overall test is enough' },
+            { value: 'yes', label: 'Yes — local Moran’s I (LISA)' },
+          ],
+          default: 'no',
+          optional: true,
+        },
       ],
     },
     {
@@ -183,12 +198,13 @@ export const manifest = {
 
 // --- Spatial autocorrelation -------------------------------------------------
 
-export async function autocorrelation(app, { value, xcoord, ycoord, k }) {
+export async function autocorrelation(app, { value, xcoord, ycoord, k, local }) {
   if (!value || !xcoord || !ycoord) {
     await app.results.appendError('Spatial autocorrelation: choose a value and its X and Y coordinates.');
     return;
   }
   const K = Number.isFinite(k) ? Math.max(1, Math.floor(k)) : 4;
+  const wantLocal = String(local ?? 'no') === 'yes';
   const rCode = `
     suppressMessages({library(sf); library(spdep)})
     v <- as.numeric(value); x <- as.numeric(xcoord); y <- as.numeric(ycoord)
@@ -202,9 +218,33 @@ export async function autocorrelation(app, { value, xcoord, ycoord, k }) {
       lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
       mi <- moran.test(v, lw, zero.policy = TRUE)
       gc <- geary.test(v, lw, zero.policy = TRUE)
+      ${wantLocal ? `
+      # LISA — a local Moran's I per location, and the four-way cluster type every
+      # LISA map is read through. The type comes from the value against its own
+      # neighbours' average (the spatial lag), both centred: High-High and Low-Low are
+      # clusters, High-Low and Low-High are the outliers that a global statistic averages
+      # away entirely. Only locations significant at .05 are typed — the rest are "not
+      # significant", because labelling a noisy location as a cluster is the whole trap.
+      lm_ <- localmoran(v, lw, zero.policy = TRUE)
+      .li <- lm_[, 1]
+      .lp <- lm_[, ncol(lm_)]
+      .z <- as.numeric(scale(v))
+      .lagz <- as.numeric(scale(lag.listw(lw, v, zero.policy = TRUE)))
+      .sig <- is.finite(.lp) & .lp < 0.05
+      .type <- ifelse(!.sig, "Not significant",
+               ifelse(.z > 0 & .lagz > 0, "High-High (hot spot)",
+               ifelse(.z < 0 & .lagz < 0, "Low-Low (cold spot)",
+               ifelse(.z > 0 & .lagz < 0, "High-Low (outlier)", "Low-High (outlier)"))))
+      .lvl <- c("High-High (hot spot)", "Low-Low (cold spot)",
+                "High-Low (outlier)", "Low-High (outlier)", "Not significant")
+      .tab <- table(factor(.type, levels = .lvl))
+      ` : ''}
       list(n = n, k = k,
            moranI = mi$estimate[[1]], moranE = mi$estimate[[2]], moranP = mi$p.value,
-           gearyC = gc$estimate[[1]], gearyP = gc$p.value, err = "")
+           gearyC = gc$estimate[[1]], gearyP = gc$p.value, err = ""${wantLocal ? `,
+           lisaType = names(.tab), lisaCount = as.integer(.tab),
+           lisaSig = sum(.sig, na.rm = TRUE), lisaMin = min(.li, na.rm = TRUE),
+           lisaMax = max(.li, na.rm = TRUE)` : ''})
     }`;
   let result;
   try {
@@ -237,6 +277,38 @@ export async function autocorrelation(app, { value, xcoord, ycoord, k }) {
   await app.results.appendText(
     `**Moran’s I = ${I.toFixed(3)}** indicates ${dir}, ${sig}. Moran’s I runs from −1 to +1 (0 ≈ random); Geary’s C is an inverse complement (≈1 random, <1 positive autocorrelation). Both here use a k-nearest-neighbour spatial weights matrix.`,
   );
+
+  // --- LISA: where the clustering is, as opposed to whether there is any ----------
+  if (wantLocal) {
+    const types = r.strs('lisaType');
+    const counts = r.nums('lisaCount');
+    if (types.length) {
+      const total = counts.reduce((a, b) => a + b, 0);
+      await app.results.appendTable(
+        {
+          columns: ['Cluster type', 'Locations', '% of located cases'],
+          rows: types.map((t, i) => [t, String(Math.round(counts[i])), `${((counts[i] / total) * 100).toFixed(1)}%`]),
+          rowHeaders: true,
+        },
+        {
+          caption:
+            `Local Moran’s I (LISA) — ${Math.round(r.num1('lisaSig'))} of ${total} locations significant at p < .05 `
+            + `(local I from ${r.num1('lisaMin').toFixed(3)} to ${r.num1('lisaMax').toFixed(3)})`,
+        },
+      );
+      await app.results.appendText(
+        'Moran’s I above is **one number for the whole map**; LISA scores every location separately, '
+        + 'which is what tells you *where*. **High-High** is a high value surrounded by high values — a hot '
+        + 'spot — and **Low-Low** its cold counterpart. The two **outlier** types are the cases a global '
+        + 'statistic hides completely: a high value marooned among low neighbours contributes to neither '
+        + 'clustering nor randomness in the overall figure, but it is often the most interesting place on '
+        + 'the map.\n\nLocations are typed only where the local statistic reaches p < .05; everything else is '
+        + '"Not significant", because the point of a LISA map is which places are *really* unusual. Treat '
+        + 'those p-values as approximate — every location is tested, so some will clear .05 by chance, and '
+        + 'LISA is conventionally read as exploratory rather than confirmatory.',
+      );
+    }
+  }
 }
 
 // --- Spatial lag regression (SAR) -------------------------------------------
