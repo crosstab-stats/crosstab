@@ -318,6 +318,31 @@ Everything that made the old diagnosis look like a ceiling follows from that:
   a healthy package fail too. Load `scan`'s chain *without* MCMCglmm and 11 packages /
   25 shared objects load with zero failures; add it back and everything downstream dies.
 
+**A retry is a DIAGNOSTIC, not a fix — never ship one.** The first failed `dyn.load`
+permanently degrades the whole session, and retrying rescues only its own module. Measured:
+in a fresh session, one failed `library(cubature)` is enough that `survival` can no longer
+load `splines` and `lmtest` can no longer load `zoo` — both of which load instantly in a
+clean session. Retrying cubature makes *cubature* work and changes nothing else; after it,
+`nnet` recovered on a second attempt while `survival`, `lmtest`, `quantreg` and `dplyr`
+were **permanently** dead, four attempts each, their dependencies half-loading as the
+count climbed. A blind `for` loop around `library(scan)` reproduced the worst case: by
+attempt 4 nothing loaded at all, not even base `splines`, with the DLL count frozen.
+
+So the retry is how you learn whether a package *can* load. It is not how you make it load
+for a user. **Recovery is `webr.restart()`** — that took a comprehensively poisoned session
+straight back to loading `survival` and `lmtest` cleanly, which is the strongest argument
+for the Restart R control existing. (Restart is not infallible: a restart after a 60-DLL
+session once left `grid` and `Matrix` failing. Reload the page if a restart doesn't take.)
+
+**Audit of what we actually ship (2026-12-18).** All 55 R packages named in a plugin
+manifest or a `library()` call were installed and loaded in clean sessions. **54 of 55 load
+first try** — a single session took 44 of them to **99 loaded DLLs** without one failure.
+`scan` is the only one that fails, and only ever on `cubature`. So today's exposure is
+zero: nothing in the shipped set needs a retry, and nothing would be helped by one. The
+sole failure in that 44-package sweep was `topicmodels` at **100** DLLs, which then loaded
+fine at 17 in a fresh session — so if a count-based ceiling exists at all it is somewhere
+near 100, not 20. Unconfirmed, and not worth probing until something hits it.
+
 **What it is NOT.** Both obvious explanations were tested and both are wrong: it is not
 unresolved imports (`MCMCglmm.so` imports no `invoke_*`/`emscripten_longjmp` and still
 needs a retry, while `Rcpp.so` imports both tags and never does), and it is not size

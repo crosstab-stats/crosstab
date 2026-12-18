@@ -12865,10 +12865,13 @@ The record of what shipped and why. Kept in full, in the original sections.
 
       **The feasibility probe the entry deferred cost two minutes and changed the
       build.** Against repo.r-wasm.org's index: `Distance` resolves to 33 packages /
-      **17 `.so`**, at the ~20 ceiling — and nine of those are a tidyverse chain that
+      **17 `.so`**, ~~at the ~20 ceiling~~ (**no such ceiling — retracted 2026-12-18**) —
+      and nine of those are a tidyverse chain that
       computes nothing here, because `Distance` is a convenience wrapper. `mrds`, the
       estimator underneath, is 17 packages / **8 `.so`**. So the wrapper was rejected and
-      the engine used directly.
+      the engine used directly. The conclusion survives the retraction: the surviving
+      half of the argument is nine packages of download that compute nothing, which is
+      reason enough on its own.
 
       **Owner's decision:** build it, in the ecology area, **both families as one
       detection-modelling area**.

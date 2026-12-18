@@ -42,15 +42,23 @@
  *
  * ## The shared-object budget
  *
- * WebR tolerates roughly twenty loaded shared objects and its failures do not name the
- * package that caused them, so this was measured against the binary repo's index before
- * anything was written: `mrds` resolves to 17 packages / **8 `.so`**, which with
- * `svglite` and `builtin-ecology`'s `vegan` leaves plenty of room. Hand-rolling the
- * occupancy half removed a further 6 that `unmarked` would have cost.
+ * ⚠️ **The ceiling this section was reasoned against does not exist** (retracted
+ * 2026-12-18 — `docs/AUTOMATION.md` §10). It read "WebR tolerates roughly twenty loaded
+ * shared objects"; a fresh session has since reached **60** with no failure, and a load
+ * failure names whichever object came next rather than the one at fault. The numbers
+ * below are still right and still worth having, but as *download cost*, not as headroom
+ * against a limit.
  *
- * The `Distance` package was rejected on the same measurement. It is a convenience
- * wrapper over `mrds` and costs 17 `.so` by itself, nine of them a tidyverse chain that
- * computes nothing here.
+ * Measured against the binary repo's index before anything was written: `mrds` resolves
+ * to 17 packages / **8 `.so`**, which with `svglite` and `builtin-ecology`'s `vegan` is
+ * comfortable. Hand-rolling the occupancy half removed a further 6 that `unmarked` would
+ * have cost — though note the real reason it is hand-rolled is that `unmarked`'s wasm
+ * binary is a **403**, which no ceiling correction changes.
+ *
+ * The `Distance` package stays rejected, and the surviving half of that argument is the
+ * load-bearing one: it is a convenience wrapper over `mrds` whose extra cost is nine
+ * tidyverse packages that compute nothing here. Using the estimator directly was right
+ * for a reason that has nothing to do with slots.
  *
  * ## What was verified against the authority before this was written
  *
