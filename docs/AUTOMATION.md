@@ -275,9 +275,22 @@ https://repo.r-wasm.org/bin/emscripten/contrib/4.6/PACKAGES
 ```
 
 `core/offline.js`'s `parsePackages()` already parses that format — import it rather than
-writing a second parser. Walk `deps` for the dependency closure and compare against the
-ceiling of roughly **20 concurrently loaded shared objects**. Seconds, offline, no browser,
-no session to poison. Absence from the index is the one conclusive answer.
+writing a second parser. Walk `deps` for the dependency closure. Seconds, offline, no
+browser, no session to poison. Absence from the index is the one conclusive answer.
+
+**A closure size is not a shared-object count, and the two were conflated here.** Most
+packages in a closure are pure R and load no `.so` at all: `AER`'s closure is **63
+packages** and loading it took the session from 7 loaded DLLs to **16** — nine objects for
+sixty-three packages. Judge a closure by what it *downloads*, not by assuming each entry
+costs a slot.
+
+**The "roughly 20 concurrently loaded shared objects" ceiling recorded here did not
+reproduce** (measured 2026-12-18, WebR 0.6.0 / R 4.6.0, same pin as when it was written).
+A fresh session loading lmtest, MASS, survival, nnet, Matrix, quantreg, sandwich, car,
+forecast, vegan, lme4, metafor, igraph, sf, spdep and lavaan reached **60 loaded DLLs with
+no failure**, R's own heap at 101 Mb. Count with `length(getLoadedDLLs())`, which is the
+actual measure. Treat a load failure as needing diagnosis rather than as a known limit
+being hit — but the advice below about *how* such a failure presents still holds.
 
 Then **`HEAD` the `.tgz` for the package itself** — the index lists packages whose binary
 was never built. `webr::install()` has returned successfully having installed nothing, so the
@@ -285,9 +298,15 @@ first symptom was `library()` failing much later.
 
 When a load does fail:
 
-- **Failures are cumulative, not per-package.** Past the `.so` ceiling, `dyn.load` fails on
-  whichever object is next in line, so the error names an innocent bystander. Always test a
-  suspect package standalone before blaming it.
+- **Failures are cumulative, not per-package.** Once a session is loaded up, `dyn.load`
+  fails on whichever object is next in line, so the error names an innocent bystander.
+  Always test a suspect package standalone before blaming it.
+- **Unloading does not reliably give a slot back**, so you cannot clear space to make room.
+  `detach("package:x", unload = TRUE)` released **no** DLL in testing; `unloadNamespace()`
+  released some (`zoo`, `lattice`) and not others (`lmtest`, which stayed loaded). Three
+  packages took a session from 7 DLLs to 17, and unloading all three returned it to 14, not
+  7. Repeated load/unload cycles are at least stable rather than creeping (13 → 12, three
+  times over). The only reliable reset is a new session.
 - **A long-lived tab degrades and produces false failures.** Re-check any feasibility result
   in a fresh session before recording it — a wrong "impossible" closes off features
   permanently.
