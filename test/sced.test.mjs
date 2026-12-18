@@ -2,9 +2,10 @@
  * @file sced.test.mjs
  * The hand-rolled SCED statistics, checked against the R package `scan`.
  *
- * These indices are hand-rolled because `scan` cannot run in WebR (its dependency tree
- * exceeds the WASM build's limit on concurrently-loaded shared objects — see the plugin
- * header). That makes this file the safety net required by the project rule on
+ * These indices are hand-rolled because they are rank arithmetic that needs no R at all
+ * — NOT because `scan` is unavailable. It loads fine in WebR; the claim that it could
+ * not was retracted 2026-12-18 (see the plugin header). That makes this file the safety
+ * net required by the project rule on
  * hand-rolled statistics: every expected value below was produced by
  * `scripts/validation/sced-reference.R` on desktop R, and re-running that script
  * regenerates them.

@@ -8539,7 +8539,24 @@ The record of what shipped and why. Kept in full, in the original sections.
       session axis, with STAGGERED phase-change lines (the staircase is the design's
       whole point).
 
-      **`scan` cannot run in WebR, and it is not patchable.** Diagnosed 2026-08-05,
+      **RETRACTED 2026-12-18 — `scan` runs in WebR after all.** Re-measured in the app on
+      the pinned runtime: `library(scan)` succeeds and `scan::nap()` returns Ann 90 /
+      Ben 78, matching the desktop-R reference table below. Two objects in its tree —
+      `cubature` and `MCMCglmm` — fail their FIRST `dyn.load` and load on a retry; the
+      rest of the chain (11 packages, 25 shared objects) loads first time. The "ceiling"
+      does not exist: a different 16-package set reached 60 loaded DLLs with no failure
+      in the same session type. The error naming `cubature` was naming whichever object
+      came next, exactly as the owner read it, and the `rlang` "DLL version does not
+      correspond" failures were a poisoned-bystander effect, not a cause.
+
+      The hand-rolled statistics **stay** — rank arithmetic with no R dependency beats
+      ~30 MB of downloads plus a retry loop — but as a trade-off, not a workaround, and
+      `scan`'s other facilities are no longer closed to us. Retry behaviour and what was
+      ruled out: `docs/AUTOMATION.md` §10. The wrong conclusion stood for four months
+      because no one retried the call; the three readings below are kept as the record
+      of how it was reached.
+
+      ~~**`scan` cannot run in WebR, and it is not patchable.**~~ Diagnosed 2026-08-05,
       correcting my own earlier "cubature.so is broken" reading, which was wrong twice
       over:
 

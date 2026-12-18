@@ -797,12 +797,16 @@ referenced*. "Loaded" and "active" are not states.
       the progress. Then activate several heavy plugins at once and run one.
       Expect: packages download once, with progress, then are cached. A package that
       cannot load in WebR fails with a **readable message**, not a hang. A failure naming
-      an apparently innocent package is the known symptom of a loaded-up session, not a
-      bug in that package — test the suspect standalone before blaming it.
+      an apparently innocent package is naming whichever shared object came **next** in
+      the chain — **run the same analysis a second time before believing it**, because
+      some objects fail their first `dyn.load` and load on a retry.
       ⚠️ This entry used to assert a hard ceiling of ~20 concurrently-loaded shared
       objects. **That did not reproduce** (2026-12-18, WebR 0.6.0): a session reached 60
-      loaded DLLs across sixteen packages without failing. Count with
-      `length(getLoadedDLLs())` rather than assuming a limit — see `docs/AUTOMATION.md` §10.
+      loaded DLLs across sixteen packages without failing, while a 13-package set died at
+      18 — the count is not the limiting resource. `docs/AUTOMATION.md` §10 has the retry
+      behaviour, the permanent poisoning a failed attempt can cause, and what was ruled
+      out. Note `Restart R` does **not** give a clean session for this: the DLL count
+      returns to 7 while loads still fail. Reload the page.
 
 ## 8. Output and export
 

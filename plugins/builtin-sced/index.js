@@ -6,19 +6,25 @@
  *
  * ## Why this is hand-rolled, and why that is safe
  *
- * The canonical package is `scan`, and it **cannot run in WebR** — not because any one
- * of its dependencies is broken, but because its dependency tree needs more
- * concurrently-loaded shared objects than the WASM build allows. At the point of
- * failure `getLoadedDLLs()` sits at ~20 and the error lands on whichever `.so` happened
- * to be next; the R library filesystem is read-only, so trimming its Imports is not
- * available either. (Diagnosed 2026-08-05 — see the TODO entry, which also records the
- * two wrong readings that came before it.)
+ * The canonical package is `scan`. **It does load in WebR** — measured 2026-12-18, in
+ * this app, on the pinned runtime: `library(scan)` succeeds and `scan::nap()` returns
+ * the same Ann 90 / Ben 78 as desktop R. The original 2026-08-05 note here said it
+ * "cannot run in WebR … more concurrently-loaded shared objects than the WASM build
+ * allows", and **that was wrong on both counts**. There is no such ceiling (a fresh
+ * session reached 60 loaded DLLs with no failure, while `scan`'s chain died at 18), and
+ * `scan` is reachable: two of its shared objects — `cubature` and `MCMCglmm` itself —
+ * fail their FIRST `dyn.load` and succeed when simply retried. Every other package in
+ * its tree loads first time. See `docs/AUTOMATION.md` §10 for the retry behaviour and
+ * the cascade that made the error name an innocent package.
  *
- * That would normally be a reason to leave a gap. Here it isn't: NAP, PND, Tau-U and
- * IRD are **non-overlap counts** — pairwise comparisons and rank arithmetic, no
- * compiled code, no optimiser. So this plugin computes them in plain JavaScript, which
- * as a side effect makes it the rare analysis that needs no R at all: it runs instantly,
- * offline, with no package download.
+ * So the gap this file was built around did not exist. **It stays hand-rolled anyway**,
+ * on its own merits rather than on an impossibility: NAP, PND, Tau-U and IRD are
+ * non-overlap counts — pairwise comparisons and rank arithmetic, no compiled code, no
+ * optimiser — so computing them in plain JavaScript makes this the rare analysis that
+ * needs no R at all. It runs instantly, offline, with no package download, against a
+ * `scan` route that needs ~30 MB of downloads and a retry loop. Were this being chosen
+ * fresh today the answer would be the same; what changed is that it is now a trade-off
+ * rather than a workaround, and `scan`'s OTHER facilities are not closed to us.
  *
  * Hand-rolled statistics are held to [[validate-handrolled-vs-official]]: every number
  * below is checked against `scan` on desktop R by `test/sced.test.mjs`, whose expected

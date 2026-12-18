@@ -290,7 +290,43 @@ A fresh session loading lmtest, MASS, survival, nnet, Matrix, quantreg, sandwich
 forecast, vegan, lme4, metafor, igraph, sf, spdep and lavaan reached **60 loaded DLLs with
 no failure**, R's own heap at 101 Mb. Count with `length(getLoadedDLLs())`, which is the
 actual measure. Treat a load failure as needing diagnosis rather than as a known limit
-being hit — but the advice below about *how* such a failure presents still holds.
+being hit.
+
+**RETRY A FAILED `library()` BEFORE CONCLUDING ANYTHING.** This is the single most
+useful thing in this section, and not knowing it cost us a feature for four months.
+Some shared objects fail their **first** `dyn.load` and load on the very next attempt:
+
+```r
+library(cubature)   # Error: unable to load shared object '…/cubature.so'
+library(cubature)   # ok  — and getLoadedDLLs() proves it really loaded
+```
+
+Everything that made the old diagnosis look like a ceiling follows from that:
+
+- **In a dependency chain the first failure aborts the whole package load**, so retrying
+  walks the error forward one object at a time — `scan` reports `cubature`, then
+  `MCMCglmm`, then loads. That is why the error names an innocent package: it names
+  whichever object was *next*, not one that is broken.
+- **A failed attempt can poison a package permanently.** `rlang` was reported as "not
+  properly installed — the DLL version does not correspond to the package version" and
+  stayed broken for the rest of the session, because its `.so` was registered as loaded
+  while `R_init_rlang` never ran (`getLoadedDLLs()[["rlang"]]` shows `Dynamic lookup:
+  TRUE`). R will not re-`dyn.load` what it believes is loaded. Loaded first in a clean
+  session, `rlang` is fine on the first try — it was collateral, and a poisoned package
+  needs a new session, not a retry.
+- **A failure cascades to the next attempt**, so one genuine first-load failure can make
+  a healthy package fail too. Load `scan`'s chain *without* MCMCglmm and 11 packages /
+  25 shared objects load with zero failures; add it back and everything downstream dies.
+
+**What it is NOT.** Both obvious explanations were tested and both are wrong: it is not
+unresolved imports (`MCMCglmm.so` imports no `invoke_*`/`emscripten_longjmp` and still
+needs a retry, while `Rcpp.so` imports both tags and never does), and it is not size
+(`sf.so` is 21 MB with 2.8 MB of static data and loads first time; `MCMCglmm.so` is 95 KB
+with 1.6 KB and does not). Unexplained, reproducible, and worked around by retrying.
+
+`Restart R` is **not** a clean session for this purpose. After a heavy session a restart
+reports `length(getLoadedDLLs())` back at 7 and still fails to load `grid` and `Matrix`.
+Count returning to baseline is not health; reload the page.
 
 Then **`HEAD` the `.tgz` for the package itself** — the index lists packages whose binary
 was never built. `webr::install()` has returned successfully having installed nothing, so the
