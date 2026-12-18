@@ -404,6 +404,25 @@
       .rc-result { color: var(--ct-text); }
       .rc-err { color: var(--ct-danger); }
       .rc-note { color: var(--ct-muted); font-style: italic; }
+      /* Says what this pane IS. Persistent rather than a dismissible first-run note: the
+         surprise ("my libraries are still loaded in a different project") recurs every
+         time someone switches, so the answer has to be there every time too. */
+      .rc-scope {
+        flex: none; padding: 7px 12px; border-bottom: 1px solid var(--ct-warn-line, var(--line));
+        background: var(--ct-warn-bg, var(--ct-hover)); color: var(--ct-text-soft);
+        font-size: 12.5px; line-height: 1.5;
+      }
+      .rc-scope strong { color: var(--ct-text); }
+      /* The project boundary, drawn across the transcript — a rule with the new project's
+         name sitting on it, so the scrollback above is visibly earlier work rather than
+         something belonging to the project now open. */
+      .rc-switch {
+        display: flex; align-items: center; gap: 8px; margin: 10px 0 8px;
+        color: var(--ct-muted); font-size: 11.5px; font-style: italic;
+      }
+      .rc-switch::before, .rc-switch::after {
+        content: ""; flex: 1; height: 0; border-top: 1px dashed var(--line);
+      }
       .rc-plot {
         display: block; max-width: 100%; max-height: 360px; height: auto; width: auto;
         margin: 6px 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--ct-surface);

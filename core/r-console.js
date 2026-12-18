@@ -16,6 +16,27 @@
 
 import { el } from './plugin-stdlib.js';
 
+/**
+ * What the divider says when the project changes under the console.
+ *
+ * Three states, because two of them were conflated in the first draft and the browser
+ * caught it: a project whose NAME has not bound yet is not a closed project, and
+ * "project closed" printed over a freshly opened one is simply false. `hasProject` is
+ * the authority on open-vs-closed; the name is read when the divider is drawn and the
+ * binding settles slightly after the event that triggers it, so an unnamed-but-open
+ * project gets an honest fallback rather than a timing bug dressed up as a closure.
+ *
+ * Exported and pure so the wording can be tested without a DOM.
+ *
+ * @param {{name?: string|null, hasProject?: boolean}} [state]
+ */
+export function projectChangeNote({ name = null, hasProject = true } = {}) {
+  const what = hasProject
+    ? (name ? `now in project “${name}”` : 'now in a different project')
+    : 'project closed';
+  return `${what} — the console above is still the same R session`;
+}
+
 export class RConsole {
   #host;
   #webr;
@@ -63,6 +84,12 @@ export class RConsole {
   #build() {
     this.#host.classList.add('rconsole');
     this.#host.innerHTML = `
+      <div class="rc-scope">
+        <strong>A scratchpad, not part of any project.</strong>
+        Objects you define and libraries you load stay for the whole browser session —
+        across project switches — and <strong>nothing here is saved with a project</strong>.
+        Work you want to keep belongs in Transform ▸ Run R script…, which is recorded.
+      </div>
       <div class="rc-varsbar">
         <input class="rc-filter" type="search" placeholder="Filter…" aria-label="Filter variables" autocomplete="off">
         <label class="rc-keepmissing" title="Off (the default) matches what a plugin receives: each variable's designated missing codes are already NA. On gives you the raw codes — what an analysis that reports its own valid/missing breakdown needs.">
@@ -140,6 +167,30 @@ export class RConsole {
    * set intersected with what still exists, and re-bind if it changed. */
   refresh() {
     this.#renderVars();
+  }
+
+  /**
+   * Mark in the transcript that the project changed under the session.
+   *
+   * The console deliberately survives a project switch: it is one REPL against one
+   * persistent R session, which is what makes `x <- 5` on line one still mean something
+   * on line ten, and tearing it down would also unload packages that take real time to
+   * fetch. But the scrollback then shows the previous project's work with nothing to say
+   * so, which reads as though it belongs to the project now open — the owner reported
+   * exactly that confusion.
+   *
+   * So the boundary is drawn rather than the history destroyed. Clearing the transcript
+   * instead would answer the same complaint by throwing away work that, because none of
+   * this is saved, the user cannot get back.
+   */
+  noteProjectChange(state) {
+    // Nothing to mark before the user has used the console at all: a divider above an
+    // empty terminal is noise, and on a fresh load it would be the first thing shown.
+    if (!this.#booted) return;
+    const line = el('div', { class: 'rc-switch' });
+    line.append(el('span', { text: projectChangeNote(state) }));
+    this.#term.insertBefore(line, this.#prompt);
+    this.#term.scrollTop = this.#term.scrollHeight;
   }
 
   /** Clear the console and start over: wipe the visible transcript and the R

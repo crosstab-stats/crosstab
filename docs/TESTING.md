@@ -2959,6 +2959,30 @@ point of it.
 
 ## 37. Other workspaces
 
+- [ ] **R Console — scope and the project boundary**
+      The console is deliberately NOT part of any project: one REPL against one
+      persistent R session, so objects and loaded libraries survive a project switch.
+      That is the design, and the risk is that it reads as project content.
+      Recipe: open **R Console**, run `marker <- 7`, load a library, then switch projects.
+      Expect: a **persistent banner** at the top of the pane saying it is a scratchpad,
+      not part of any project, that objects and libraries persist across switches, and
+      that nothing here is saved — plus a pointer to Transform ▸ Run R script… for work
+      that should be. It sits ABOVE the terminal, so **Clear console** must not remove it.
+      Expect: a **dashed divider** across the transcript naming the project now open, and
+      `marker` still readable as `[1] 7` underneath it — the boundary is drawn, the
+      history is not destroyed.
+      ⚠️ **Three things must NOT draw a divider**, and each was wrong at some point:
+      saving (PROJECT_CHANGED fires on a save), renaming the active project (same key),
+      and creating the first dataset in an unsaved session (a project coming into being
+      is not a switch). Verified 2026-12-18: 0 dividers through all three, exactly 1 on a
+      real switch.
+      ⚠️ A switch emits more than once — the old project closes before the new one opens —
+      so an uncoalesced listener prints "project closed" directly above "now in project
+      X". One switch, one divider.
+      Free check: the wording must never say "project closed" while a project is open.
+      The name binds slightly after the event, so a just-opened project can be briefly
+      nameless; it reads "now in a different project" then, never "closed".
+
 - [ ] **Map workspace**
       Recipe: load the **spatial** demo, click the **Map** tab, then work through its
       verbs in order: **Load boundaries** (the demo ships Sacramento ZIP boundaries) →

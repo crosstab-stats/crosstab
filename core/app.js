@@ -1206,11 +1206,16 @@ export async function boot(mounts) {
   // Tabbed workspace: Data View (grid) / Variable View / Output (results pane).
   // `workspaceTabs` is the runtime add/remove-tab surface plugin workspaces use.
   let workspaceTabs = null;
+  // Hoisted like `workspaceTabs` above it, and for the same reason: the project services
+  // that need to talk to the console are built further down this function, outside this
+  // block. (Reaching the other way — wiring the listener up here — is a temporal-dead-zone
+  // error on `projects`, which boots to a blank page.)
+  let rConsole = null;
   if (mounts.viewData && mounts.viewVars && mounts.tabs) {
     const dataView = new DataView(mounts.viewData, datasets, { memos: memoStore });
     const variableView = new VariableView(mounts.viewVars, datasets);
     // R Console tab: a live REPL on the persistent WebR session (host feature).
-    const rConsole = mounts.viewConsole ? new RConsole(mounts.viewConsole, { webr, store: datasets }) : null;
+    rConsole = mounts.viewConsole ? new RConsole(mounts.viewConsole, { webr, store: datasets }) : null;
     workspaceTabs = wireWorkspaceTabs(bus, mounts, { dataView, variableView, results: mounts.results, rConsole, resultsPane: results });
     // Keep the grid's header checkboxes AND Variable View's row checkboxes in step when
     // the selection changes elsewhere (the other tab, a picker, the sidebar) — every
@@ -1703,6 +1708,46 @@ export async function boot(mounts) {
     projectId: () => projects.activeId,
     ensureProject: () => projects.ensureProject(),
   });
+
+  // The R Console outlives a project switch on purpose — one REPL against one persistent
+  // R session — so the transcript marks where the project changed under it, rather than
+  // leaving the previous project's work looking like the current project's.
+  //
+  // Wired HERE and not beside `new RConsole(...)`: `projects` is declared further down
+  // this function, and reading it earlier is a temporal-dead-zone ReferenceError that
+  // kills boot. `node --check` cannot see that; the browser reported it immediately.
+  //
+  // Guarded on projectKey for the reason recorded at the presence listener below:
+  // PROJECT_CHANGED fires on every project emit — a save, a co-author toggle — not only
+  // on a real switch, so an unguarded listener would stamp a divider after every save.
+  if (rConsole) {
+    let markedKey = projects.projectKey;
+    let markTimer = null;
+    bus.on(PROJECT_CHANGED, () => {
+      // COALESCED, because a switch emits more than once: the old project closes and the
+      // new one opens, and the moment in between has no project at all. Marking each emit
+      // printed "project closed" directly above "now in project X" for a single switch.
+      clearTimeout(markTimer);
+      markTimer = setTimeout(() => {
+        const key = projects.projectKey;
+        if (key === markedKey) return;
+        // Only mark when moving away from a project that EXISTED. Going from no project
+        // to one is a project being created around work already in progress — nothing
+        // changed underneath the console — and stamping a divider for it means the first
+        // dataset a user imports draws one.
+        const wasInAProject = markedKey != null;
+        markedKey = key;
+        if (!wasInAProject) return;
+        // `hasProject` is the authority on closed-vs-open; the NAME can still be unbound
+        // this soon after the event, and the console words that case without guessing.
+        rConsole.noteProjectChange({
+          name: projects.activeName ?? null,
+          hasProject: !!projects.hasProject,
+        });
+      }, 400);
+    });
+  }
+
   projects.activate();
 
   // File ▸ Export project bundle — the open, self-describing .crosstab archive
