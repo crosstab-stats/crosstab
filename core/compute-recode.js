@@ -119,13 +119,51 @@ export class ComputeRecode {
     },
   };
 
+  /**
+   * A variable-choosing button wired to the shared picker, with its own current value.
+   *
+   * Three of these per series dialog, which is why it is a helper rather than three
+   * copies. It is the same control Recode's source uses, for the reason recorded there:
+   * a plain `<select>` of every variable does not scale to a GSS extract's ~900, and its
+   * longest option blows out the row. The picker is searchable, sortable and seeded from
+   * the grid selection; a dropdown is none of those.
+   */
+  #varPicker(dialog, { name, title, hint, types, initial }) {
+    const btn = dialog.querySelector(`button[name="${name}"]`);
+    const label = btn.querySelector('.ct-cr__picklabel');
+    const metaByName = new Map(this.#vars().map((m) => [m.name, m]));
+    const state = { value: initial || '', onChange: null };
+    const render = () => {
+      const m = metaByName.get(state.value);
+      label.textContent = m ? (m.label ? `${m.label} (${m.name})` : m.name) : 'Choose a variable…';
+    };
+    render();
+    btn.addEventListener('click', async () => {
+      if (!this.#ui) return;
+      const picked = await this.#ui.selectVariables({
+        title,
+        hint,
+        multiple: false,
+        types,
+        preselect: state.value ? [state.value] : undefined,
+      });
+      if (picked && picked[0]) {
+        state.value = picked[0];
+        render();
+        state.onChange?.();
+      }
+    });
+    return state;
+  }
+
   #openSeries(kind) {
     if (!this.#guardData()) return;
     const spec = ComputeRecode.SERIES[kind];
     const vars = this.#vars();
-    // escapeHtml escapes quotes too, by design, so it is safe in an attribute — which is
-    // why core has exactly one escaper and no "text-only" sibling to pick wrongly.
-    const opts = (sel) => vars.map((m) => `<option value="${escapeHtml(m.name)}"${m.name === sel ? ' selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+    const pickBtn = (name) => `
+      <button type="button" class="ct-cr__pick" name="${name}">
+        <span class="ct-cr__picklabel"></span><span class="ct-cr__pickcaret" aria-hidden="true">▾</span>
+      </button>`;
     const dialog = document.createElement('dialog');
     dialog.className = 'ct-dialog ct-dialog--wide';
     dialog.innerHTML = `
@@ -133,17 +171,13 @@ export class ComputeRecode {
         <h2 class="ct-dialog__title">${escapeHtml(spec.title)}</h2>
         <p class="ct-dialog__hint">${escapeHtml(spec.hint)}</p>
         ${spec.needsSource ? `
-        <label class="ct-field">Variable
-          <select name="source">${opts()}</select>
-        </label>` : ''}
-        <label class="ct-field">Order by
-          <select name="orderby">${opts()}</select>
-        </label>
+        <div class="ct-field">Variable${pickBtn('sourcebtn')}</div>` : ''}
+        <div class="ct-field">Order by${pickBtn('orderbybtn')}</div>
         <p class="ct-hint">The variable that puts the rows in time order, such as year.</p>
         <label class="ct-check">
           <input type="checkbox" name="bygroup"> Within each unit of
-          <select name="group" disabled>${opts()}</select>
         </label>
+        ${pickBtn('groupbtn')}
         <p class="ct-hint">Tick this for <strong>panel</strong> data — several units each
           followed over time. Without it the series runs straight through from one unit into
           the next, which silently produces wrong values at every boundary.</p>
@@ -176,24 +210,74 @@ export class ComputeRecode {
       </form>`;
 
     const q = (sel) => dialog.querySelector(sel);
+
+    // Seeded from the GRID SELECTION only, never from "the first variable in the file".
+    // A pre-filled guess the user does not notice is worse than an empty control: the old
+    // dropdown defaulted Order by to whatever came first, which on this very dataset was
+    // a country name — a lag ordered by country, computed without complaint. An unchosen
+    // picker says "Choose a variable…" and the preview names what is still missing.
+    const known = new Set(vars.map((m) => m.name));
+    const selected = (this.#data.getSelectedVariables?.() || []).filter((n) => known.has(n));
+    const numericNames = new Set(vars.filter((m) => m.type === 'numeric').map((m) => m.name));
+    const seedSource = selected.find((n) => numericNames.has(n)) || '';
+
+    // The source is restricted to numeric because the op writes a numeric variable: a
+    // lagged string would be TRY_CAST to DOUBLE and arrive as a column of nulls, which
+    // is a worse answer than not offering it.
+    const srcPick = spec.needsSource
+      ? this.#varPicker(dialog, {
+        name: 'sourcebtn',
+        title: `${spec.title} — variable`,
+        hint: 'The measure to take from another period. Numeric, because the new variable is numeric.',
+        types: ['numeric'],
+        initial: seedSource,
+      })
+      : { value: null };
+    // Order and unit are deliberately unrestricted: a time index may be a year, a date or
+    // a label, and a unit id is as often a name as a number.
+    const orderPick = this.#varPicker(dialog, {
+      name: 'orderbybtn',
+      title: `${spec.title} — order by`,
+      hint: 'The variable that puts the rows in time order, such as year.',
+      initial: '',
+    });
+    const groupPick = this.#varPicker(dialog, {
+      name: 'groupbtn',
+      title: `${spec.title} — within each unit of`,
+      hint: 'The variable identifying each unit followed over time, such as country or person.',
+      initial: '',
+    });
+
     const byGroup = q('input[name="bygroup"]');
-    const groupSel = q('select[name="group"]');
-    byGroup.addEventListener('change', () => { groupSel.disabled = !byGroup.checked; refresh(); });
+    const groupBtn = q('button[name="groupbtn"]');
+    groupBtn.disabled = true;
+    byGroup.addEventListener('change', () => { groupBtn.disabled = !byGroup.checked; refresh(); });
 
     const nameInput = q('input[name="name"]');
     let nameTouched = false;
     nameInput.addEventListener('input', () => { nameTouched = true; });
 
     const build = () => {
-      const source = spec.needsSource ? q('select[name="source"]').value : null;
-      const orderBy = q('select[name="orderby"]').value;
-      const group = byGroup.checked ? groupSel.value : null;
+      const source = spec.needsSource ? srcPick.value : null;
+      const orderBy = orderPick.value;
+      // Ticked but not yet chosen is NOT "no grouping": emitting PARTITION BY "" would be
+      // a DuckDB error, and silently dropping the clause would quietly give the
+      // cross-unit answer the checkbox exists to prevent. Reported as missing instead.
+      const group = byGroup.checked ? groupPick.value : null;
       const direction = spec.needsDirection ? q('select[name="direction"]').value : 'lag';
       const mode = spec.needsKindChoice ? q('select[name="mode"]').value : 'abs';
       const periods = kind === 'trend' ? 1 : Math.max(1, Math.round(Number(q('input[name="periods"]').value) || 1));
+      // What is still unchosen, named the way the control names it, so the preview can
+      // ask for it instead of relaying a binder error about an empty identifier.
+      const missing = [];
+      if (spec.needsSource && !source) missing.push('a variable');
+      if (!orderBy) missing.push('something to order by');
+      if (byGroup.checked && !group) missing.push('the unit to work within');
       return {
-        kind, source, orderBy, partitionBy: group, direction, mode, periods,
-        expr: seriesExpr({ kind, source, orderBy, partitionBy: group, direction, mode, periods }),
+        kind, source, orderBy, partitionBy: group, direction, mode, periods, missing,
+        expr: missing.length
+          ? ''
+          : seriesExpr({ kind, source, orderBy, partitionBy: group, direction, mode, periods }),
       };
     };
 
@@ -201,7 +285,16 @@ export class ComputeRecode {
     let seq = 0;
     const refresh = async () => {
       const b = build();
-      if (!nameTouched) nameInput.value = uniqueName(spec.suffix(b.source, b.periods, b.direction, b.mode), new Set(vars.map((m) => m.name)));
+      if (!nameTouched && !b.missing.length) {
+        nameInput.value = uniqueName(spec.suffix(b.source, b.periods, b.direction, b.mode), new Set(vars.map((m) => m.name)));
+      }
+      if (b.missing.length) {
+        previewHost.replaceChildren(el('span', {
+          text: `Still to choose: ${b.missing.join(', ')}.`,
+          class: 'ct-hint',
+        }));
+        return;
+      }
       const mine = ++seq;
       const res = await this.#data.previewExpression(b.expr, { limit: 5 });
       if (mine !== seq) return;
@@ -221,8 +314,12 @@ export class ComputeRecode {
         list,
       );
     };
-    for (const sel of ['select[name="source"]', 'select[name="orderby"]', 'select[name="group"]',
-      'select[name="direction"]', 'select[name="mode"]', 'input[name="periods"]']) {
+    // The pickers report through their own callback (they are buttons, not inputs, so
+    // there is no change event to listen for); the remaining plain controls still do.
+    srcPick.onChange = refresh;
+    orderPick.onChange = refresh;
+    groupPick.onChange = refresh;
+    for (const sel of ['select[name="direction"]', 'select[name="mode"]', 'input[name="periods"]']) {
       q(sel)?.addEventListener('change', refresh);
       q(sel)?.addEventListener('input', refresh);
     }
@@ -233,6 +330,10 @@ export class ComputeRecode {
       const name = nameInput.value.trim();
       dialog.remove();
       if (!ok) return;
+      if (b.missing.length) {
+        this.#results.appendError(`${spec.title}: still to choose — ${b.missing.join(', ')}.`);
+        return;
+      }
       try {
         // A plain computeVar, with the structured recipe carried alongside it. The fold
         // ignores the extra field and runs the expression; script export reads it and

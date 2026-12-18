@@ -517,6 +517,20 @@ Everything goes through one searchable picker: **File ▸ Import data…** and
 - [ ] **Lag / lead…**, **Difference…**, **Time trend…** — `Transform ▸ …`
       Recipe: a two-unit panel — `country` A,A,A,A,A,B,B,B,B,B with `year` 2001–2005 and
       `gdp` 100,110,121,133,146 / 50,52,55,57,60.
+      **The variable controls are the shared picker**, not dropdowns — searchable, and
+      opening as a second modal over the dialog. Check all three open, that picking
+      updates the button's label, and that the **source picker offers numeric variables
+      only** while order-by and the unit offer everything (a time index may be a date, a
+      unit id is often a name). Verified 2026-12-18: the source picker lists `gdp` and
+      `year` and omits `country` and `note`.
+      ⚠️ **Nothing may be pre-filled from file order.** A dropdown must have a value, so
+      the old one defaulted Order by to whichever column came first — on this panel, the
+      country NAME, giving a lag ordered by country with no complaint. All three now start
+      at "Choose a variable…" unless the grid selection supplies one, and the preview
+      reads "Still to choose: …" until they are set.
+      Free check: tick **within each unit** and choose nothing. The preview must say
+      "Still to choose: the unit to work within" — not a `PARTITION BY ""` error, and not
+      the ungrouped answer.
       ⚠️ **The whole point is the "within each unit" checkbox, so test it BOTH ways.**
       Without it a lag crosses the boundary and reports one country's value against the
       other; with it each unit starts with `missing`. Verified 2026-12-17: unpartitioned,
