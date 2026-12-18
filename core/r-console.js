@@ -103,6 +103,7 @@ export class RConsole {
           <span class="rc-info__k">Libraries:</span>
           <input class="rc-lib-add" type="text" placeholder="+ load library…" autocomplete="off" spellcheck="false">
           <span class="rc-libs-info">…</span>
+          <button type="button" class="rc-restart" title="Restart the R runtime: the only reliable way to unload libraries. Keeps your data, projects and output.">Restart R</button>
         </div>
       </div>
       <div class="rc-term" aria-live="polite">
@@ -143,7 +144,62 @@ export class RConsole {
       }
     });
 
+    // Sits on the Libraries row because that is where the question gets asked. R's own
+    // unload verbs do not reliably give a package back — `detach(unload = TRUE)` released
+    // no shared object in testing and `unloadNamespace()` released some and not others —
+    // so restarting the runtime is the honest answer rather than an Unload button that
+    // would fail silently most of the time.
+    this.#host.querySelector('.rc-restart')?.addEventListener('click', () => void this.#restart());
+
     this.#renderVars();
+  }
+
+  /**
+   * Restart the R runtime: the one reliable way to unload libraries.
+   *
+   * Confirmed first, because it throws away more than the console's own state — every
+   * installed package goes, and the next analysis that needs one re-fetches it. Data,
+   * projects and output are untouched, which is what makes this gentler than reloading.
+   */
+  async #restart() {
+    const d = document.createElement('dialog');
+    d.className = 'ct-dialog';
+    d.innerHTML = `
+      <form method="dialog" class="ct-dialog__form">
+        <h2 class="ct-dialog__title">Restart R?</h2>
+        <p class="ct-dialog__hint">This clears <strong>every loaded library</strong> and everything
+          defined in R — the console's variables and any Run R script results. It is the only
+          reliable way to unload a library: R's own unload commands frequently cannot.</p>
+        <p class="ct-dialog__hint"><strong>Your data, projects and output are kept.</strong>
+          Packages reinstall on demand, so the next analysis that needs one will fetch it again.</p>
+        <menu class="ct-dialog__buttons">
+          <button value="cancel" type="submit">Cancel</button>
+          <button value="restart" type="submit" class="ct-dialog__primary">Restart R</button>
+        </menu>
+      </form>`;
+    d.addEventListener('close', async () => {
+      const go = d.returnValue === 'restart';
+      d.remove();
+      if (!go) return;
+      this.#append('# restarting R…', 'rc-note');
+      try {
+        await this.#webr.restart();
+      } catch (err) {
+        this.#append(`Could not restart R: ${err.message}`, 'rc-err');
+        return;
+      }
+      // The old session's objects are gone with it, so the transcript and the local
+      // bookkeeping have to go too rather than describing a session that no longer exists.
+      this.#history = [];
+      this.#histIdx = -1;
+      for (const node of [...this.#term.childNodes]) if (node !== this.#prompt) node.remove();
+      this.#append('R restarted — all libraries unloaded and every R object cleared. Your data, projects and output are intact.', 'rc-note');
+      await this.#rebind();
+      await this.#refreshLibs(); // the Libraries row must show the restart, not the old list
+      this.#input.focus();
+    });
+    document.body.append(d);
+    d.showModal();
   }
 
   /** Called when the tab becomes visible: refresh the variable list and, on first
@@ -217,7 +273,14 @@ export class RConsole {
     for (const node of [...this.#term.childNodes]) {
       if (node !== this.#prompt) node.remove();
     }
-    this.#append('Console cleared — the console’s R workspace is reset (script results are untouched).', 'rc-note');
+    // Says what survived, not just what went. "Workspace is reset" reads as though the
+    // packages went too, and they did not — the owner cleared the console and watched
+    // stargazer stay in the Libraries row directly above this line.
+    this.#append(
+      'Console cleared — the variables you defined here are gone. Loaded libraries and any '
+      + 'Run R script results are untouched; use Restart R to clear libraries.',
+      'rc-note',
+    );
     this.#input.focus();
   }
 

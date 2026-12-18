@@ -391,6 +391,15 @@
       .rc-vars-info { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--ct-text); }
       .rc-libs-info { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--ct-text); flex: 1; min-width: 0; }
       .rc-lib-add { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; width: 130px; }
+      /* On the Libraries row because that is where someone asks "how do I unload one".
+         Sized and coloured down, not hidden: it throws away every installed package, so
+         it should not sit next to "+ load library…" looking equally routine. */
+      .rc-restart {
+        font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; flex: none;
+        border: 1px solid var(--line); border-radius: 6px;
+        background: var(--ct-surface); color: var(--ct-muted);
+      }
+      .rc-restart:hover { background: var(--ct-hover); color: var(--ct-text); }
       /* The terminal is one scroller; the prompt flows as the last line, right
          after the latest output (like the webR/RStudio console) rather than being
          pinned to the bottom of the pane. */

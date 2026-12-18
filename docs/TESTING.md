@@ -2982,6 +2982,22 @@ point of it.
       ⚠️ A switch emits more than once — the old project closes before the new one opens —
       so an uncoalesced listener prints "project closed" directly above "now in project
       X". One switch, one divider.
+
+- [ ] **R Console — Clear console vs Restart R**
+      Recipe: load a library (`+ load library…` → `stargazer`), define `leftover <- 123`,
+      then click **Clear console**. Then click **Restart R** and confirm.
+      ⚠️ **Clear console does NOT reset the R session**, and its tooltip used to say it
+      did. Expect the transcript and your variables to go, and the Libraries row to be
+      **unchanged** — stargazer still listed — with the closing note saying so and
+      pointing at Restart R. A note that implies a clean slate is the bug.
+      Expect from **Restart R**: a confirm dialog naming what goes (every loaded library,
+      every R object) and what stays (data, projects, output); Cancel changes nothing;
+      confirming drops the Libraries row back to the seven base packages and `leftover`
+      to "gone". Verified 2026-12-18: `length(getLoadedDLLs())` returned to **7**, the
+      pristine baseline — which is the thing R's own `detach(unload = TRUE)` and
+      `unloadNamespace()` could not achieve (see `docs/AUTOMATION.md` §10).
+      Free check: the scope banner must survive BOTH, since it lives outside the
+      transcript that each of them wipes.
       Free check: the wording must never say "project closed" while a project is open.
       The name binds slightly after the event, so a just-opened project can be briefly
       nameless; it reads "now in a different project" then, never "closed".

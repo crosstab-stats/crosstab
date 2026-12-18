@@ -121,3 +121,54 @@ test('the console is reachable from where the project services are built', () =>
     'the listener must be wired AFTER projects is initialised',
   );
 });
+
+// --- what Clear console actually does ---------------------------------------------
+
+test('Clear console does not claim to reset the R session', () => {
+  // The reported bug: the tooltip read "Clear the console and reset the R session"
+  // while reset() only runs `rm(list = ls())` against the CONSOLE environment. The owner
+  // cleared the console and watched stargazer stay in the Libraries row directly above.
+  const entry = /console:\s*\{[\s\S]*?\},/.exec(APP_SRC.slice(APP_SRC.indexOf('const CLEAR = {')))[0];
+  assert.ok(
+    !/reset the R session/i.test(entry),
+    'the Clear console tooltip is claiming a session reset again',
+  );
+  // And it has to point at the thing that DOES clear libraries.
+  assert.match(entry, /Restart R/);
+});
+
+test('reset() only touches the console environment, and says what survives', () => {
+  const body = CONSOLE_SRC.slice(CONSOLE_SRC.indexOf('async reset()'), CONSOLE_SRC.indexOf('// --- variables'));
+  // Scoped to the console env — NOT globalenv, which is where Run R script works (#160).
+  assert.match(body, /scope:\s*'console'/);
+  assert.ok(!/detach\(|unloadNamespace|library\.dynam/.test(body), 'reset() must not try to unload packages');
+  // The note must name what is left behind rather than implying a clean slate.
+  assert.match(body, /[Ll]oaded libraries/);
+  assert.match(body, /Restart R/);
+});
+
+// --- the real reset ------------------------------------------------------------------
+
+test('the console offers a genuine restart, and confirms before taking it', () => {
+  assert.match(CONSOLE_SRC, /class="rc-restart"/, 'the Restart R control is gone');
+  const body = CONSOLE_SRC.slice(CONSOLE_SRC.indexOf('async #restart()'), CONSOLE_SRC.indexOf('// --- variables'));
+  assert.match(body, /webr\.restart\(\)/, 'it must restart the runtime, not fake it');
+  // Destructive beyond the console's own state — every installed package goes — so it
+  // asks first and says what survives.
+  assert.match(body, /showModal\(\)/, 'a restart must be confirmed');
+  assert.match(body, /every loaded library/i);
+  assert.match(body, /data, projects and output are kept/i);
+  // A cancelled restart must do nothing at all.
+  assert.match(body, /if \(!go\) return;/);
+  // Afterwards the Libraries row has to be re-read, or it keeps showing the old session.
+  assert.match(body, /#refreshLibs\(\)/);
+});
+
+test('the scope banner survives both clearing and restarting', () => {
+  // Both wipe `.rc-term`; the banner lives outside it, so neither may take it. Verified
+  // in the browser too — the banner was still present after a real restart.
+  const reset = CONSOLE_SRC.slice(CONSOLE_SRC.indexOf('async reset()'), CONSOLE_SRC.indexOf('// --- variables'));
+  for (const [name, body] of [['reset', reset], ['restart', CONSOLE_SRC.slice(CONSOLE_SRC.indexOf('async #restart()'), CONSOLE_SRC.indexOf('// --- variables'))]]) {
+    assert.ok(!/rc-scope/.test(body), `${name}() must not touch the scope banner`);
+  }
+});

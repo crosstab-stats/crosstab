@@ -3057,14 +3057,25 @@ function wireWorkspaceTabs(bus, mounts, { dataView, variableView, results, rCons
   let current = 'output';
 
   // The clear button is contextual: hidden in Data/Variables (nothing to clear),
-  // "Clear output" in Output, "Clear console" (reset the REPL) in R Console.
+  // "Clear output" in Output, "Clear console" in R Console.
+  //
+  // This button's tooltip used to read "reset the R session", which it does not do and
+  // never did: `reset()` runs `rm(list = ls())` against the CONSOLE's own environment
+  // (#160) and wipes the transcript. Attached packages, the search path and globalenv
+  // all survive — reported by the owner, who cleared the console and watched stargazer
+  // stay in the Libraries row. The genuine session reset is Restart R, in the console
+  // beside the libraries it is the only way to clear.
   const CLEAR = {
     // Emit 'output:cleared' so the project persists the now-empty output (a user
     // clear is real work — without this, reopening the project brings the old output
     // back). Distinct from the clear() that runs inside restoreModel on project LOAD,
     // which must NOT trigger a save mid-load.
     output: { label: 'Clear output', title: 'Clear all output', run: () => { resultsPane?.clear(); bus.emit('output:cleared'); } },
-    console: { label: 'Clear console', title: 'Clear the console and reset the R session', run: () => rConsole?.reset() },
+    console: {
+      label: 'Clear console',
+      title: 'Clear the transcript and the variables you defined here. Loaded libraries stay — use Restart R for those.',
+      run: () => rConsole?.reset(),
+    },
   };
   const syncClearBtn = (name) => {
     if (!clearBtn) return;
