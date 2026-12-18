@@ -20,7 +20,9 @@ You get the multiple-baseline chart plus NAP, PND, Tau-U and IRD.
 
 Set `direction` to match what improvement means for your measure. For disruptive behaviours, improvement is a *decrease*, and leaving the default would report a successful intervention as a failure.
 
-These indices are computed in JavaScript with no R required, and are validated against the R package `scan`.
+These indices are computed in JavaScript with no R required, and every figure is validated against the R package `scan` on desktop R.
+
+They are hand-written rather than handed to `scan` because of how `scan` loads in the browser: two of the shared objects in its dependency tree fail the first time R tries to load them, so an analysis that called it could fail for reasons that have nothing to do with your data. Computing non-overlap counts directly avoids that entirely — this analysis needs no download and runs offline.
 
 Syntax:
 

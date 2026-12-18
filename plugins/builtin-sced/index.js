@@ -17,14 +17,22 @@
  * its tree loads first time. See `docs/AUTOMATION.md` §10 for the retry behaviour and
  * the cascade that made the error name an innocent package.
  *
- * So the gap this file was built around did not exist. **It stays hand-rolled anyway**,
- * on its own merits rather than on an impossibility: NAP, PND, Tau-U and IRD are
+ * So the gap this file was built around did not exist as stated. **These indices are
+ * nonetheless hand-rolled rather than delegated to `scan`, and loading is still the
+ * reason.** `scan` is reachable only through a retry loop: `cubature` and `MCMCglmm`
+ * each fail their first `dyn.load`, so a plugin that called `library(scan)` the way
+ * every other plugin calls `library()` would fail outright, and blind-retrying until it
+ * loads can leave a *different* package permanently poisoned in that session (measured —
+ * `docs/AUTOMATION.md` §10). Depending on that for a chart and four non-overlap indices
+ * is not a trade worth making, before counting the ~30 MB of downloads.
+ *
+ * What makes it an easy call is what these statistics are: NAP, PND, Tau-U and IRD are
  * non-overlap counts — pairwise comparisons and rank arithmetic, no compiled code, no
  * optimiser — so computing them in plain JavaScript makes this the rare analysis that
- * needs no R at all. It runs instantly, offline, with no package download, against a
- * `scan` route that needs ~30 MB of downloads and a retry loop. Were this being chosen
- * fresh today the answer would be the same; what changed is that it is now a trade-off
- * rather than a workaround, and `scan`'s OTHER facilities are not closed to us.
+ * needs no R at all. It runs instantly, offline, with no package download. What changed
+ * on 2026-12-18 is only the *shape* of the reason — a load that needs special handling,
+ * not a load that is impossible — and that `scan`'s OTHER facilities (its randomization
+ * tests, its plot variants) are no longer closed to us if they are ever wanted.
  *
  * Hand-rolled statistics are held to [[validate-handrolled-vs-official]]: every number
  * below is checked against `scan` on desktop R by `test/sced.test.mjs`, whose expected
