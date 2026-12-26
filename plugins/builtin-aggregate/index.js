@@ -116,7 +116,7 @@ export async function run(app, { groupby, measures, func }) {
   for (let i = 0; i < n; i++) {
     const keyVals = gby.map((g) => cols[g][i]);
     if (keyVals.some((v) => v == null || (typeof v === 'number' && Number.isNaN(v)))) continue;
-    const key = keyVals.map((v) => String(v)).join('');
+    const key = keyVals.map((v) => String(v)).join('\u0001');
     let grp = groups.get(key);
     if (!grp) {
       grp = { keyVals, idx: [] };

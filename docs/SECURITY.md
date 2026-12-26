@@ -57,12 +57,20 @@ wants another open dataset can already have it. `app.data.setActive(id)` is in t
 allowlist and accepts any dataset in the project, after which every read follows it; and
 #179 binds columns from several datasets into a single R run by design.
 
-*What is not a protection, named so that nobody comes to rely on it:* a plugin cannot
-currently **enumerate** the project's datasets — `app.data` exposes no list verb, and
-`newDatasetId()` mints ~48 random bits (for merge safety, so two offline peers never
-collide), so ids cannot be guessed. That bounds discovery, never access, and it is a
-side effect of id minting rather than a control anyone designed. Adding a list verb
-removes it and takes no decision with it, because the decision is this section.
+*The incidental limit that used to sit here is gone, and the note stays so the change is
+on record.* Until #211 a plugin could not **enumerate** the project's datasets: `app.data`
+had no list verb, and `newDatasetId()` mints ~48 random bits (for merge safety, so two
+offline peers never collide), so ids could not be guessed. That bounded discovery, never
+access, and it was a side effect of id minting rather than a control anyone designed —
+which is why `app.data.list()` could be added without reopening this decision. It now
+returns `{id, name, rowCount, active}` for every open dataset, and every read verb takes
+an optional `{dataset}` naming any of them.
+
+One read stays narrower, and for a representation reason rather than a trust one:
+`getRows({dataset, includeRowId})` throws. A `__ct_rid` is `sourceIndex * 1e9 + rowNumber`,
+so ids collide across datasets as a rule, and a record that stored a borrowed one would be
+silently remapped to the WRONG row on a dataset re-home. The fix for that is a qualified
+row reference, not a rule about who may ask.
 
 **The per-action variable picker is a convenience**, not an enforcement boundary: it
 decides what gets bound into R for that run. A plugin can read the whole dataset

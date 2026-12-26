@@ -244,10 +244,15 @@
             // The same namespace is on the frame global as `ctStd`, for module-scope code
             // that cannot see `app`; this is the one callers inside a function should use.
             std,
+            // Every read here takes an optional `{dataset}` naming any OPEN dataset, not
+            // just the active one (#211); omit it and you get the active one exactly as
+            // before. `list` is how you learn what names there are. The one limit is
+            // `getRows({dataset, includeRowId})`, which throws — a row id means nothing
+            // outside its own dataset and they collide across them.
             data: makeNamespace('data', [
               'getDataFrame', 'getColumns', 'getRows', 'getVariableMeta',
               'getSelectedVariables', 'getRowCount', 'getTransforms', 'getHistory', 'create',
-              'setActive', 'maxOctetLengths',
+              'setActive', 'maxOctetLengths', 'list',
             ]),
             results: makeNamespace('results', [
               'beginAnalysis', 'endAnalysis',

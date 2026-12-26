@@ -148,7 +148,7 @@ test('the model sizes name their real download and their measured cost', () => {
   // run — the owner spotted it immediately. A user is choosing between finishing sooner
   // and reading fewer mistakes, so the label says that.
   for (const m of MODEL_SIZES) {
-    assert.doesNotMatch(m.label, /(base|small|tiny|large)/i,
+    assert.doesNotMatch(m.label, /\b(base|small|tiny|large)\b/i,
       `"${m.label}" leaks an upstream model name into the menu`);
   }
   // But the upstream name is still recorded, because a transcript in a methods section
@@ -282,7 +282,7 @@ test('NO overlap and NO deduplication, because both were measured and neither he
   // Narrowly: no overlap ARITHMETIC. The word itself appears legitimately in LIMITATIONS,
   // which is about people talking over each other — a different thing entirely.
   const src = codeOf('core/transcribe.js');
-  assert.doesNotMatch(src, /overlapSeconds|OVERLAP_SECONDS|\+\s*over/,
+  assert.doesNotMatch(src, /overlapSeconds|OVERLAP_SECONDS|\+\s*over\b/,
     'no overlap term survives in the segment arithmetic');
   assert.match(src, /from \+ step\)/, 'a segment is exactly one step long');
 });

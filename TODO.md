@@ -3273,6 +3273,92 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#211b — `app.data.*` takes a `{dataset}` selector, and `data.list()` says what there
+      is. BUILT + BROWSER-VERIFIED 2026-12-26.** The verbs, landed on top of the read ledger so
+      every one of them is recorded in the log the moment it is reachable.
+
+      Every read verb now accepts an optional `{dataset}` naming any OPEN dataset:
+      `getColumns`, `getVariableMeta`, `getRows`, `getDataFrame`, `getRowCount`,
+      `getTransforms`, `getHistory`, `getSelectedVariables`, and `maxOctetLengths` (whose
+      selector rides a second argument, because its first is a plain array of names). Omit it
+      and you get the active dataset exactly as before — `#storeNamed(null)` returns
+      `this.active`, so no existing call changes behaviour and no plugin needed editing.
+
+      **`data.list()` is the verb that makes the rest usable.** A plugin could already REACH
+      another dataset — by name through a qualified reference, by id through `setActive` — but
+      had no way to learn either existed, so cross-dataset work was possible only for a plugin
+      told the name by a user through a dialog. Returns `{id, name, rowCount, active}`, frozen
+      copies. Deliberately NOT in `DATA_READ_VERBS`: listing is a question about the project's
+      shape, not a read of any dataset's contents, and attributing it to the active dataset
+      would file a dependency the run does not have.
+
+      **One read stays narrow, for a representation reason rather than a trust one.**
+      `getRows({dataset, includeRowId})` throws. A `__ct_rid` is `sourceIndex * 1e9 +
+      rowNumber`, so dataset A's first source and dataset B's first source both number rows
+      1..N — ids collide across datasets as a RULE, not an edge case. A record storing one
+      declares `rowRefs`, and `rehomeRecord` maps those through a table built for one dataset
+      pair: a borrowed id would not fail to match, it would match the WRONG row and be
+      silently rewritten to it. Nothing can consume a cross-dataset rid today (`setCell` is
+      active-only, collections are scoped, anchors take a caller-supplied subject), so handing
+      one out would be minting an unrepresentable reference. The fix is a qualified row ref,
+      tracked as that rather than papered over with a policy.
+
+      **Three layers, and the bug was in all of them in turn.** The chain is sandbox shim →
+      broker dispatch → `api` → manager, and each link can silently narrow the one below:
+
+      - The `api` bypass (#211, fixed): `this.active.getColumns(o)` over `this.getColumns(o)`.
+      - The DISPATCH bypass, found this session by reading the table after widening the api:
+        `'data.getRowCount': () => data.getRowCount()` — no parameter, so the plugin's selector
+        died before the api could honour it. Same for `getSelectedVariables` and
+        `getTransforms`.
+      - The SHIM, which simply would not have listed `list` at all.
+
+      `test/plugin-data-api-parity.test.mjs` now checks all three as derived properties: no api
+      entry for a dataset-aware method may route through `this.active`; no dispatch entry may
+      be narrower in arity than the api entry it calls; the shim must expose every verb the
+      dispatch answers.
+
+      **A vacuous guard, and the reason it was vacuous.** The dispatch-arity check passed
+      against code that was provably broken. A mangled escape had left
+      `/\x08([A-Za-z]…/` — a literal BACKSPACE byte where `\b` was written — in `apiArity`,
+      which is a valid regex matching nothing, so every name fell through the
+      `aArity === undefined` continue and the offender list was always empty. Caught only
+      because the negative control was run rather than assumed. The guard now asserts BOTH
+      sides are non-empty before comparing them.
+
+      Scanning every touched file for the same damage turned up **two more, pre-existing**, in
+      `test/transcribe.test.mjs` from commit 732ad23: `assert.doesNotMatch(m.label,
+      /\x08(base|small|tiny|large)\x08/i)` and one in the overlap check. A `doesNotMatch`
+      against a regex that cannot match ALWAYS passes, so both have been asserting nothing
+      since they were written. Repaired, and confirmed discriminating (`'Small (fast)'` is
+      caught, `'Faster, less accurate'` is not) — the real labels pass them honestly.
+
+      **Verified in the browser**, from inside a real sandboxed plugin reading a NON-active
+      dataset: `list` sees both with row counts; `getColumns` n=6; `getVariableMeta` returns
+      Weather's `temp,sky` rather than the active dataset's; `getRowCount` 6; `getRows` returns
+      rows with no `__rid`; `maxOctetLengths(['temp'], {dataset})` resolves through the
+      second-argument selector; `getTransforms`/`getHistory`/`getSelectedVariables` all answer
+      for Weather; `includeRowId` refuses and the message explains why; the active dataset is
+      unchanged throughout; and the run's `datasetIds` recorded BOTH datasets off a declared
+      input of one.
+
+      **The class is now detected, and it found two more.** `test/source-control-chars.test.mjs`
+      scans every source file we own for a raw C0 byte (tab/newline/CR excepted), because a
+      mangled escape parses, lints and passes `node --check` — the only thing it breaks is the
+      guard holding it, silently and permanently. Beyond the three already fixed it turned up:
+
+      - `test/chart-layers.test.mjs` — U+0002 where a `2` BACKREFERENCE belonged, in the probe
+        that measures plot width by finding horizontal lines (`y2` equal to `y1`). It matched
+        nothing, so `xs` was empty, `Math.max()` returned -Infinity for both canvases, and *a
+        bigger canvas must not stretch the chart* compared -Infinity to itself. Repaired, plus
+        a length assertion so an empty match set can never read as a measurement again. The
+        behaviour was right all along; the test simply was not checking it.
+      - `plugins/builtin-aggregate/index.js` — U+0001 as a group-key delimiter. Deliberate and
+        correct, but written as a raw byte; now spelled as a unicode escape so it is ASCII on disk.
+
+      `docs/SECURITY.md` updated: the note about enumeration being impossible is now a record
+      of what changed, since the limit it described has been removed on purpose.
+
 - [x] **#211 — the broker RECORDS which datasets a run read, instead of the log DERIVING it
       from what the run declared. BUILT + BROWSER-VERIFIED 2026-12-26.** Groundwork for opening
       `app.data.*` to a dataset selector, done first and deliberately: the verbs are an

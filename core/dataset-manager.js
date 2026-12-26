@@ -875,7 +875,20 @@ export class DatasetManager {
     return this.#target().load(o);
   }
   getDataFrame(o) {
-    return this.active.getDataFrame(o);
+    return this.#storeNamed(o?.dataset).getDataFrame(DatasetManager.#withoutDataset(o));
+  }
+
+  /** Max UTF-8 byte length per string column, for any open dataset (#211). `names` is a
+   * plain array, so the selector rides a trailing options object rather than inside it. */
+  maxOctetLengths(names, o) {
+    const ds = this.#storeNamed(o?.dataset);
+    return ds ? ds.maxOctetLengths(names) : Promise.resolve({});
+  }
+
+  /** Row count of any open dataset (#211). The `rowCount` GETTER stays the active one's —
+   * it is read all over the host as a property and must not grow an argument. */
+  getRowCount(o) {
+    return this.#storeNamed(o?.dataset)?.rowCount ?? 0;
   }
 
   /**
@@ -913,14 +926,40 @@ export class DatasetManager {
   getColumns(o) {
     return this.#storeNamed(o?.dataset).getColumns(DatasetManager.#withoutDataset(o));
   }
+  /**
+   * Rows from any open dataset (#211).
+   *
+   * **`includeRowId` is refused for a dataset other than the active one**, and that is a
+   * representation fact, not caution. A `__ct_rid` is `sourceIndex * 1e9 + rowNumber`
+   * (see data-store.js), so dataset A's first source and dataset B's first source both
+   * number their rows 1..N — ids COLLIDE across datasets as a rule, not as an edge case.
+   * Meanwhile a record that stores one declares `rowRefs`, and the host remaps those
+   * through a map built for one dataset pair (`rehomeRecord`): a borrowed id would not
+   * fail to match, it would match the WRONG row and be silently rewritten to it.
+   *
+   * So the thing being withheld is a reference nothing can interpret — there is no
+   * consumer for a cross-dataset rid today (`setCell` is active-only, collections are
+   * scoped, anchors resolve against a subject the caller supplies). Handing one out would
+   * be minting an unrepresentable reference, and the fix for that is a qualified row ref,
+   * not a rule about who may ask. Loud rather than quietly omitted: a missing `__rid`
+   * reads as `undefined` and lands in a record as one.
+   */
   getRows(o) {
-    return this.active.getRows(o);
+    const name = o?.dataset;
+    if (name && o?.includeRowId) {
+      throw new Error(
+        `getRows: includeRowId is only available for the active dataset — a row id from “${name}” `
+        + 'would collide with the ids of the active dataset, and nothing can tell them apart. '
+        + 'Read the key column you need instead.',
+      );
+    }
+    return this.#storeNamed(name).getRows(DatasetManager.#withoutDataset(o));
   }
   getVariableMeta(o) {
     return this.#storeNamed(o?.dataset)?.getVariableMeta(DatasetManager.#withoutDataset(o)) ?? [];
   }
-  getSelectedVariables() {
-    return this.active?.getSelectedVariables() ?? [];
+  getSelectedVariables(o) {
+    return this.#storeNamed(o?.dataset)?.getSelectedVariables() ?? [];
   }
   setSelectedVariables(n) {
     return this.active.setSelectedVariables(n);
@@ -955,11 +994,11 @@ export class DatasetManager {
   renameVariable(oldName, newName) {
     return this.active.renameVariable(oldName, newName);
   }
-  getTransforms() {
-    return this.active.getTransforms();
+  getTransforms(o) {
+    return this.#storeNamed(o?.dataset).getTransforms();
   }
-  getHistory() {
-    return this.active?.getHistory() ?? { applied: [], future: [] };
+  getHistory(o) {
+    return this.#storeNamed(o?.dataset)?.getHistory() ?? { applied: [], future: [] };
   }
   rewindTo(n) {
     return this.active.rewindTo(n);
@@ -1013,11 +1052,23 @@ export class DatasetManager {
 
   // --- plugin-facing surfaces ------------------------------------------------
 
-  /** `app.data` — the read API, delegating to the active dataset, plus `create`
-   * (emit a derived dataset). */
+  /**
+   * `app.data` — the read API, plus `create` (emit a derived dataset).
+   *
+   * **Every read delegates to the METHOD of the same name on this class, never to
+   * `this.active.<name>`** (#211). The methods resolve `o.dataset`; `this.active` cannot,
+   * and silently answers from the wrong dataset when handed a selector it does not
+   * understand. Two entries here did exactly that between #179 and #211 and returned
+   * confident wrong answers for the whole of it — see `getColumns` below.
+   *
+   * The rule is enforced by `test/plugin-data-api-parity.test.mjs`, derived from the
+   * source rather than from a list, so the next method to gain a selector is covered the
+   * day it does. Omitting the selector is unchanged in every case: `#storeNamed(null)`
+   * returns the active dataset, which is what all of this did before.
+   */
   get api() {
     return Object.freeze({
-      getDataFrame: (o) => this.active.getDataFrame(o),
+      getDataFrame: (o) => this.getDataFrame(o),
       // `this.getColumns`, NOT `this.active.getColumns` — the manager's own method honours
       // `o.dataset` and the active store cannot (#179, repaired #211). The bypass made the
       // cross-dataset read a SILENT wrong answer rather than an error: the selector was
@@ -1031,24 +1082,25 @@ export class DatasetManager {
       getColumns: (o) => this.getColumns(o),
       /** A window of rows as objects (LIMIT/OFFSET), optionally with each row's
        * stable id as `__rid` — for workspaces that reference rows (e.g. CAQDAS
-       * coding attaches to row + span). */
-      getRows: (o) => (this.active ? this.active.getRows(o) : Promise.resolve([])),
+       * coding attaches to row + span). `includeRowId` is active-dataset-only; see
+       * {@link DatasetManager#getRows} for why that is a representation limit. */
+      getRows: (o) => (this.active ? this.getRows(o) : Promise.resolve([])),
       // Same bypass, worse failure: asked for another dataset's variables this returned the
       // ACTIVE dataset's, and `#withQualifiedMeta` then relabelled them under the other
       // dataset's name — inventing variables that do not exist there, carrying the wrong
       // labels and the wrong designated missing codes into the run.
       getVariableMeta: (o) => this.getVariableMeta(o) ?? [],
-      getSelectedVariables: () => this.active?.getSelectedVariables() ?? [],
-      getRowCount: () => this.rowCount,
+      getSelectedVariables: (o) => this.getSelectedVariables(o),
+      getRowCount: (o) => this.getRowCount(o),
       /** Max UTF-8 byte length per (string) column — for a codec sizing fixed-width
        * string fields (e.g. ReadStat .sav/.dta export). */
-      maxOctetLengths: (names) => (this.active ? this.active.maxOctetLengths(names) : Promise.resolve({})),
-      /** The active dataset's data transforms (data-only; for library/pull). */
-      getTransforms: () => this.active?.getTransforms() ?? [],
+      maxOctetLengths: (names, o) => this.maxOctetLengths(names, o),
+      /** A dataset's data transforms (data-only; for library/pull). */
+      getTransforms: (o) => this.getTransforms(o),
       /** The full ordered operation log ({applied, future}) — load/append/join +
        * data transforms in true order. Lets export-to-syntax emit a faithful,
        * ordered script (the loads in their right place, not just a stub). */
-      getHistory: () => this.getHistory(),
+      getHistory: (o) => this.getHistory(o),
       onDataChanged: (fn) => this.#bus.on(CoreEvents.DATA_CHANGED, fn),
       onSelectionChanged: (fn) => this.#bus.on(CoreEvents.SELECTION_CHANGED, fn),
       /** Emit a derived dataset (e.g. bootstrap resamples, a filtered subset) as a
@@ -1061,6 +1113,24 @@ export class DatasetManager {
       /** Make a dataset active — for an importer that creates a dataset and then wants
        * to switch to it after attaching workspace state (#139). No-op for a bad id. */
       setActive: (id) => this.setActive(id),
+      /**
+       * Every open dataset: `{id, name, rowCount, active}` (#211).
+       *
+       * The verb that makes the rest of this namespace usable. A plugin could already
+       * REACH another dataset — by name through a qualified reference, or by id through
+       * `setActive` — but it had no way to learn that either existed, so cross-dataset
+       * work was only possible for a plugin told the name by a user through a dialog.
+       *
+       * This is a disclosure change and was taken deliberately: see docs/SECURITY.md,
+       * *Activated plugins are trusted with the project's data*, which already states the
+       * grant as the whole project. What it removes is an incidental limit, not a control
+       * — ids are ~48 random bits for merge safety, and unguessability was never a policy
+       * anyone chose.
+       *
+       * A copy, not the live array: `list()` rebuilds per call, and a frozen row stops a
+       * plugin mutating the name the host will show.
+       */
+      list: () => this.list().map((d) => Object.freeze({ ...d })),
     });
   }
 

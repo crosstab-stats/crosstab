@@ -85,8 +85,18 @@ const DATA_READ_VERBS = Object.freeze([
  * @returns {Set<string>}
  */
 export function datasetsTouched(args) {
-  const first = Array.isArray(args) && args.length ? args[0] : null;
-  const opts = first && typeof first === 'object' && !Array.isArray(first) ? first : null;
+  // EVERY argument, not just the first. `maxOctetLengths(names, opts)` carries its
+  // selector second because its first argument is a plain array of names — and a scanner
+  // that only looked at `args[0]` would record the ACTIVE dataset for a read of another
+  // one, which is a confident wrong entry in the provenance rather than a missing one.
+  // Scanning for the shape instead of per-verb positions means a verb that grows a
+  // selector later is covered without this function being told.
+  const all = Array.isArray(args) ? args : [];
+  let opts = null;
+  for (const a of all) {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) continue;
+    if ('dataset' in a || 'variables' in a) { opts = a; break; }
+  }
   const base = opts && opts.dataset ? String(opts.dataset) : '';
   const vars = opts && Array.isArray(opts.variables) ? opts.variables : null;
   const out = new Set();
@@ -1051,13 +1061,22 @@ function buildDispatch({ data, results, webr, ui, web, pluginId }) {
     'data.getColumns': (opts) => data.getColumns(opts),
     'data.getRows': (opts) => data.getRows(opts),
     'data.getVariableMeta': (opts) => data.getVariableMeta(opts),
-    'data.maxOctetLengths': (names) => data.maxOctetLengths(names),
-    'data.getSelectedVariables': () => data.getSelectedVariables(),
-    'data.getRowCount': () => data.getRowCount(),
-    'data.getTransforms': () => data.getTransforms(),
-    'data.getHistory': () => data.getHistory(),
+    'data.maxOctetLengths': (names, opts) => data.maxOctetLengths(names, opts),
+    // All three take the `{dataset}` selector their api entry accepts (#211). Declared
+    // with no parameter they SWALLOWED it — the same defect as the api bypass one layer
+    // down, and silent in the same way: the plugin asks for another dataset and is handed
+    // the active one. `test/plugin-data-api-parity.test.mjs` now checks this layer too.
+    'data.getSelectedVariables': (opts) => data.getSelectedVariables(opts),
+    'data.getRowCount': (opts) => data.getRowCount(opts),
+    'data.getTransforms': (opts) => data.getTransforms(opts),
+    'data.getHistory': (opts) => data.getHistory(opts),
     'data.create': (dataset) => data.create(dataset),
     'data.setActive': (id) => data.setActive(id),
+    // Enumeration (#211). NOT in DATA_READ_VERBS below: listing is a question about the
+    // project's shape, not a read of any dataset's contents, so attributing it to the
+    // active dataset would file a dependency the run does not have. The reads that follow
+    // a list are recorded on their own.
+    'data.list': () => data.list(),
 
     'results.appendTable': (d, opts) => results.appendTable(d, opts),
     'results.appendPlot': (s, opts) => results.appendPlot(s, opts),

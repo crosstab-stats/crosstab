@@ -86,6 +86,17 @@ test('a non-options first argument has no selector (maxOctetLengths takes an arr
   assert.deepEqual(touched('Matches'), ['']);
 });
 
+test('the selector is found wherever it sits, not only in the first argument', () => {
+  // `maxOctetLengths(names, {dataset})` carries it second, because its first argument is a
+  // plain array. A scanner that looked only at `args[0]` would record the ACTIVE dataset
+  // for a read of another one — a confident wrong entry in the provenance, which is worse
+  // than a missing one: it names a dependency the run does not have and hides the one it
+  // does. Matched by SHAPE so a verb that grows a selector later needs no change here.
+  assert.deepEqual(touched(['temp'], { dataset: 'Weather' }), ['Weather']);
+  assert.deepEqual(touched(['temp'], {}), ['']);
+  assert.deepEqual(touched(['temp']), ['']);
+});
+
 // =============================================================================
 // The ledger itself
 // =============================================================================

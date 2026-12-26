@@ -532,7 +532,14 @@ test('the canvas is separate from the chart: resizing one does not resize the ot
   // area of a chart on a huge canvas is the plot area of one on a small canvas; what
   // changed is how much empty room surrounds it.
   const plotWidth = (svg) => {
-    const xs = [...svg.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2=""/g)].map((m) => +m[3] - +m[1]);
+    // `y2="\2"` back-references y1: a horizontal line, which is what the plot frame and the
+    // gridlines are. That backslash was once a raw U+0002 byte (a mangled escape), making
+    // this a valid regex that matched nothing — so `xs` was empty, `Math.max()` returned
+    // -Infinity for both canvases, and the assertion below compared -Infinity to itself and
+    // passed for as long as it existed. Hence the length check: `Math.max()` of nothing is
+    // not a measurement, and a comparison of two non-measurements is not a test.
+    const xs = [...svg.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2"/g)].map((m) => +m[3] - +m[1]);
+    assert.ok(xs.length > 0, 'found no horizontal lines to measure — the probe stopped matching');
     return Math.round(Math.max(...xs));
   };
   const normal = renderChart(MODEL, defaultView(MODEL));

@@ -95,6 +95,71 @@ test('getColumns and getVariableMeta delegate to the manager, by name', () => {
   assert.match(api, /getVariableMeta:\s*\(o\)\s*=>\s*this\.getVariableMeta\(o\)/);
 });
 
+// =============================================================================
+// The layer above: the broker's dispatch table
+// =============================================================================
+//
+// The same defect, one layer up and found the same way. `app.data.getRowCount` grew a
+// `{dataset}` parameter while its dispatch entry stayed `() => data.getRowCount()` — so
+// the plugin's selector was dropped before the api ever saw it, and the answer came back
+// confidently from the active dataset. A chain is only as wide as its narrowest link, and
+// there are three links here (sandbox shim → dispatch → api → manager).
+
+const BROKER = stripComments(readFileSync('core/plugin-broker.js', 'utf8'));
+
+/** Arity of each `name: (params) => …` entry in the api block. */
+function apiArity() {
+  const out = new Map();
+  for (const m of apiBlock().matchAll(/\b([A-Za-z][A-Za-z0-9_]*):\s*\(([^)]*)\)\s*=>/g)) {
+    out.set(m[1], m[2].trim() ? m[2].split(',').length : 0);
+  }
+  return out;
+}
+
+/** Arity of each `'data.name': (params) => …` entry in the dispatch table. */
+function dispatchArity() {
+  const out = new Map();
+  for (const m of BROKER.matchAll(/'data\.([A-Za-z][A-Za-z0-9_]*)':\s*\(([^)]*)\)\s*=>/g)) {
+    out.set(m[1], m[2].trim() ? m[2].split(',').length : 0);
+  }
+  return out;
+}
+
+test('no dispatch entry is narrower than the api entry it calls', () => {
+  const api = apiArity();
+  const dispatch = dispatchArity();
+  // BOTH sides asserted non-empty. This guard was vacuous when first written: a mangled
+  // escape put a literal BACKSPACE byte where a word boundary belonged in `apiArity`'s
+  // regex — valid, and matching nothing — so every name fell through the
+  // `aArity === undefined` continue and `narrow` was always empty. A comparison between
+  // two sets is only a test while both sets have members in them.
+  assert.ok(dispatch.size >= 8, `expected the data.* dispatch table, found ${dispatch.size} entries`);
+  assert.ok(api.size >= 8, `expected the api read surface, found ${api.size} entries`);
+  const narrow = [];
+  for (const [name, dArity] of dispatch) {
+    const aArity = api.get(name);
+    if (aArity === undefined) continue; // dispatched but not an api read (e.g. list wrappers)
+    if (dArity < aArity) narrow.push(`data.${name}: dispatch takes ${dArity}, api takes ${aArity}`);
+  }
+  assert.deepEqual(narrow, [],
+    'these drop an argument the plugin passed before the api can honour it');
+});
+
+test('the sandbox shim exposes every data verb the dispatch answers', () => {
+  // The third link. A verb the broker answers but the shim does not list is unreachable,
+  // and one the shim lists but the broker does not answer throws at the far end — both are
+  // silent until someone calls it.
+  const shim = readFileSync('plugin-host.html', 'utf8');
+  const block = /data:\s*makeNamespace\('data',\s*\[([\s\S]*?)\]\)/.exec(shim);
+  assert.ok(block, 'the sandbox data namespace moved; this guard needs re-pointing');
+  const exposed = new Set([...block[1].matchAll(/'([A-Za-z][A-Za-z0-9_]*)'/g)].map((m) => m[1]));
+  const answered = new Set(dispatchArity().keys());
+  // Zero-arg dispatch entries are matched by the arrow regex above only when written with
+  // parens, which every entry is; anything missing here is a real asymmetry.
+  const missing = [...answered].filter((v) => !exposed.has(v));
+  assert.deepEqual(missing, [], 'the broker answers these but no plugin can call them');
+});
+
 test('NEGATIVE CONTROL: the guard fires on the code it was written against', () => {
   // The exact shape of the bug, fed to the same matcher. Without this the test above could
   // be passing because the regex never matches anything, which is how a guard quietly stops
@@ -115,4 +180,13 @@ test('NEGATIVE CONTROL: the guard fires on the code it was written against', () 
   }
   assert.deepEqual(found, ['getColumns', 'getVariableMeta'],
     'the guard must reject the bypass it was written to catch');
+
+  // …and the dispatch half, which is the shape that actually shipped in this session:
+  // an api entry that grew a selector over a dispatch entry that never passed one.
+  const narrowDispatch = "'data.getRowCount': () => data.getRowCount(),";
+  const dm = /'data\.([A-Za-z][A-Za-z0-9_]*)':\s*\(([^)]*)\)\s*=>/.exec(narrowDispatch);
+  assert.ok(dm, 'the dispatch matcher failed to find the entry at all');
+  const dArity = dm[2].trim() ? dm[2].split(',').length : 0;
+  assert.equal(dArity, 0, 'the broken shape takes no argument');
+  assert.ok(dArity < 1, 'and so is narrower than an api entry taking one');
 });
