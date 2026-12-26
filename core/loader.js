@@ -930,6 +930,17 @@ export class PluginLoader {
     this.#plugins.get(id)?.broker.clearActiveInputs();
   }
 
+  /** Open a plugin's read ledger for a run about to start (#211). */
+  beginReads(id) {
+    this.#plugins.get(id)?.broker.beginReads();
+  }
+
+  /** Dataset ids that plugin read since {@link PluginLoader#beginReads}; closes the ledger.
+   * `[]` for a plugin that is no longer loaded -- the run is over either way. */
+  takeReads(id) {
+    return this.#plugins.get(id)?.broker.takeReads() ?? [];
+  }
+
   /** Set a loaded plugin's host-tracked output attribution ("Name · origin"), so
    * any output it appends outside an analysis bracket is still traceable (#106).
    * The origin is owned by the plugin manager, hence set here post-load. */

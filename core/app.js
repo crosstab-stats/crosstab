@@ -711,6 +711,18 @@ export async function boot(mounts) {
     exporters: exporters.api,
     outputExporters: outputExporters.api,
     web: webService,
+    // Host-only, and never added to the broker's verb allowlist -- the allowlist is the
+    // plugin boundary, so a service the dispatch table does not name is unreachable from a
+    // sandbox. It exists so the broker's read ledger (#211) can resolve what a plugin just
+    // read to a stable dataset ID at the moment of the read.
+    //
+    // Ids rather than names because the analysis log is id-keyed: a name is what a script
+    // quotes and a user renames, an id is what survives that. See `datasetIdForName` for
+    // why the translation between the two has exactly one owner.
+    datasetRef: {
+      activeId: () => datasets.activeId ?? null,
+      idForName: (name) => datasets.idForName(name),
+    },
   };
   // `plugins` (the manager) owns the persisted web-access grants; it's created
   // below but the loader needs the consent gate now, so the gate closes over it.

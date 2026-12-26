@@ -123,6 +123,13 @@ wrong answer that had to be retracted later.
   the fixtures sit on the same side of the thing it decides. A library API that *looks* like
   it does something is not evidence that it does — read its implementation or prove it
   behaviourally.
+- **A test double must never be more capable than the real thing.** A stub that honours an
+  option the production surface silently drops proves the caller builds a correct request and
+  nothing about whether anyone honours it — the suite goes green over a feature that has
+  never once worked (#211: every cross-dataset column read a plugin made returned `{}` for
+  two years, under a passing test). Where a double is all that stands between a test and
+  the host, the wiring is unproven until the app has run it. Prefer a guard on the
+  PROPERTY, derived from the source, over one on today's instance of it.
 - **An assertion that something is ABSENT from source must read comment-stripped code.** A
   guard written against raw text matches the doc comment explaining why the thing is absent.
   This has happened repeatedly. Prefer matching a definition (`/name\s*[=:]/`) over a mention.

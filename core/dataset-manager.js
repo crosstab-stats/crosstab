@@ -138,6 +138,34 @@ function newDatasetId() {
   return (r[0] % 0x1000000) * 0x1000000 + (r[1] % 0x1000000) + 2;
 }
 
+/**
+ * The id of the open dataset called `name`, or null if no open dataset has that name.
+ *
+ * **One owner for name -> id**, because there were two. `#storeNamed` below resolves a name
+ * to a STORE, for a read that reaches across datasets (#179); `PluginActions#parentDatasets`
+ * resolved the same name to an ID, for the provenance that read is recorded under. The read
+ * path is name-keyed (a qualified reference quotes a name, and a script has to stay readable)
+ * while the log is id-keyed (ids outlive a rename, which is the whole reason the log stores
+ * them) -- so the translation between the two is precisely the rule that must not fork. Two
+ * copies of it is how a read and the record of that read come to disagree about which dataset
+ * they meant.
+ *
+ * Exact match first, then case-insensitive: the picker writes the name as the user typed it,
+ * and a hand-edited script may not.
+ *
+ * @param {Array<{id: number|string, name: string}>} list - as returned by {@link DatasetManager#list}
+ * @param {string|null|undefined} name
+ * @returns {number|string|null}
+ */
+export function datasetIdForName(list, name) {
+  if (name == null || name === '') return null;
+  const want = String(name).trim();
+  const all = Array.isArray(list) ? list : [];
+  const hit = all.find((d) => String(d.name).trim() === want)
+    ?? all.find((d) => String(d.name).trim().toLowerCase() === want.toLowerCase());
+  return hit ? hit.id : null;
+}
+
 const collAdd = (id, name) => ({ target: `coll/ds:${id}`, owner: 'core', type: 'addDataset', payload: { id, name } });
 const collRename = (id, name) => ({ target: `coll/ds:${id}`, owner: 'core', type: 'renameDataset', payload: { id, name } });
 const collRemove = (id) => ({ target: `coll/ds:${id}`, owner: 'core', type: 'removeDataset', payload: { id } });
@@ -228,6 +256,11 @@ export class DatasetManager {
   /** @returns {number|null} */
   get activeId() {
     return this.#activeId;
+  }
+
+  /** The id of the open dataset called `name`, or null. @see datasetIdForName */
+  idForName(name) {
+    return datasetIdForName(this.#collection(), name);
   }
 
   /** All open datasets (live {@link DataStore}s), in the collection's order. */
@@ -859,9 +892,9 @@ export class DatasetManager {
   #storeNamed(name) {
     if (name == null || name === '') return this.active;
     const want = String(name).trim();
-    const hit = this.#collection().find((c) => String(c.name).trim() === want)
-      ?? this.#collection().find((c) => String(c.name).trim().toLowerCase() === want.toLowerCase());
-    const ds = hit && this.#datasets.get(hit.id);
+    // Resolved through the shared rule, not a second copy of it -- see datasetIdForName.
+    const id = datasetIdForName(this.#collection(), want);
+    const ds = id == null ? null : this.#datasets.get(id);
     if (!ds) {
       const have = this.#collection().map((c) => `"${c.name}"`).join(', ');
       throw new Error(`no open dataset called “${want}”${have ? ` — this project has ${have}.` : '.'}`);
@@ -985,12 +1018,26 @@ export class DatasetManager {
   get api() {
     return Object.freeze({
       getDataFrame: (o) => this.active.getDataFrame(o),
-      getColumns: (o) => this.active.getColumns(o),
+      // `this.getColumns`, NOT `this.active.getColumns` — the manager's own method honours
+      // `o.dataset` and the active store cannot (#179, repaired #211). The bypass made the
+      // cross-dataset read a SILENT wrong answer rather than an error: the selector was
+      // dropped, the active store was asked for a column it does not have, and the plugin
+      // got `{}` back. `#columnsAcross` in the broker has been building correct per-dataset
+      // requests and handing them to a surface that ignored them.
+      //
+      // Found by running it. The unit test covering `#columnsAcross` stubs `getColumns`
+      // with a dataset-aware fake, so the grouping was proved against a double more capable
+      // than the real thing — which is how a green suite sat on top of this.
+      getColumns: (o) => this.getColumns(o),
       /** A window of rows as objects (LIMIT/OFFSET), optionally with each row's
        * stable id as `__rid` — for workspaces that reference rows (e.g. CAQDAS
        * coding attaches to row + span). */
       getRows: (o) => (this.active ? this.active.getRows(o) : Promise.resolve([])),
-      getVariableMeta: (o) => this.active?.getVariableMeta(o) ?? [],
+      // Same bypass, worse failure: asked for another dataset's variables this returned the
+      // ACTIVE dataset's, and `#withQualifiedMeta` then relabelled them under the other
+      // dataset's name — inventing variables that do not exist there, carrying the wrong
+      // labels and the wrong designated missing codes into the run.
+      getVariableMeta: (o) => this.getVariableMeta(o) ?? [],
       getSelectedVariables: () => this.active?.getSelectedVariables() ?? [],
       getRowCount: () => this.rowCount,
       /** Max UTF-8 byte length per (string) column — for a codec sizing fixed-width

@@ -260,11 +260,33 @@ test('a cross-dataset analysis is invalidated by a re-import of EITHER parent', 
   assert.deepEqual(log.entries().map((e) => e.label), ['own']);
 });
 
-test('the parent list is ids, so it survives a rename', () => {
-  // Matched by `clearFor` against a dataset id; a renamed dataset is still the same data.
+test('the parent list is ids, so it survives a rename', async () => {
+  // Behaviourally, not by spelling: the lookup itself moved to `datasetIdForName` in #211,
+  // so that the broker's read ledger and this list cannot come to disagree about which
+  // dataset a name meant. What is being defended did not move — a renamed dataset is the
+  // same data, and `clearFor` has to still find it.
+  const { datasetIdForName } = await import('../core/dataset-manager.js');
+  const { AnalysisLog } = await import('../core/analysis-log.js');
+  const { ProjectLog } = await import('../core/project-log.js');
+
+  const before = [{ id: 42, name: 'Wave 2' }, { id: 1, name: 'Main' }];
+  const recorded = ['1', String(datasetIdForName(before, 'Wave 2'))];
+  assert.deepEqual(recorded, ['1', '42'], 'what gets stored is the id, never the name');
+
+  // …and now the user renames it. The entry is untouched, and still invalidates.
+  const log = new AnalysisLog(null, new ProjectLog());
+  log.record({ runId: 'b', pluginId: 'p', run: 'x', label: 'spanning', inputs: {}, at: 0, datasetId: 1, datasetIds: recorded });
+  const after = [{ id: 42, name: 'Wave Two' }, { id: 1, name: 'Main' }];
+  assert.equal(datasetIdForName(after, 'Wave Two'), 42, 'same dataset, new name, same id');
+  log.clearFor(42);
+  assert.deepEqual(log.entries(), [], 'a re-import of the renamed parent still clears it');
+
+  // The call shape, so the delegation cannot quietly be replaced by a second copy of the
+  // rule. A call with its arguments, not a mention — prose about the function would match
+  // a bare name.
   const src = readFileSync('core/plugin-actions.js', 'utf8');
   const start = src.indexOf('#parentDatasets(inputs, specs) {');
   const fn = src.slice(start, src.indexOf('@see the disclosure note', start));
-  assert.match(fn, /hit \? hit\.id : null/);
+  assert.match(fn, /datasetIdForName\(list, name\)/, 'resolves through the one shared rule');
   assert.match(fn, /named\.length < 2\) return \{\}/, 'an ordinary run records no extra field');
 });

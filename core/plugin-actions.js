@@ -19,6 +19,7 @@
 import { pickFile } from './pick-file.js';
 import { CoreEvents } from './event-bus.js';
 import { datasetsNamed, parseVarRef } from './var-ref.js';
+import { datasetIdForName } from './dataset-manager.js';
 import { registerRemoteChartKind, unregisterChartKind } from './chart-renderer.js';
 import { newOpId } from './merge.js';
 import { collectR } from './r-capture.js';
@@ -449,7 +450,7 @@ export class PluginActions {
       // output blocks (the tail it's about to append).
       outputMark: this.#results.getModel ? this.#results.getModel().length : 0,
     };
-    const ok = await this.#execute(entry);
+    const ok = await this.#execute(entry, { live: true });
     if (ok) this.#analysisLog?.record(entry);
   }
 
@@ -459,10 +460,19 @@ export class PluginActions {
    * Returns true on success (so the caller can decide whether to log it). Shared by
    * {@link PluginActions#run} and {@link PluginActions#replay} so a replayed analysis
    * is framed identically to a live one.
+   *
+   * `live` marks the three callers that go on to `record()` this entry, and gates the one
+   * thing that must not happen on a replay: writing the read ledger back onto `e`. A replay
+   * is handed the STORED entry object, so a mutation there edits saved provenance in place
+   * — and a replay runs against whatever is active NOW, which need not be what the run read
+   * when it was real. That is the history-that-lies failure, written by the very mechanism
+   * meant to prevent it.
+   *
    * @param {import('./analysis-log.js').AnalysisEntry} e
+   * @param {{live?: boolean}} [opts]
    * @returns {Promise<boolean>}
    */
-  async #execute(e) {
+  async #execute(e, { live = false } = {}) {
     // Stable identity for this run + the output it is about to append. Minted here (a
     // live run has none yet; a replay carries its stored runId), so record() and the
     // output blocks share ONE id — output is then removed by identity, not position.
@@ -503,6 +513,13 @@ export class PluginActions {
         this.#loader.setActiveInputs(e.pluginId, toInjectInputs(e.specs || [], e.inputs), {
           keepMissing: !!e.keepMissing,
         });
+        // Opened immediately before the invoke and drained unconditionally below, so the
+        // window is exactly this run (#211). A workspace plugin reads data outside any run —
+        // that traffic belongs to no analysis and must not land on whichever one follows it.
+        // Optional call, like `assignRun` below: provenance must never be the thing that
+        // takes a run down. A loader without the ledger degrades to the inputs-derived
+        // answer this augments, which is what every run had before #211.
+        this.#loader.beginReads?.(e.pluginId);
         await this.#loader.invoke(e.pluginId, e.run, [e.inputs]);
       }
       ok = true;
@@ -526,6 +543,10 @@ export class PluginActions {
         if (got.dropped) e.rSourceDropped = got.dropped;
       }
     }
+    // Drained unconditionally — a failed or replayed run would otherwise leave the ledger
+    // open, and the next run would inherit its reads.
+    const read = e.host ? [] : (this.#loader.takeReads?.(e.pluginId) ?? []);
+    if (ok && live) this.#recordReads(e, read);
     // A run that reached across datasets says so, in the output (#179).
     //
     // The host will not decide whether those variables are related — that is the plugin's
@@ -541,6 +562,30 @@ export class PluginActions {
   }
 
   /**
+   * Fold the datasets this run ACTUALLY read into its provenance (#211).
+   *
+   * A union, never a replacement. `#parentDatasets` below answers from the declared inputs
+   * before the run — the only answer available at that point, and the right one for every
+   * run that reads what it declared. This adds what the run turned out to touch. Each covers
+   * a case the other cannot: a declared input the plugin never read still belongs (the user
+   * chose it, and the entry replays with it), while an imperative read of an undeclared
+   * dataset is invisible to the declaration.
+   *
+   * Still absent for the ordinary single-dataset run, so the saved shape of the thousands of
+   * entries where `datasetId` already says everything does not change.
+   *
+   * @param {import('./analysis-log.js').AnalysisEntry} e
+   * @param {string[]} read - dataset ids from the broker's ledger
+   */
+  #recordReads(e, read) {
+    const ids = new Set();
+    if (e.datasetId != null) ids.add(String(e.datasetId));
+    for (const id of e.datasetIds ?? []) if (id != null) ids.add(String(id));
+    for (const id of read) if (id != null) ids.add(String(id));
+    if (ids.size > 1) e.datasetIds = [...ids];
+  }
+
+  /**
    * The ids of every dataset a run READ (#179), as `{datasetIds}` — or nothing at all for the
    * ordinary single-dataset run, where `datasetId` already says everything and an extra field
    * would only bloat every saved project.
@@ -552,12 +597,12 @@ export class PluginActions {
     const named = datasetsNamed(inputs || {}, specs || []);
     if (named.length < 2) return {};
     const list = this.#dataStore?.list?.() ?? [];
-    const idOf = (name) => {
-      if (name == null) return this.#dataStore?.activeId ?? null;
-      const hit = list.find((d) => String(d.name).trim() === String(name).trim())
-        ?? list.find((d) => String(d.name).trim().toLowerCase() === String(name).trim().toLowerCase());
-      return hit ? hit.id : null;
-    };
+    // The shared name→id rule, not a second copy of it: the broker's ledger resolves the
+    // same names through the same function, and two matching rules is how a read and the
+    // record of that read come to disagree. See `datasetIdForName`.
+    const idOf = (name) => (name == null
+      ? this.#dataStore?.activeId ?? null
+      : datasetIdForName(list, name));
     const ids = [...new Set(named.map(idOf).filter((x) => x != null).map(String))];
     return ids.length > 1 ? { datasetIds: ids } : {};
   }
@@ -651,7 +696,7 @@ export class PluginActions {
       ...this.#parentDatasets(inputs, []),
       outputMark: this.#results.getModel ? this.#results.getModel().length : 0,
     };
-    const ok = await this.#execute(entry);
+    const ok = await this.#execute(entry, { live: true });
     if (ok) this.#analysisLog?.record(entry);
     // The runId, not just success: a host action that PRODUCES data needs to stamp the
     // data with the run that made it (#160), and `#execute` is where the id is minted.
@@ -713,7 +758,7 @@ export class PluginActions {
       ...this.#parentDatasets(gathered, specs),
       outputMark: this.#results.getModel ? this.#results.getModel().length : 0,
     };
-    const ok = await this.#execute(entry);
+    const ok = await this.#execute(entry, { live: true });
     if (ok) this.#analysisLog?.record(entry);
     return { ok };
   }
@@ -914,7 +959,10 @@ export class PluginActions {
           appliedLen = acc.length;
         }
         // eslint-disable-next-line no-await-in-loop -- analyses run in script order
-        await this.#execute(entry);
+        // `live`: these entries REPLACE the log at the end of this method, so they are
+        // records of runs that just happened rather than replays of runs that already
+        // carry provenance — the one replay-shaped path where writing the ledger is right.
+        await this.#execute(entry, { live: true });
         entries.push(entry);
       }
       // Leave this dataset at its final state before moving to the next.

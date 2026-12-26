@@ -3273,6 +3273,71 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#211 — the broker RECORDS which datasets a run read, instead of the log DERIVING it
+      from what the run declared. BUILT + BROWSER-VERIFIED 2026-12-26.** Groundwork for opening
+      `app.data.*` to a dataset selector, done first and deliberately: the verbs are an
+      afternoon, and shipping them before this would have shipped a hole in the audit trail.
+
+      **The problem.** `datasetIds` (#179) was computed by `#parentDatasets` from a run's
+      DECLARED inputs. That is right for every run that reads what it declares, and silently
+      short for any run that reaches for a dataset imperatively — and short is the bad kind of
+      wrong: `clearFor` never invalidates the omitted parent, so a destructive re-import leaves
+      the analysis standing, still showing numbers it can no longer support, with nothing in the
+      project saying so.
+
+      **The fix is a ledger at the chokepoint.** Every `data.*` read passes through the broker's
+      dispatch, so the broker wraps all nine read verbs (`core/plugin-broker.js`), resolves what
+      each call touched to a stable dataset id AT THE READ, and hands the set to
+      `PluginActions#recordReads`, which unions it with the declared answer. Union, not
+      replacement — a declared input the plugin never read still belongs to the entry, and an
+      imperative read of an undeclared dataset is invisible to the declaration. An ordinary
+      single-dataset run still records no `datasetIds` at all, so the saved shape of existing
+      projects does not change.
+
+      Three decisions worth keeping:
+
+      - **Resolved at the read, not at record time.** A plugin may call `data.setActive`
+        between two reads; "the active one" resolved afterwards would name the second dataset
+        for both — losing the first and inventing a dependency on the second.
+      - **Ids, through one shared rule.** The read path is name-keyed (a qualified reference
+        quotes a name) and the log is id-keyed (ids outlive a rename), so the translation
+        between them is exactly what must not fork. `datasetIdForName` in
+        `core/dataset-manager.js` is now the single owner; `#parentDatasets` was a second copy
+        and now calls it.
+      - **Never written on a replay.** A replay is handed the STORED entry object, so a
+        mutation edits saved provenance in place — and a replay runs against whatever is active
+        now. `#execute(e, {live})` gates it; `replayScript` is the one replay-shaped path that
+        IS live, because its entries replace the log.
+
+      **The bug this found, which is the real argument for running the app.** The negative
+      control (a plugin declaring one dataset and reading two) recorded both ids, but its
+      output read `other=` — empty. `DatasetManager`'s plugin-facing `api` delegated to
+      `this.active.getColumns(o)` while the manager's own `getColumns(o)` honours `o.dataset`,
+      so the selector was dropped one layer below the broker. Two silent failures since #179:
+
+      - `getColumns({dataset:'Weather', variables:['temp']})` → `{}`. `#columnsAcross` had been
+        building correct per-dataset requests and handing them to a surface that ignored them.
+      - `getVariableMeta({dataset:'Weather'})` → the ACTIVE dataset's variables, which
+        `#withQualifiedMeta` then relabelled under Weather's name — inventing variables that do
+        not exist there, with the wrong labels and the wrong designated missing codes.
+
+      **Why a green suite sat on top of it:** the unit test for `#columnsAcross` stubs
+      `getColumns` with a dataset-aware fake, so the grouping was proved against a double MORE
+      CAPABLE than the real surface. `test/plugin-data-api-parity.test.mjs` now guards the
+      property rather than the instance — it reads which methods are dataset-aware off the
+      source (`#storeNamed(o?.dataset)`) and fails if any api entry for one of them routes
+      through `this.active`, so the next method to gain a selector is covered the day it does.
+
+      **Verified in the browser** (two datasets, Matches + Weather): ordinary run records no
+      `datasetIds`; declared cross-dataset run records both; an authored probe plugin declaring
+      only `vars:['shots']` and reading `Weather:temp` imperatively records both AND now
+      actually receives the column; a replay with a different dataset active leaves every
+      entry's provenance untouched.
+
+      **Security:** none of this widened the trust boundary — `docs/SECURITY.md` was corrected
+      first (*"Activated plugins are trusted with the project's data"*), because the narrow
+      claim it replaced had already been false since `app.data.setActive` entered the allowlist.
+
 - [x] **Econometrics parity with an undergraduate text — nine items, all shipped
       (owner, 2026-12-17). DONE.** The owner supplied the companion files for Mark V.
       Siegler's *Introduction to Data Analysis and Econometrics* (W. W. Norton) and asked

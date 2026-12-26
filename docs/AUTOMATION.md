@@ -493,6 +493,15 @@ Coding tab is opened, because that is where `pendingImport` resolves.
 - **Anything needing a device's own browser** — in particular, an environment with no access
   to a running Chrome cannot verify a UI change here at all. The test suite is pure Node and
   cannot see render bugs, dialog behaviour, WebR, or DuckDB.
+- **Whether a test double still resembles the thing it stands in for.** The suite cannot
+  compare a stub against the real surface, so a double that is MORE capable than production
+  turns a green run into evidence of nothing. #211 found a two-year-old one: the unit test for
+  the broker's `#columnsAcross` stubbed `getColumns` with a dataset-aware fake, while the real
+  `app.data.getColumns` dropped the selector and answered from the active dataset — so every
+  cross-dataset column read a plugin made returned `{}`, and the matching metadata read
+  returned the WRONG dataset's variables under the right dataset's name. Wiring between two
+  real objects is checkable only by running them. When a double is the only thing standing
+  between a test and the host, assume the wiring is unproven until the app has run it.
 
 ### Two environment traps that invalidated checks — [this desktop]
 

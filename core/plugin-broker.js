@@ -47,6 +47,99 @@ import { currentAuthor } from './user-identity.js';
 export const PROTOCOL_VERSION = 1;
 
 /**
+ * Every `data.*` verb that returns something derived from a dataset's contents.
+ *
+ * All of them, not just the ones that hand back cells. A run whose table is labelled from
+ * `getVariableMeta` or sized from `getRowCount` still DEPENDS on that dataset, and the
+ * ledger below exists to answer "what would invalidate this result" -- so the bar is
+ * dependence, not bytes. Over-recording costs one unnecessary invalidation when an
+ * unrelated dataset is destructively re-imported; under-recording loses the audit trail
+ * silently, which is the failure this is here to prevent.
+ */
+const DATA_READ_VERBS = Object.freeze([
+  'data.getDataFrame',
+  'data.getColumns',
+  'data.getRows',
+  'data.getVariableMeta',
+  'data.maxOctetLengths',
+  'data.getSelectedVariables',
+  'data.getRowCount',
+  'data.getTransforms',
+  'data.getHistory',
+]);
+
+/**
+ * Which datasets one `data.*` call reaches into, as the keys {@link PluginBroker#columnsAcross}
+ * groups by: a dataset NAME, or `''` meaning "whichever is active".
+ *
+ * Deliberately the same keying as the read path itself rather than a parallel rule, because
+ * a ledger that disagreed with the read it is recording would be worse than no ledger: it
+ * would be a confident wrong answer in the saved provenance.
+ *
+ * The base for an UNQUALIFIED reference is `opts.dataset` when the call carries one, and the
+ * active dataset otherwise -- which is what the manager does with the same arguments. A call
+ * whose first argument is not an options object (`maxOctetLengths(names)`) has no selector at
+ * all, so it reads the active dataset.
+ *
+ * @param {any[]} args - the dispatched call's arguments
+ * @returns {Set<string>}
+ */
+export function datasetsTouched(args) {
+  const first = Array.isArray(args) && args.length ? args[0] : null;
+  const opts = first && typeof first === 'object' && !Array.isArray(first) ? first : null;
+  const base = opts && opts.dataset ? String(opts.dataset) : '';
+  const vars = opts && Array.isArray(opts.variables) ? opts.variables : null;
+  const out = new Set();
+  if (vars && vars.length) {
+    for (const ref of vars) {
+      const { dataset } = parseVarRef(ref);
+      out.add(dataset ? String(dataset) : base);
+    }
+  } else {
+    out.add(base);
+  }
+  return out;
+}
+
+/**
+ * The datasets one run actually read -- the broker's record of its own traffic.
+ *
+ * Closed by default and opened only around a run, so a workspace's background reads (which
+ * belong to no analysis) never accumulate and never land on the next analysis that happens
+ * to follow them.
+ *
+ * Ids are held as strings because that is how the analysis log compares them (`clearFor`
+ * matches `String(id)`), and a ledger that stored numbers would miss on a project whose
+ * saved ids came back from JSON as strings.
+ */
+export class ReadLedger {
+  /** @type {?Set<string>} */
+  #ids = null;
+
+  /** Start recording. Any previously-open ledger is discarded, not merged. */
+  begin() {
+    this.#ids = new Set();
+  }
+
+  /** Whether a run is in flight. */
+  get open() {
+    return this.#ids != null;
+  }
+
+  /** Record one dataset id. No-op when closed, or for an id that could not be resolved. */
+  note(id) {
+    if (this.#ids && id != null) this.#ids.add(String(id));
+  }
+
+  /** Everything recorded, and close. Always safe to call -- an unopened ledger yields []. */
+  take() {
+    const got = this.#ids;
+    this.#ids = null;
+    return got ? [...got] : [];
+  }
+}
+
+/**
  * What a value IS, without saying what it holds.
  *
  * Every RPC argument and return crosses this boundary, and they are the user's data —
@@ -194,6 +287,9 @@ export class PluginBroker {
   /** Unsubscribes this broker from debug-gate changes. @type {?() => void} */
   #stopDebugWatch = null;
 
+  /** Datasets read during the in-flight run (#211). @type {ReadLedger} */
+  #reads = new ReadLedger();
+
   /**
    * @param {Object} args
    * @param {HTMLIFrameElement} args.iframe - The plugin's sandboxed iframe.
@@ -232,6 +328,25 @@ export class PluginBroker {
     // injection (aggregate, plots, and three others). A store keys columns by BARE name, so a
     // qualified reference would come back absent and the plugin would quietly work on nothing.
     this.#dispatch['data.getColumns'] = (opts) => this.#columnsAcross(opts, services.data);
+    // THE LEDGER, wrapped around every data read (#211). Placed after the two overrides
+    // above so that what it wraps is the cross-dataset version a plugin actually calls.
+    //
+    // Here rather than at the call sites because the broker is the only chokepoint every
+    // read passes through -- which is the whole argument for recording reads instead of
+    // DERIVING them from a run's declared inputs, as `#parentDatasets` had to. A derived
+    // answer is right only for the runs that read exactly what they declared; an imperative
+    // `app.data.getColumns({dataset})` is invisible to it, and the result is a saved
+    // analysis whose provenance omits a dataset it genuinely depends on -- so a destructive
+    // re-import of that dataset leaves it standing, claiming numbers it can no longer
+    // support. The ledger cannot omit it, because the read is the thing it records.
+    for (const verb of DATA_READ_VERBS) {
+      const inner = this.#dispatch[verb];
+      if (typeof inner !== 'function') continue;
+      this.#dispatch[verb] = (...args) => {
+        this.#noteReads(datasetsTouched(args));
+        return inner(...args);
+      };
+    }
     this.#dispatch['results.beginAnalysis'] = (title) => services.results.beginAnalysis(title, this.#attribution);
     this.#dispatch['results.endAnalysis'] = () => services.results.endAnalysis();
     // Declarative plugins call `webr.run(code)` with no injection args; the host
@@ -467,6 +582,52 @@ export class PluginBroker {
     this.#activeInjectOpts = {};
   }
 
+  /** Open the read ledger for a run that is about to start (#211). */
+  beginReads() {
+    this.#reads.begin();
+  }
+
+  /**
+   * Dataset ids read since {@link PluginBroker#beginReads}, and close the ledger.
+   *
+   * Always call it, including after a failed or replayed run: draining is what stops one
+   * run's reads from being attributed to the next.
+   *
+   * @returns {string[]}
+   */
+  takeReads() {
+    return this.#reads.take();
+  }
+
+  /**
+   * Resolve what a read touched to stable dataset IDs, and record them.
+   *
+   * Resolved HERE, at the read, not when the run is recorded. A plugin may call
+   * `data.setActive` between two reads, and "the active one" resolved afterwards would
+   * then name the second dataset for both -- losing the first and inventing a dependency
+   * on the second. The name->id rule itself is `datasetIdForName`, one owner, shared with
+   * the read path that answered this call.
+   *
+   * An unresolvable name is dropped rather than guessed: the read it came from threw, so
+   * there is nothing to attribute.
+   *
+   * @param {Iterable<string>} names - dataset names, `''` for the active one
+   */
+  #noteReads(names) {
+    if (!this.#reads.open) return;
+    const ref = this.#services?.datasetRef;
+    if (!ref) return; // probe/deny-all bundle: no services, nothing to resolve against
+    for (const name of names) {
+      let id = null;
+      try {
+        id = name === '' ? ref.activeId?.() : ref.idForName?.(name);
+      } catch {
+        id = null; // a dataset closed mid-run; the read itself will report it
+      }
+      this.#reads.note(id);
+    }
+  }
+
   /** Datasets the in-flight inputs reach into, by name. Empty for an ordinary run. */
   #inputDatasets() {
     const out = new Set();
@@ -514,6 +675,10 @@ export class PluginBroker {
   #withQualifiedMeta(base, data) {
     const names = this.#inputDatasets();
     if (!names.size) return base;
+    // These are reads the HOST makes on the plugin's behalf, and the ledger records reads
+    // rather than requests -- so they are noted here, where they happen, not left to be
+    // inferred from the inputs that prompted them.
+    this.#noteReads(names);
     const out = Array.isArray(base) ? [...base] : [];
     for (const ds of names) {
       let meta = [];
