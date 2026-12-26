@@ -169,7 +169,26 @@ export function chartKinds(lib) {
     controls: (model) => {
       const multi = (model.series || []).length > 1;
       return [
-      markControl([['bar', 'Bars'], ['line', 'Lines']], 'bar'),
+      // Radar joins the list only for a PROFILE model (#212) — k entities measured on N
+      // parallel scales, where the categories are commensurable and have no inherent
+      // order. The host cannot infer that: "is a shared ring honest for these numbers"
+      // is a fact about the measures, known to whoever built the model and to nobody
+      // else, exactly like `counts` below and `rowRefs` elsewhere. Absent rather than
+      // disabled when it does not apply, which is this kind's existing habit — a
+      // scree plot or a trend over time would be actively wrong wrapped into a ring,
+      // because both have an ORDERED x axis and a radar makes the last point adjacent
+      // to the first.
+      markControl(model.profile
+        ? [['bar', 'Bars'], ['line', 'Lines'], ['radar', 'Radar']]
+        : [['bar', 'Bars'], ['line', 'Lines']], 'bar'),
+      // Faint by default and only for a single series: filled areas on a radar occlude
+      // each other and area overstates the quantity (a doubled value covers four times
+      // the ink). The outline is the mark; this is emphasis for the one-profile case.
+      ...(model.profile ? [{
+        id: 'radarFill', label: 'Fill', type: 'check', group: 'Chart',
+        default: (model.series || []).length === 1,
+        visibleWhen: { control: 'mark', equals: 'radar' },
+      }] : []),
       // Counts vs percent is a way of SHOWING the same numbers, so it belongs
       // here and not in a dialog that has already closed. Offered only when the
       // model says its values are case counts — a percentage of a group mean
@@ -284,6 +303,14 @@ export function chartKinds(lib) {
       const idx = catIndex.get(cats[ci].key);
       return idx != null ? s.rawValues[idx] : null;
     };
+
+    // The radar is the same MODEL drawn round instead of along (#212) — same categories,
+    // same series, same palette, same legend. It branches here rather than living in a
+    // kind of its own precisely so that every chart already emitting a profile gains it
+    // as a view the reader can switch to, with nothing to change in the plugin that drew
+    // it. Offered only when the model says its categories are commensurable; see the
+    // `profile` gate on the mark control above.
+    if (view.mark === 'radar') return renderRadar(model, view, { cats, series, valueAt, yTitle: shown.yTitle });
 
     let yMin = 0;
     let yMax = 1;
@@ -490,6 +517,158 @@ export function chartKinds(lib) {
     }
   }
 
+
+  /**
+   * The radar (spider) rendering of a profile — a MARK on `categorical`, not a kind.
+   *
+   * ## What it is for, and the one precondition
+   *
+   * A profile is k entities measured on N parallel scales, and four built-ins already
+   * emit exactly that shape as a line: cluster centres, MANOVA group profiles, and LCA
+   * class profiles. A radar is the other conventional reading of it — the one football
+   * analytics and psychometric profiling both default to — and which reading is clearer
+   * depends on the question, so the user picks rather than the plugin deciding.
+   *
+   * **The precondition is one shared scale across every spoke**, which is why the mark
+   * is offered only for a model declaring `profile: true`. Per-axis normalisation is
+   * what most radar tools do and it is the single reason the form has its reputation:
+   * it makes incomparable quantities share a silhouette, so the shape reads as meaning
+   * when it is an artefact of scaling. This draws ONE scale, labelled on the top spoke,
+   * and where that is not honest the control is absent instead.
+   *
+   * ## Two properties worth stating, because a radar hides them
+   *
+   * - **Area is not the quantity.** A value twice another covers four times the area, so
+   *   the eye overstates differences. Mitigated by drawing the outline as the primary
+   *   mark and treating the fill as optional and faint — never the other way round.
+   * - **Shape depends on spoke ORDER**, which carries no meaning of its own. The kind
+   *   already declares `reorderCategories`, so the existing control is the answer; the
+   *   order it starts in is the order the model gave, as everywhere else.
+   */
+  function renderRadar(model, view, { cats, series, valueAt, yTitle }) {
+    const n = cats.length;
+    const chartTitle = view.titleText ?? model.title;
+    const axisTitle = view.yAxisTitle ?? yTitle ?? model.axes?.y?.title;
+
+    // ONE scale for every spoke — see the header. Built from every plotted value, the
+    // same way the cartesian branch builds its y axis, so switching mark cannot change
+    // the numbers a reader takes off the chart.
+    const all = [];
+    for (const s of series) for (let ci = 0; ci < n; ci++) all.push(valueAt(s, ci));
+    let lo = Math.min(0, ...all);
+    let hi = Math.max(...all);
+    if (!(hi > lo)) hi = lo + 1;
+    if (Number.isFinite(view.yAxisMin)) lo = view.yAxisMin;
+    if (Number.isFinite(view.yAxisMax)) hi = view.yAxisMax;
+    const ticks = niceTicks(lo, hi, 4);
+    lo = ticks[0];
+    hi = ticks[ticks.length - 1];
+
+    const canvas = designBox();
+    const top = (chartTitle ? 34 : 14) + plotVerticalInset(view, 'top', series.length > 1);
+    const bottom = 20 + (axisTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', series.length > 1);
+    const box = scalePlot(
+      { x0: 60, x1: W - plotRightInset(view, { none: 60 }), y0: H - bottom, y1: top },
+      view,
+    );
+    const cx = (box.x0 + box.x1) / 2;
+    const cy = (box.y0 + box.y1) / 2;
+    // Room for the spoke labels, which sit OUTSIDE the outer ring.
+    const radius = Math.max(12, Math.min((box.x1 - box.x0) / 2, (box.y0 - box.y1) / 2) - 30);
+    const span = hi - lo || 1;
+    const radiusAt = (v) => {
+      const t = (Number.isFinite(v) ? v : lo) - lo;
+      return Math.max(0, Math.min(1, t / span)) * radius;
+    };
+    // Twelve o'clock, clockwise — the convention every radar in the wild uses, so a
+    // reader's habit of starting at the top and going round is not defeated.
+    const theta = (ci) => (ci / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2;
+    const ptx = (ci, rad) => cx + Math.cos(theta(ci)) * rad;
+    const pty = (ci, rad) => cy + Math.sin(theta(ci)) * rad;
+    const ringPts = (rad) => cats.map((_c, ci) => `${r(ptx(ci, rad))},${r(pty(ci, rad))}`).join(' ');
+
+    const out = [
+      svgOpen(chartAltText(model, view, `${n} axes, ${series.length} series, drawn as a radar.`, 'Radar chart'), view),
+      layerOpen('plot', view),
+    ];
+
+    // Rings at the tick values, straight-sided rather than circular: the corners sit ON
+    // the spokes, so a reader can carry a gridline out to the axis it belongs to.
+    for (let ti = 0; ti < ticks.length; ti++) {
+      const rad = radiusAt(ticks[ti]);
+      if (rad <= 0) continue;
+      const outer = ti === ticks.length - 1;
+      if (view.gridlines === false && !outer) continue;
+      out.push(`<polygon points="${ringPts(rad)}" fill="none" stroke="${outer ? AXIS : GRID}" stroke-width="1"/>`);
+    }
+    // Spokes.
+    for (let ci = 0; ci < n; ci++) {
+      out.push(`<line x1="${r(cx)}" y1="${r(cy)}" x2="${r(ptx(ci, radius))}" y2="${r(pty(ci, radius))}" stroke="${GRID}" stroke-width="1"/>`);
+    }
+    // The scale, once, up the top spoke — a radar with unlabelled rings is a shape, not
+    // a measurement.
+    //
+    // Two placement details, both from looking at the rendered thing rather than from
+    // reasoning about it. Nudged RIGHT of the spoke so a tick does not sit on the line,
+    // and set just INSIDE its ring (`+ 11`, not `+ 4`) because at `+ 4` the outermost
+    // tick landed on the apex and collided with that spoke's own category label. The
+    // white halo lets a tick stay legible where a series polygon crosses it, which it
+    // does constantly on a filled radar — `paint-order` so the stroke goes under the
+    // glyph instead of fattening it.
+    for (const t of ticks) {
+      const rad = radiusAt(t);
+      out.push(
+        `<text x="${r(cx + 4)}" y="${r(cy - rad + 11)}" font-size="10" fill="${AXIS}" text-anchor="start"`
+        + ` stroke="#fff" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(fmtNum(t))}</text>`,
+      );
+    }
+
+    // Series: outline first-class, fill optional and faint (area overstates — see above).
+    const filled = view.radarFill === undefined ? series.length === 1 : !!view.radarFill;
+    for (let si = 0; si < series.length; si++) {
+      const col = colorFor(view, series[si].key, si);
+      const pts = cats.map((_c, ci) => `${r(ptx(ci, radiusAt(valueAt(series[si], ci))))},${r(pty(ci, radiusAt(valueAt(series[si], ci))))}`).join(' ');
+      if (filled) out.push(`<polygon points="${pts}" fill="${col}" fill-opacity="0.15" stroke="none"/>`);
+      out.push(`<polygon points="${pts}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>`);
+      for (let ci = 0; ci < n; ci++) {
+        const v = valueAt(series[si], ci);
+        const rad = radiusAt(v);
+        out.push(`<circle cx="${r(ptx(ci, rad))}" cy="${r(pty(ci, rad))}" r="3.2" fill="${col}"/>`);
+        if (view.valueLabels) {
+          out.push(text(ptx(ci, rad + 11), pty(ci, rad + 11) + 3, fmtNum(v), {
+            size: view.valueLabelSize || 9.5, anchor: 'middle', fill: '#444',
+            weight: view.valueLabelBold ? 600 : undefined, italic: !!view.valueLabelItalic,
+          }));
+        }
+      }
+    }
+
+    // Spoke labels, anchored by which side of the circle they are on so they lean away
+    // from the plot rather than across it.
+    for (let ci = 0; ci < n; ci++) {
+      const lx = ptx(ci, radius + 14);
+      const ly = pty(ci, radius + 14);
+      const dx = Math.cos(theta(ci));
+      const anchor = Math.abs(dx) < 0.25 ? 'middle' : (dx > 0 ? 'start' : 'end');
+      out.push(text(lx, ly + 4, cats[ci].label || cats[ci].key, { size: 11, anchor, fill: AXIS }));
+    }
+
+    if (axisTitle) {
+      const ts = view.yAxisTitleSize || 12;
+      const tw = view.yAxisTitleBold ? ' font-weight="600"' : '';
+      const ti = view.yAxisTitleItalic ? ' font-style="italic"' : '';
+      out.push(`<text x="${r((box.x0 + box.x1) / 2)}" y="${r(H - 4)}" font-size="${ts}" fill="#333" text-anchor="middle"${tw}${ti}>${esc(axisTitle)}</text>`);
+    }
+
+    out.push(LAYER_CLOSE);
+    if (series.length > 1) {
+      const items = series.map((s, i) => ({ key: s.key, label: s.label || s.key, color: colorFor(view, s.key, i) }));
+      out.push(legendBlock(items, view.legend, box, view, canvas));
+    }
+    out.push(titleBlock(chartTitle, view, canvas, box));
+    out.push(svgClose());
+    return out.join('');
+  }
 
   // --------------------------------------------------------------------------
   // scatter

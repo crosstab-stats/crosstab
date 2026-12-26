@@ -214,6 +214,13 @@ export async function kmeans(app, { vars, k, standardize, plots }) {
     await app.results.appendChart({
       kind: 'categorical',
       title: 'Cluster profiles',
+      // Deliberately NOT `profile: true` (#212), which looks wrong until you read the R:
+      // the centres come from `aggregate(d, ...)` on the UNSCALED frame, so they are in
+      // each variable's own units whether or not the clustering standardised its input.
+      // The `standardize` setting changes what k-means optimises, not what this chart
+      // plots. A radar would therefore share one ring between age in years and income in
+      // dollars. Checked by reading the R rather than the axis title, which says
+      // "z-scored input, original units" and is easy to read as the opposite.
       categories: vnames.map((v) => ({ key: v, label: labelOf(meta.get(v), v) })),
       series: Array.from({ length: kk }, (_, c) => ({
         key: `c${c + 1}`,
@@ -359,6 +366,13 @@ export async function hierarchical(app, {
     await app.results.appendChart({
       kind: 'categorical',
       title: 'Cluster profiles',
+      // Deliberately NOT `profile: true` (#212), which looks wrong until you read the R:
+      // the centres come from `aggregate(d, ...)` on the UNSCALED frame, so they are in
+      // each variable's own units whether or not the clustering standardised its input.
+      // The `standardize` setting changes what k-means optimises, not what this chart
+      // plots. A radar would therefore share one ring between age in years and income in
+      // dollars. Checked by reading the R rather than the axis title, which says
+      // "z-scored input, original units" and is easy to read as the opposite.
       categories: vnames.map((v) => ({ key: v, label: labelOf(meta.get(v), v) })),
       series: Array.from({ length: kk }, (_, c) => ({
         key: `c${c + 1}`,

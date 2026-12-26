@@ -156,6 +156,12 @@ export async function run(app, { dvs, group, plots }) {
       await app.results.appendChart({
         kind: 'categorical',
         title: `Profile of ${label(meta, group)} across the outcomes (standardized)`,
+        // Offers the radar mark (#212). Earned by the line above it: the values are
+        // z-scores, so every outcome shares one scale and a single ring is honest. The
+        // flag is exactly that claim and nothing more — drop the standardisation and it
+        // has to go too, because the radar would then be a chart about which outcome has
+        // the biggest units, drawn as a shape that looks like a finding.
+        profile: true,
         categories: dvNames.map((d) => ({ key: d, label: label(meta, d) })),
         series: levels.map((lv, gi) => ({
           key: `g${gi}`,

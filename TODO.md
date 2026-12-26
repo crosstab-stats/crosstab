@@ -3273,6 +3273,80 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#212 — radar (spider) as a MARK on `categorical`, gated on commensurability. BUILT +
+      BROWSER-VERIFIED 2026-12-26.** Asked for by the sports-analysis work, but it landed on
+      charts that already existed: four built-ins were drawing k entities across N parallel
+      measures as a line profile, which is the same figure read the other way.
+
+      **A mark, not a kind, and that is the whole design.** `categorical` already had
+      `markControl([bar, line])`; radar joins it. Every chart emitting a profile gains it as a
+      view the READER switches to — the plugin that drew it changes nothing, the choice
+      persists per chart through the existing view log, and category reordering (which a radar
+      needs, since spoke order changes the silhouette) is already a control on this kind. A
+      separate kind would have meant two code paths for one model and an opt-in edit per
+      plugin.
+
+      **The gate is `model.profile`, and the host cannot infer it.** A radar puts every
+      category on one ring, which is honest only when the categories share a scale. Per-axis
+      normalisation is what most radar tools do and it is precisely why the form has its
+      reputation: it gives incomparable quantities a common silhouette, so the shape reads as a
+      finding when it is an artefact of the scaling. "Do these measures share a scale" is a
+      fact about the data known only to whoever built the model — declared, like `counts`,
+      `rowRefs` and `assetRefs`. Absent rather than disabled where it does not apply, which is
+      this kind's existing habit.
+
+      **Which built-ins opt in — and the two that look like they should and must not.** Found
+      by grepping for the shape (`categorical` + `mark: 'line'` + a measure-valued x axis), then
+      reading each one's R rather than its axis title:
+
+      - ✅ `builtin-manova` — group profile across outcomes. Values are `muZVals`, genuinely
+        z-scored, and the existing comment already says why ("a raw profile would be a chart
+        about which variable has the biggest units").
+      - ✅ `builtin-mixture` LCA class profiles. Every value is the probability of one answer,
+        so 0–1 is shared by construction — the strongest form of the claim.
+      - ❌ `builtin-cluster` (k-means AND hierarchical). The axis title says "z-scored input",
+        which reads like commensurability, but the R is
+        `ctr <- aggregate(d, by = list(.cluster = ...), FUN = mean)` over the **unscaled**
+        frame: `standardize` changes what the algorithm optimises, not what the chart plots,
+        so the centres are always in each variable's own units. A radar here would share one
+        ring between age in years and income in dollars. Both call sites carry a comment
+        saying so, because the next reader will reach the same wrong conclusion from the title.
+      - ❌ `builtin-mixture` LPA "Profile means" — means in each indicator's own units, unlike
+        its LCA sibling.
+
+      Two more match the shape mechanically and are excluded for a different reason:
+      `builtin-factor`'s scree plot (`x='Component'`) and `builtin-mixture`'s trajectory plot
+      (`x='Occasion'`). Both have an ORDERED x axis, and a radar wraps the sequence into a ring
+      — making the last point adjacent to the first and destroying the one thing those figures
+      exist to show.
+
+      **Drawing decisions, each with its reason:** outline is the primary mark and fill is
+      faint (0.15) and on by default only for a single series, because overlapping fills
+      occlude and area overstates — a doubled value covers four times the ink; straight-sided
+      rings rather than circles, so a gridline corner sits ON the spoke it belongs to; twelve
+      o'clock clockwise, the convention every radar in the wild uses; ring values labelled up
+      the top spoke, because an unlabelled radar is a shape rather than a measurement.
+
+      **One defect only looking at it could find.** At the first offset the outermost tick
+      landed exactly on the apex and collided with that spoke's own category label. Moved
+      just inside its ring and given a white `paint-order` halo so a tick stays legible where
+      a series polygon crosses it, which on a filled radar is constantly.
+
+      **Verified in the browser through the REAL remote-kind path** (the node tests register
+      kinds locally and bypass the sandbox): a profile model's mark control comes back
+      `['bar','line','radar']` with the fill toggle present, the same model without the flag
+      comes back `['bar','line']` with no toggle, and `renderChartAsync` with `mark: 'radar'`
+      produces the polygons, spoke labels and legend while `mark: 'bar'` still produces rects.
+      A model forced to `radar` without the flag still renders rather than throwing — view
+      state is user data and may say anything; the gate is an affordance, not a guard.
+      Rendered to a page and eyeballed at one, three, and labelled-value series.
+
+      `test/chart-radar.test.mjs` pins the gate in both directions, the one-scale property
+      (proved by injecting per-axis scaling and watching it fail), and which built-ins opt in —
+      the last three read COMMENT-STRIPPED source, because each plugin's comment explains
+      whether it sets `profile: true` and the raw-text version of those assertions matched the
+      comments instead of the code, exactly as CLAUDE.md warns.
+
 - [x] **#211b — `app.data.*` takes a `{dataset}` selector, and `data.list()` says what there
       is. BUILT + BROWSER-VERIFIED 2026-12-26.** The verbs, landed on top of the read ledger so
       every one of them is recorded in the log the moment it is reachable.

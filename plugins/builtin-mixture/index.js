@@ -357,6 +357,12 @@ export async function lca(app, { items, classes, seed, save, plots }) {
         await app.results.appendChart({
           kind: 'categorical',
           title: 'Class profiles',
+          // Offers the radar mark (#212): every value here is the probability of one
+          // answer, so the indicators share the 0–1 scale by construction — the
+          // strongest form of the commensurability this flag asserts. Note the LPA
+          // sibling below (`Profile means`) deliberately does NOT set it: those are
+          // means in each indicator's own units.
+          profile: true,
           categories: itemOrder.map((it) => ({
             key: it,
             label: `${labelOf(meta.get(it), it)} = ${labelValue(meta, it, mc[mi.findIndex((x, j) => x === it && mr[j] === highest.get(it))])}`,
@@ -472,6 +478,10 @@ export async function lpa(app, { items, classes, seed, save, plots }) {
         await app.results.appendChart({
           kind: 'categorical',
           title: 'Profile means',
+          // Deliberately NOT `profile: true` (#212), unlike the LCA sibling above. These
+          // are each indicator's mean in its OWN units, so a radar would put them on one
+          // ring and invite the reader to compare spokes that share no scale. The LCA
+          // version earns the mark because probabilities are commensurable; this does not.
           categories: names.map((nm) => ({ key: nm, label: labelOf(meta.get(nm), nm) })),
           series: Array.from({ length: k }, (_, cl) => ({
             key: `p${cl + 1}`,
