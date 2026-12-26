@@ -18,48 +18,6 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
-- [ ] **A chart appended straight through `app.results.appendChart` never reaches the DOM —
-      observed, NOT diagnosed (2026-12-26, while verifying #212).** Recorded now because it was
-      found incidentally and would otherwise be forgotten; nobody has looked at the cause yet.
-
-      **What was seen.** In a blank project with `builtin-charts` activated, driving the engine
-      from the console:
-
-      ```js
-      ct.results.beginAnalysis('X', 'manual');
-      await ct.results.appendChart(model);   // a plain `categorical` model
-      ct.results.endAnalysis();
-      ```
-
-      `ct.results.getModel()` then holds a `chart` entry that is fully formed — `svg` is ~5 KB
-      of real markup and `kindProvider` reads "Chart engine", so the sandbox round trip
-      happened and the kind drew it. But `document.getElementById('results')` has **zero
-      children** and the page contains no `<svg>` at all. Same with and without a preceding
-      `results.clear()`, and the same on the `appendChart`-without-a-bracket path.
-
-      **It is not #211 or #212.** Checked rather than assumed: `git stash`, reload, repeat —
-      the tree at HEAD behaves identically. Pre-existing, and not introduced by the chart or
-      broker work of that session.
-
-      **What is NOT yet known, and should not be guessed at:**
-
-      - Whether this affects the normal user path at all. Every in-app check in that session
-        drove analyses through `pluginActions.runAnalysis`, read results back with
-        `results.getModel()`, and never asserted on the DOM — so there is no evidence either
-        way about what a user clicking a menu item sees. **Establish that first**: run a real
-        analysis from a real menu item and look at the pane. If the pane is fine, this is a
-        console-driving artefact and the fix is a note in docs/AUTOMATION.md, not code.
-      - Whether `window.crosstab.results` is the same object as the pane that owns `#results`.
-        `core/app.js` hands `results.api` to the services bundle; the window surface may expose
-        the api rather than the pane, and `ResultsPane#place` appends to a private `#content`
-        node whose relationship to `#results` was not traced.
-      - Whether it is specific to CHARTS. Tables and text were never checked against the DOM in
-        the same way.
-
-      Worth knowing either way, because "the model has it but the screen does not" is exactly
-      the shape that makes an in-browser check report success on output nobody can see — and
-      this project's verification rule leans on those checks.
-
 - [~] **Import machinery: pull host policy OUT of the codecs (owner, 2026-11-18).** After a day
       of fixing one import, the owner asked the right question: *"special case upon special case
       upon special case does make me wonder if perhaps we're missing something more basic."* It
@@ -3314,6 +3272,94 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **"A chart appended through `app.results.appendChart` never reaches the DOM" —
+      NOT A BUG. The output pane is a SHADOW ROOT. Closed 2026-12-26, hours after it was
+      opened.** Kept rather than deleted, because the mistake is more useful than the
+      non-finding: an automation technique reported a phantom defect in shipped code, and
+      the same technique will do it again to the next person.
+
+      `#results` has an open shadow root. So `document.getElementById('results').children`
+      is empty and `document.body.innerHTML.includes('<svg')` is false **no matter how
+      much output is on screen** — shadow content is in neither. Every symptom in the
+      original entry follows from that one fact, including why the model held a fully
+      rendered 5 KB chart while the page appeared to have nothing in it.
+
+      The entry's own first step was the right one and it is what resolved this: *run a
+      real analysis from a real menu item and look at the pane.* Driving
+      Performance ▸ Player profiles… through the menu put three charts on screen
+      immediately. Nothing was ever broken.
+
+      **Reach it with `document.getElementById('results').shadowRoot`** — recorded in
+      docs/AUTOMATION.md §2, where it will be found before the next person spends an hour
+      on it. Worth noticing that stashing to HEAD "confirmed" the behaviour was
+      pre-existing, which was true and completely unhelpful: a baseline comparison
+      establishes that you did not cause something, never that it is real.
+
+- [x] **#213 — `builtin-performance`: Performance Analysis (Sport). BUILT +
+      BROWSER-VERIFIED 2026-12-26.** The workspace the whole #211/#212 run was clearing a
+      path for: rate a squad against a role profile, then read the squad as profiles.
+
+      **The name is the field's own.** *Performance analysis* is the job title in a club and
+      the name of the journal (*International Journal of Performance Analysis in Sport*);
+      **notational analysis** is the older term, now meaning the event-coding half
+      specifically — the society renamed itself from ISNA to ISPAS in 1999 because the work
+      had outgrown it. "(Sport)" qualifies it the way `Qualitative Coding (CAQDAS)` carries
+      its acronym, because unqualified it reads as something a profiler does to software.
+
+      **It is CAQDAS with different nouns**, and is built on the same primitives rather than
+      invented: a rubric is a codebook, a criterion is a code, a rating is a coding. Four
+      item collections (`rubrics`, `criteria` composed into them, `players`, `observations`),
+      so every edit is a logged op with per-record undo, a History row and add-wins merge.
+
+      **It ships no rubrics.** A role profile is domain content and the project builds
+      tooling, never curriculum. `rubrics` is `portable: true` so a coach can hand theirs on;
+      that is the contribution, not having opinions about what a #6 should do.
+
+      Privacy decisions, each deliberate: `players` is NOT portable (a roster of identified,
+      frequently under-18 people), and `observations` stays owner-only rather than following
+      CAQDAS's `read: 'public'` — the inter-rater case is weaker here and the cost higher.
+      `onConcurrentEdit: 'surface'` on ratings, because two coaches disagreeing is exactly
+      where letting the clock pick a winner destroys a judgement.
+
+      Three arithmetic rules the report rests on, each with a plausible wrong answer:
+      a blank cell is *not rated* and is left out rather than counted as zero; a squad
+      average is over the players rated on that criterion, so nobody is dragged down by a
+      teammate nobody has watched; two sources for one cell average to one rating, and
+      neither is silently preferred. All three pinned, with a negative control.
+
+      **Three defects found by driving the real UI, none of which a test would have seen:**
+
+      - **Typing a second criterion silently lost it.** Adding a record rebuilt the panel,
+        destroying the focused input; keystrokes went to a detached node. Typing four names
+        in a burst reliably kept the first and the third. Two fixes failed before the right
+        one: re-focusing after the redraw (too late — the keystrokes are already gone) and
+        clearing the value synchronously (real, but not this). The fix is to never rebuild
+        the input: add-boxes are created once at mount, only the lists redraw. Eight
+        criteria typed as one burst now all land, in order.
+      - **Tabbing across the rating grid lost cells**, same cause. A rating no longer
+        redraws anything — it updates the in-memory mirror and queues the write, so the
+        next cell still exists when Tab arrives. 24 ratings entered by tabbing.
+      - **Radar tick labels were invisible in the app** while perfect in a standalone page.
+        `core/sanitize-html.js` dropped `paint-order` but kept `stroke`, so the white halo
+        painted OVER the 10px grey glyph instead of under it — a half-kept effect that
+        inverts is worse than one dropped whole. `paint-order` is now allowed (same safety
+        class as `stroke-linejoin`: no URL, no execution, just paint ordering) and the ticks
+        are drawn after the series so an axis label is never under a polygon.
+
+      **Verified end to end in the browser**: role profile → 8 criteria typed as one burst →
+      3 players → 24 ratings entered by tabbing → Performance ▸ Player profiles… through the
+      menu and its three dialogs → three charts, each pinned to the rubric's 0–4 so the
+      players can be compared → flipped to Radar from the chart's own Type control, with the
+      Fill toggle appearing only under that mark.
+
+      **Open follow-up — the host has no input kind that picks a plugin's own RECORD.**
+      `choice` takes a literal array baked into the manifest, and a manifest cannot know
+      about data created after it loaded, so "which role profile?" is a free-text box
+      resolved by name. That is defensible on its own terms (a script reads
+      `{"rubric": "#6/8 hybrid midfielder"}` rather than an opaque id, the same split the
+      host makes between names in scripts and ids in the log) but the dialog should be a
+      picker. When the kind exists this becomes one without changing what gets stored.
 
 - [x] **#212 — radar (spider) as a MARK on `categorical`, gated on commensurability. BUILT +
       BROWSER-VERIFIED 2026-12-26.** Asked for by the sports-analysis work, but it landed on

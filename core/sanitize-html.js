@@ -61,6 +61,13 @@ const ALLOWED_ATTRS = new Set([
   'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
   'opacity', 'fill-opacity', 'stroke-opacity',
   'text-anchor', 'dominant-baseline', 'alignment-baseline', 'font-size', 'font-family', 'font-weight', 'font-style',
+  // `paint-order` so a stroked halo goes UNDER the glyph instead of over it. Without it
+  // the stroke is still allowed and still painted — on top — so a label meant to stay
+  // legible where a line crosses it is instead erased by its own outline. Found in the
+  // app (#213): radar tick labels rendered perfectly in isolation and were invisible once
+  // sanitised. Same safety class as `stroke-linejoin` above: no URL, no execution, no
+  // network, purely how existing paint is ordered.
+  'paint-order',
   'gradientunits', 'gradienttransform', 'offset', 'stop-color', 'stop-opacity', 'clip-path',
 ]);
 

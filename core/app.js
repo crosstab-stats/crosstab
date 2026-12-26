@@ -166,6 +166,10 @@ const BUILTIN_PLUGINS = [
   './plugins/builtin-caqdas/index.js',
   // Decision-support workspace (#53/#54) — ICER + decision matrix, extensible.
   './plugins/builtin-decisions/index.js',
+  // Performance analysis workspace (#213) — rate a squad against a role profile. The
+  // CAQDAS loop with different nouns: a rubric is a codebook, a criterion a code, a
+  // rating a coding. Ships no rubrics, by the same rule that ships no curriculum.
+  './plugins/builtin-performance/index.js',
   // Streaming format codecs (#98) — all file import/export rides this interface.
   './plugins/builtin-csv-codec/index.js',
   './plugins/builtin-ndjson-codec/index.js',

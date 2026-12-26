@@ -64,6 +64,27 @@ itemStore  memoStore
 `recodeVariable()`. `crosstab.dumpLog(filter)` dumps every op across all tiers including
 tombstones.
 
+**The Output pane is a SHADOW ROOT.** Reach its DOM through
+`document.getElementById('results').shadowRoot`, never `document.querySelector('svg')` or
+`#results.children`. Both come back empty with a pane full of output, because shadow
+content is in neither the light DOM nor `innerHTML`. This cost an hour and produced a
+written-up bug report against code that was working: the model held a complete 5 KB chart
+while the page "contained no `<svg>`". A workspace tab is the other one — an opaque-origin
+iframe, which `javascript_tool` cannot reach into at all; drive it with real clicks.
+
+```js
+const sr = document.getElementById('results').shadowRoot;
+sr.querySelectorAll('svg').length;                 // charts actually on screen
+[...sr.querySelectorAll('text')].map(t => t.textContent);
+```
+
+**A sanitiser sits between a plugin's SVG and the pane** (`core/sanitize-html.js`), so
+markup that renders perfectly in a standalone page can arrive stripped. Attributes outside
+`ALLOWED_ATTRS` are dropped silently and the rest are kept — which can be worse than
+dropping all of them, because a half-kept effect inverts: radar tick labels shipped with
+`stroke` + `paint-order`, lost only the ordering, and rendered as white outlines painted
+over the glyphs. Check a new SVG attribute against that list, or verify in the app.
+
 Two shapes that cost a round trip every time if you guess:
 
 - There is **no `datasets.getRowCount()`** on that facade.

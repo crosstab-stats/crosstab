@@ -605,24 +605,6 @@ export function chartKinds(lib) {
     for (let ci = 0; ci < n; ci++) {
       out.push(`<line x1="${r(cx)}" y1="${r(cy)}" x2="${r(ptx(ci, radius))}" y2="${r(pty(ci, radius))}" stroke="${GRID}" stroke-width="1"/>`);
     }
-    // The scale, once, up the top spoke — a radar with unlabelled rings is a shape, not
-    // a measurement.
-    //
-    // Two placement details, both from looking at the rendered thing rather than from
-    // reasoning about it. Nudged RIGHT of the spoke so a tick does not sit on the line,
-    // and set just INSIDE its ring (`+ 11`, not `+ 4`) because at `+ 4` the outermost
-    // tick landed on the apex and collided with that spoke's own category label. The
-    // white halo lets a tick stay legible where a series polygon crosses it, which it
-    // does constantly on a filled radar — `paint-order` so the stroke goes under the
-    // glyph instead of fattening it.
-    for (const t of ticks) {
-      const rad = radiusAt(t);
-      out.push(
-        `<text x="${r(cx + 4)}" y="${r(cy - rad + 11)}" font-size="10" fill="${AXIS}" text-anchor="start"`
-        + ` stroke="#fff" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(fmtNum(t))}</text>`,
-      );
-    }
-
     // Series: outline first-class, fill optional and faint (area overstates — see above).
     const filled = view.radarFill === undefined ? series.length === 1 : !!view.radarFill;
     for (let si = 0; si < series.length; si++) {
@@ -641,6 +623,30 @@ export function chartKinds(lib) {
           }));
         }
       }
+    }
+
+    // The scale, once, up the top spoke — a radar with unlabelled rings is a shape rather
+    // than a measurement.
+    //
+    // Drawn AFTER the series, not before, so an axis label is never under a polygon. The
+    // first version drew them with the gridlines and they disappeared behind the data.
+    //
+    // Two details, both from looking at the rendered thing rather than reasoning about it:
+    // nudged RIGHT of the spoke so a tick does not sit on the line, and set just INSIDE
+    // its ring (`+ 11`, not `+ 4`) because at `+ 4` the outermost tick landed on the apex
+    // and collided with that spoke's own category label.
+    //
+    // The halo needs `paint-order` to put the white stroke UNDER the glyph. That attribute
+    // was not in the host sanitiser's allowlist, so in the app the stroke was kept and the
+    // ordering was dropped — painting a 2.5px white outline over 10px grey text and
+    // erasing it. Perfect in isolation, invisible once rendered for real; `paint-order` is
+    // now allowed (core/sanitize-html.js) and this is why.
+    for (const t of ticks) {
+      const rad = radiusAt(t);
+      out.push(
+        `<text x="${r(cx + 4)}" y="${r(cy - rad + 11)}" font-size="10" fill="${AXIS}" text-anchor="start"`
+        + ` stroke="#fff" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(fmtNum(t))}</text>`,
+      );
     }
 
     // Spoke labels, anchored by which side of the circle they are on so they lean away
