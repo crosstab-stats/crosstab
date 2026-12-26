@@ -18,6 +18,48 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
+- [ ] **A chart appended straight through `app.results.appendChart` never reaches the DOM —
+      observed, NOT diagnosed (2026-12-26, while verifying #212).** Recorded now because it was
+      found incidentally and would otherwise be forgotten; nobody has looked at the cause yet.
+
+      **What was seen.** In a blank project with `builtin-charts` activated, driving the engine
+      from the console:
+
+      ```js
+      ct.results.beginAnalysis('X', 'manual');
+      await ct.results.appendChart(model);   // a plain `categorical` model
+      ct.results.endAnalysis();
+      ```
+
+      `ct.results.getModel()` then holds a `chart` entry that is fully formed — `svg` is ~5 KB
+      of real markup and `kindProvider` reads "Chart engine", so the sandbox round trip
+      happened and the kind drew it. But `document.getElementById('results')` has **zero
+      children** and the page contains no `<svg>` at all. Same with and without a preceding
+      `results.clear()`, and the same on the `appendChart`-without-a-bracket path.
+
+      **It is not #211 or #212.** Checked rather than assumed: `git stash`, reload, repeat —
+      the tree at HEAD behaves identically. Pre-existing, and not introduced by the chart or
+      broker work of that session.
+
+      **What is NOT yet known, and should not be guessed at:**
+
+      - Whether this affects the normal user path at all. Every in-app check in that session
+        drove analyses through `pluginActions.runAnalysis`, read results back with
+        `results.getModel()`, and never asserted on the DOM — so there is no evidence either
+        way about what a user clicking a menu item sees. **Establish that first**: run a real
+        analysis from a real menu item and look at the pane. If the pane is fine, this is a
+        console-driving artefact and the fix is a note in docs/AUTOMATION.md, not code.
+      - Whether `window.crosstab.results` is the same object as the pane that owns `#results`.
+        `core/app.js` hands `results.api` to the services bundle; the window surface may expose
+        the api rather than the pane, and `ResultsPane#place` appends to a private `#content`
+        node whose relationship to `#results` was not traced.
+      - Whether it is specific to CHARTS. Tables and text were never checked against the DOM in
+        the same way.
+
+      Worth knowing either way, because "the model has it but the screen does not" is exactly
+      the shape that makes an in-browser check report success on output nobody can see — and
+      this project's verification rule leans on those checks.
+
 - [~] **Import machinery: pull host policy OUT of the codecs (owner, 2026-11-18).** After a day
       of fixing one import, the owner asked the right question: *"special case upon special case
       upon special case does make me wonder if perhaps we're missing something more basic."* It
