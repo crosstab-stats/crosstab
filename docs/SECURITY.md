@@ -32,14 +32,41 @@ but it *is* a real network surface, so it has its own section below
 These are conscious trade-offs for a local single-user tool. They are documented
 here so the decision is on record, not rediscovered as "bugs".
 
-### Activated plugins are trusted with the active dataset
+### Activated plugins are trusted with the project's data
 
-`app.data.*` (`getDataFrame`, `getColumns`, `getRows`, …) resolves to the
-**currently-active dataset** for any activated plugin. The per-action variable
-picker is a *convenience* (it decides what gets bound into R for that run), **not**
-an enforcement boundary — a plugin can read the whole active dataset regardless of
-what the user selected for it. Activation is the trust decision: enabling a plugin
-grants it the active dataset. Combined with the consented `app.web.get`
+Activation is the trust decision, and what it grants is **the open project's data —
+every dataset in it, not merely the one on screen.** Stated plainly here because the
+earlier wording ("trusted with the *active* dataset") described an addressing default
+as though it were a boundary, and three later sections then cited it as one. The
+narrower claim was never the model: #145 settled that plugin state is *integrity, not
+secrecy*, and #196 made cross-plugin reads an explicit offer. This section was the one
+that had not caught up.
+
+**Declared ownership is attribution and integrity, never confidentiality.** A plugin's
+owner token, its workspace slots and its item collections exist so one plugin cannot
+*corrupt, clobber or impersonate* another's data, and so a record can be attributed to
+whoever wrote it. They have never made anything secret from an activated plugin. Read an
+owner token as *who may write this*, not *who may see it* — which is why `read: 'public'`
+needed no new trust decision, only a declaration.
+
+**How the dataset grant is addressed.** `app.data.*` (`getDataFrame`, `getColumns`,
+`getRows`, …) resolves to the currently-active dataset. That is an **addressing default,
+not a barrier** — the same distinction drawn for workspace state below, for the same
+reason: nothing is promised to be unreadable, so nothing is over-promised. A plugin that
+wants another open dataset can already have it. `app.data.setActive(id)` is in the broker
+allowlist and accepts any dataset in the project, after which every read follows it; and
+#179 binds columns from several datasets into a single R run by design.
+
+*What is not a protection, named so that nobody comes to rely on it:* a plugin cannot
+currently **enumerate** the project's datasets — `app.data` exposes no list verb, and
+`newDatasetId()` mints ~48 random bits (for merge safety, so two offline peers never
+collide), so ids cannot be guessed. That bounds discovery, never access, and it is a
+side effect of id minting rather than a control anyone designed. Adding a list verb
+removes it and takes no decision with it, because the decision is this section.
+
+**The per-action variable picker is a convenience**, not an enforcement boundary: it
+decides what gets bound into R for that run. A plugin can read the whole dataset
+regardless of what the user selected for it. Combined with the consented `app.web.get`
 (see below) this is the intended capability surface, not a leak.
 
 *Mitigation that remains:* `app.web.get` requires per-site user consent, so a
@@ -196,10 +223,10 @@ what keeps that path honest: if it breaks, a built-in breaks with it.
   manifest declaration shown on the plugin card was considered and **not** taken, to keep
   the model one-sided and promptless.
 - **Scale of the exposure, stated precisely so it is not over- or under-sold.** It is
-  *not* that participant text becomes reachable: `app.data.*` already resolves the whole
-  active dataset for any activated plugin (see *Activated plugins are trusted with the
-  active dataset*), and a transcript lives in a dataset column, so a plugin that wanted
-  the words could always read them. What `read: 'public'` newly exposes is the
+  *not* that participant text becomes reachable: an activated plugin is already trusted
+  with the project's data (see *Activated plugins are trusted with the project's data*),
+  and a transcript lives in a dataset column, so a plugin that wanted the words could
+  always read them. What `read: 'public'` newly exposes is the
   **analysis** — which passages were coded, under which codes, by which coder. That is
   the researchers' judgement and their identities, not new participant data.
 - **Consistent with the existing model, not a weakening of it.** This file already states
@@ -301,7 +328,7 @@ gets it (that is the one that renders); its hidden compute frame stays strict.
   grants the media CSP on `manifest.media` (the workspace manager independently grants
   it to a coding workspace's visible frame). Still `blob:`-only, so egress stays closed.
 - **No new data exposure.** `media.load` returns the user's own local media bytes to an
-  already-activated plugin (already trusted with the active dataset), and `media.put`
+  already-activated plugin (already trusted with the project's data), and `media.put`
   stores the user's own file under a user-initiated import; with egress still closed,
   neither is a new exfiltration surface. Everything that bounds *reach* —
   `connect-src 'none'`, opaque origin, the broker allowlist — is unchanged.
@@ -385,7 +412,7 @@ warrants for a local single-user tool. Recorded so the trade-off is deliberate.
   trivially bypassed. The only robust fix is a transport-level XHR/`fetch` allowlist
   *inside* the WebR worker, which is sizable and fragile across WebR versions.
   **Accepted, not pursued:** it's partly redundant anyway — activated plugins are
-  already trusted with the active dataset (above), so R egress is not a new exposure
+  already trusted with the project's data (above), so R egress is not a new exposure
   beyond the consented `web.get`. Revisit only if WebR exposes a supported network
   hook that makes the allowlist cheap and stable.
 - **#9 — runtime asset integrity.** Cached runtime code (WebR/DuckDB/R packages) has

@@ -83,9 +83,11 @@ rejected. If you think one is wrong, say so and make the argument; don't quietly
 
 ## Security
 
-Threat model is local-first and single-user; activated plugins are trusted with the active
-dataset. Judge a mitigation by whether it raises attacker cost against what it costs to keep
-working, and name non-fixes as non-fixes — a text blocklist over R source is theatre, because
+Threat model is local-first and single-user; activated plugins are trusted with **the
+project's data** — every dataset in it, not just the active one. A plugin's declared
+ownership of state or records is attribution and integrity, never confidentiality. Judge
+a mitigation by whether it raises attacker cost against what it costs to keep working,
+and name non-fixes as non-fixes — a text blocklist over R source is theatre, because
 R is dynamic. Accepted gaps are recorded as deliberate residual risks in `docs/SECURITY.md`,
 not as TODOs.
 
