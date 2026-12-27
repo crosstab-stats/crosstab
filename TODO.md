@@ -3278,7 +3278,7 @@ missing line is worse, but it is to be read as "look here", never as "this is op
       plugin on a phone typed their scale labels into the anchors rows, then was told
       “Foo has no criteria yet” — which was true, and useless.
 
-      **Order was the whole bug.**  drew the anchors block BEFORE the
+      **Order was the whole bug.** `renderCriteria` drew the anchors block BEFORE the
       criteria list, and an empty criteria list rendered nothing at all. So a profile with
       no criteria read: heading, scale, “what the numbers mean”, five numbered text boxes,
       “New criterion”. The numbered boxes sat directly above the add box, in exactly the
@@ -3288,13 +3288,13 @@ missing line is worse, but it is to be read as "look here", never as "this is op
       Three changes, all of them about which thing looks required:
 
       - **Criteria list and its add box first; anchors last**, under a rule. A third stable
-        container () keeps the add box
+        container (`critBox.append(critList, critAdd, anchorBox)`) keeps the add box
         between them while staying the never-rebuilt element the focus fix depends on.
       - **An empty criteria list now says so** — “No criteria yet. Add the behaviours you
         want to rate…”. An invisible empty list is what left a gap for the anchors to
         appear to fill.
-      - **The anchors block says  in its own heading** and its rows read as
-        definitions () rather than as a numbered list, because a numbered list is
+      - **The anchors block says `optional` in its own heading** and its rows read as
+        definitions (`3 =`) rather than as a numbered list, because a numbered list is
         precisely what the criteria above are.
 
       Pinned by three guards including a reversal control. Worth noting what the automated
