@@ -3273,6 +3273,67 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#214 — `kind: 'item'`: a dialog that lists one of the plugin's own records. BUILT
+      + BROWSER-VERIFIED 2026-12-26.** Closes the follow-up #213 left open, and closes it as
+      wiring rather than machinery — which is what the owner's question established.
+
+      **The question was the useful part.** #213 shipped a free-text box with a note saying
+      "the host has no input kind that picks a record", and the owner asked the obvious
+      thing: *don't analysis plugins already ask the user to pick from a list?* They do. The
+      claim was literally true and misleading, because it implied a structural gap where
+      every piece already existed:
+
+      - `services.itemsRead(pluginId, collection)` already returns a plugin's records scoped
+        to its own owner token — built for verbs running outside a workspace mount.
+      - `collections[].labelField` already names a record without the host learning the
+        plugin's schema. Not theoretical: it is what renders the sidebar inventory.
+      - `level` already proves the whole pattern — enumerate at gather time so the pick is
+        recorded and replays without re-prompting, which a mid-run `app.ui` call cannot do.
+
+      What `choice` genuinely cannot do is the narrow part that was right: its `options` are
+      a literal array in the manifest, parsed once at load, so it can never name a record
+      created five minutes ago. So the work was joining three existing things: thread a
+      records reader into `gatherInputs` (which previously took only `ui, specs, item, data,
+      howto`) and add a branch modelled on `level`.
+
+      **The recorded value is the record's NAME, not its id**, and that decision is what let
+      this be a drop-in. Every other kind records something human-meaningful (`variables` →
+      column names, `level` → a category value), a script reading
+      `{"rubric": "#6/8 hybrid midfielder"}` is editable by a person, and
+      `builtin-performance` already resolved by name — so the picker replaced its text box
+      without changing one stored input or invalidating one saved script. Recording the id
+      would have been the tempting alternative and would have silently broken every project
+      saved before today, with nothing failing until someone reopened one. Pinned by a test.
+
+      The cost, stated: a renamed record no longer matches a saved run. That is the same
+      property a renamed variable already has, not something new here.
+
+      **Scoping is by construction, not by a check.** The owner token never reaches
+      `gatherInputs`; the call sites bind their own manifest into the resolver, so a plugin
+      can only ever list its own collections. An empty collection skips the dialog and
+      continues rather than cancelling — the plugin explains the empty case far better than
+      a picker with nothing in it can ("define a role profile in the Performance tab
+      first"), which is exactly what it now does, in 5 ms with no dialog shown.
+
+      **Two things fixed on the way:**
+
+      - `selectFromList` always rendered the stored value in a `<code>` beside the label.
+        Right when they differ (`All sources (mean)` / `all`), pure noise when they do not —
+        and `item` rows have value === label, so every row read
+        "#6/8 Hybrid Midfielder  #6/8 Hybrid Midfielder". Now omitted when identical, and
+        still shown where it carries information.
+      - `sdk/plugin-api.d.ts` listed five input kinds and the host has seven: `level` was
+        missing from the authoring contract too, along with its `of`/`exclude`/`preferLast`
+        fields. Added with `item`, and the type now says plainly which kinds are dynamic and
+        that `choice` is the static one to avoid when the list is user data.
+
+      **Verified in the browser** with two role profiles, so a working list could not be
+      mistaken for the plugin's single-profile shortcut: the dialog lists both, sorted and
+      filterable, first pre-selected; the run records
+      `{rubric: "#6/8 Hybrid Midfielder", source: "all", plots: ["profile"]}` — a name, not
+      an id; and with every profile deleted the dialog is skipped entirely and the plugin's
+      own message is what the user sees.
+
 - [x] **"A chart appended through `app.results.appendChart` never reaches the DOM" —
       NOT A BUG. The output pane is a SHADOW ROOT. Closed 2026-12-26, hours after it was
       opened.** Kept rather than deleted, because the mistake is more useful than the
@@ -3353,7 +3414,11 @@ missing line is worse, but it is to be read as "look here", never as "this is op
       players can be compared → flipped to Radar from the chart's own Type control, with the
       Fill toggle appearing only under that mark.
 
-      **Open follow-up — the host has no input kind that picks a plugin's own RECORD.**
+      **Follow-up, CLOSED the same day as [[#214]] — see that entry; the owner asked why a
+      picker could not just be reused, and the answer was that it could.** What follows is
+      what the gap looked like before it was closed.
+
+      **The host had no input kind that picks a plugin's own RECORD.**
       `choice` takes a literal array baked into the manifest, and a manifest cannot know
       about data created after it loaded, so "which role profile?" is a free-text box
       resolved by name. That is defensible on its own terms (a script reads

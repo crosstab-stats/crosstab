@@ -414,8 +414,22 @@ export interface PluginManifest {
 
 // --- Declarative analysis model (manifest.menu) ------------------------------
 
-/** The kind of an analysis input the host gathers before invoking the action. */
-export type InputKind = "variables" | "number" | "text" | "choice" | "file";
+/**
+ * The kind of an analysis input the host gathers before invoking the action.
+ *
+ * Three are DYNAMIC — enumerated when the dialog opens rather than listed in the
+ * manifest, so they can name data that did not exist when the plugin loaded. All three
+ * still record the chosen value, so a run replays without re-prompting:
+ *
+ *  - `variables` — the active dataset's columns.
+ *  - `level` — the categories of a variable a previous `variables` input chose.
+ *  - `item` — records in one of YOUR OWN declared collections.
+ *
+ * `choice` is the static one: its `options` are a literal array in the manifest. Reach
+ * for `item` instead whenever the list is data the user creates.
+ */
+export type InputKind =
+  | "variables" | "number" | "text" | "choice" | "file" | "level" | "item";
 
 /** One declared input on a {@link MenuAction}. The host renders the right dialog,
  * then passes the gathered value to the action function under `name`, and (except
@@ -442,6 +456,27 @@ export interface InputSpec {
   default?: string | number;
   /** (`choice`) the options to choose from. */
   options?: Array<{ value: string; label?: string } | string>;
+  /**
+   * (`item`) which of YOUR collections to list. Scoped to the calling plugin, so this
+   * can only ever name one of your own.
+   *
+   * Rows are labelled by that collection's declared `labelField`, and the value handed
+   * back is the record's NAME — not its id — so a saved script reads
+   * `{"rubric": "#6/8 hybrid midfielder"}` and stays something a person can edit. Resolve
+   * it by name on your side. An empty collection skips the dialog and your function is
+   * called with a null/empty value: you can explain the empty case far better than a
+   * picker with nothing in it.
+   */
+  collection?: string;
+  /** (`level`) the name of an earlier `variables` input whose chosen variable supplies
+   * the categories to pick from. */
+  of?: string;
+  /** (`level`) the name of a sibling input whose pick must be excluded from this one —
+   * e.g. "Group 2" cannot be the category "Group 1" already took. */
+  exclude?: string;
+  /** (`level`) pre-tick the LAST category rather than the first. The convention for a
+   * binary recode, where the higher value is the event/exposed/positive case. */
+  preferLast?: boolean;
   /** (`file`) accepted extensions for the picker, with the dot, e.g. `[".geojson"]`. */
   extensions?: string[];
 }

@@ -942,6 +942,10 @@ export async function boot(mounts) {
     codecs,
     analysisLog,
     dataStore: datasets,
+    // A plugin's own records, for the `item` input kind (#214). A function rather than a
+    // value because `services.itemsRead` is assigned further down this file — same lazy
+    // binding as `howtoPage` below, and the same reason.
+    items: (pluginId, collection) => services.itemsRead?.(pluginId, collection) ?? [],
     // Which how-to page a plugin's dialogs offer. Resolved lazily against the live
     // catalogue, so a plugin installed after boot still has one — and so this does not
     // need the guide to exist yet at this point in the wiring.

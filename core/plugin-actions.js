@@ -20,6 +20,7 @@ import { pickFile } from './pick-file.js';
 import { CoreEvents } from './event-bus.js';
 import { datasetsNamed, parseVarRef } from './var-ref.js';
 import { datasetIdForName } from './dataset-manager.js';
+import { declaredCollections } from './collections.js';
 import { registerRemoteChartKind, unregisterChartKind } from './chart-renderer.js';
 import { newOpId } from './merge.js';
 import { collectR } from './r-capture.js';
@@ -54,6 +55,9 @@ export class PluginActions {
    * actions be recorded + replayed through the same analysis-log machinery. */
   #hostRunners = new Map();
 
+  /** Reads a plugin's own item records, for the `item` input kind. @type {?Function} */
+  #items = null;
+
   /**
    * @param {Object} deps
    * @param {import('./loader.js').PluginLoader} deps.loader
@@ -66,8 +70,11 @@ export class PluginActions {
    * @param {object} deps.exporters - ExportService#api (register/deliver).
    * @param {object} deps.outputExporters - OutputExportService#api.
    */
-  constructor({ loader, menus, results, ui, bus, importers, exporters, outputExporters, codecs, analysisLog, dataStore, howtoPage }) {
+  constructor({ loader, menus, results, ui, bus, importers, exporters, outputExporters, codecs, analysisLog, dataStore, howtoPage, items }) {
     this.#howtoPage = typeof howtoPage === 'function' ? howtoPage : null;
+    // `(pluginId, collection) => records`. A FUNCTION because the items service is wired
+    // after this is constructed, the same lazy binding `howtoPage` uses above.
+    this.#items = typeof items === 'function' ? items : null;
     this.#loader = loader;
     this.#menus = menus;
     this.#results = results;
@@ -377,7 +384,8 @@ export class PluginActions {
     const specs = Array.isArray(verb.inputs) ? verb.inputs : [];
     let gathered = {};
     if (specs.length) {
-      gathered = await gatherInputs(this.#ui, specs, verb, this.#dataStore, this.#howtoFor(manifest, verb));
+      gathered = await gatherInputs(this.#ui, specs, verb, this.#dataStore, this.#howtoFor(manifest, verb),
+        (c) => this.#itemRows(manifest, c));
       if (gathered === null) return;
     }
     if (verb.needsFile) {
@@ -422,7 +430,8 @@ export class PluginActions {
       this.#results.appendError(`${item.label}: open or start a project first — there's no data to analyse.`);
       return;
     }
-    const gathered = await gatherInputs(this.#ui, specs, item, this.#dataStore, this.#howtoFor(manifest, item));
+    const gathered = await gatherInputs(this.#ui, specs, item, this.#dataStore, this.#howtoFor(manifest, item),
+      (c) => this.#itemRows(manifest, c));
     if (gathered === null) return; // a required input was cancelled
 
     const entry = {
@@ -664,6 +673,36 @@ export class PluginActions {
     return n;
   }
 
+  /**
+   * One of a plugin's own collections as picker rows, for the `item` input kind (#214).
+   *
+   * Reuse rather than new machinery, which is the whole point of this kind: `itemsRead`
+   * already returns a plugin's records scoped to its own owner token, `labelField` already
+   * lets the host name a record without learning its schema (it is what the sidebar
+   * inventory renders), and `level` already proves the enumerate-at-gather-time pattern.
+   * This is the wiring between the three.
+   *
+   * **The recorded value is the record's NAME, not its id.** Every other input kind here
+   * records something human-meaningful — `variables` records column names, `level` records
+   * a category value — and a saved script reading
+   * `{"rubric": "#6/8 hybrid midfielder"}` is something a coach can read and edit, where an
+   * opaque `rub_m4k2x` is not. The cost is the same one variable names already carry: a
+   * renamed record no longer matches a saved run. That is an accepted property of this
+   * input system rather than something new here.
+   *
+   * Two names that collide resolve to whichever the plugin's own lookup prefers. The host
+   * does not arbitrate, because what a name means belongs to the plugin — the same reason
+   * it never learns the schema.
+   *
+   * @returns {Array<{value: string, label: string}>}
+   */
+  #itemRows(manifest, collection) {
+    if (!this.#items || !collection) return [];
+    const decl = declaredCollections([manifest], () => manifest?.id)
+      .find((d) => d.id === String(collection));
+    return itemRowsFrom(this.#items(manifest?.id, collection), decl?.labelField);
+  }
+
   /** Register a host-action runner (see {@link PluginActions#runHost}). */
   registerHost(key, fn) {
     this.#hostRunners.set(key, fn);
@@ -729,7 +768,8 @@ export class PluginActions {
 
     let gathered;
     if (missing.length) {
-      gathered = await gatherInputs(this.#ui, specs, t.item, this.#dataStore, this.#howtoFor(t.manifest, t.item));
+      gathered = await gatherInputs(this.#ui, specs, t.item, this.#dataStore, this.#howtoFor(t.manifest, t.item),
+        (c) => this.#itemRows(t.manifest, c));
       if (gathered === null) return { ok: false, error: 'cancelled' };
       Object.assign(gathered, supplied);
     } else {
@@ -1029,6 +1069,28 @@ function runOrderFromLog(entries) {
     .filter(Boolean);
 }
 
+/**
+ * Item records → picker rows. The pure half of the `item` input kind (#214).
+ *
+ * Exported because this is where the decisions are, and a pure function is testable
+ * without standing up a PluginActions and its ten collaborators — the alternative was a
+ * test-only accessor on the class, which is a seam that exists for nobody's benefit.
+ *
+ * @param {Array<{id: string, fields: object}>} records - as `itemsRead` returns them
+ * @param {?string} labelField - the collection's declared display field
+ * @returns {Array<{value: string, label: string}>}
+ */
+export function itemRowsFrom(records, labelField) {
+  return (records || []).map((rec) => {
+    const name = labelField ? rec?.fields?.[labelField] : null;
+    const label = typeof name === 'string' && name.trim() ? name.trim() : null;
+    // No usable label → fall back to the id so the record stays selectable. Ugly in a
+    // script and deliberately so: it is visible evidence the collection should declare a
+    // `labelField`, rather than a silent gap in the list.
+    return label ? { value: label, label } : { value: String(rec.id), label: `(unnamed · ${rec.id})` };
+  }).sort((a, b) => a.label.localeCompare(b.label));
+}
+
 // --- input gathering ---------------------------------------------------------
 
 /**
@@ -1048,8 +1110,12 @@ function runOrderFromLog(entries) {
  * @param {object} ui @param {object[]} specs @param {object} item @param {object} data
  * @param {string|null} [howto] a topic id, put on every dialog this gathers through so the
  *   ⓘ is there at the moment the question is asked rather than three menus away (#192).
+ * @param {?(collection: string) => Array<{value: string, label: string}>} [itemRows] the
+ *   calling plugin's own records as picker rows, for the `item` kind (#214). Bound to that
+ *   plugin by the caller, so this function never sees an owner token and a plugin can only
+ *   ever list its own collections.
  */
-async function gatherInputs(ui, specs, item, data, howto = null) {
+async function gatherInputs(ui, specs, item, data, howto = null, itemRows = null) {
   const out = {};
   const takenUnique = []; // variables chosen by earlier `unique` inputs → excluded later
 
@@ -1183,6 +1249,35 @@ async function gatherInputs(ui, specs, item, data, howto = null) {
         return null;
       }
       out[spec.name] = many ? r : r[0] ?? null;
+    } else if (kind === 'item') {
+      // One of the plugin's OWN records — a role profile, a codebook, a boundary set
+      // (#214). The generic form of what `level` does for a variable's categories:
+      // enumerated at gather time so the pick lands in the recorded inputs and replays
+      // without re-prompting, which a mid-run `app.ui` prompt could never do.
+      //
+      // Before this, a plugin wanting "pick one of mine" had only `choice`, whose options
+      // are a literal array in the manifest — parsed once at load, so it cannot name a
+      // record the user created five minutes ago. `builtin-performance` shipped a
+      // free-text box for exactly that reason.
+      const many = !!spec.multiple;
+      const emptyVal = () => (many ? [] : null);
+      const rows = itemRows ? itemRows(spec.collection) : [];
+      if (!rows.length) {
+        // Nothing to choose from is not a cancellation — the plugin's own run reports the
+        // empty case far better than a dialog can, because it knows what the records ARE
+        // ("define a role profile in the Performance tab first").
+        out[spec.name] = emptyVal();
+        continue;
+      }
+      const seed = spec.default != null
+        ? [].concat(spec.default).map(String)
+        : (many ? [] : [rows[0].value]);
+      const r = await ui.selectFromList({ howto, title, hint, items: rows, multiple: many, selected: seed });
+      if (r === null) {
+        if (spec.optional) { out[spec.name] = emptyVal(); continue; }
+        return null;
+      }
+      out[spec.name] = many ? r : r[0] ?? null;
     } else if (kind === 'file') {
       // A supplementary file the analysis needs (boundary map, dictionary, weights
       // matrix…) — distinct from the importer flow, which produces a dataset. The
@@ -1216,6 +1311,9 @@ function hintFor(spec) {
   if (kind === 'text') return 'Enter a value for this setting.';
   if (kind === 'choice') {
     return spec?.multiple ? 'Tick every option you want.' : 'Choose one of the options.';
+  }
+  if (kind === 'item') {
+    return spec?.multiple ? 'Tick every one you want.' : 'Choose one.';
   }
   if (kind === 'file') return 'Choose a file to use for this analysis.';
   const types = Array.isArray(spec?.types) ? spec.types : [];

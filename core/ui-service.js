@@ -693,9 +693,17 @@ export class UiService {
           });
           const span = document.createElement('span');
           span.textContent = it.label ?? it.value;
-          const code = document.createElement('code');
-          code.textContent = it.value;
-          label.append(input, span, code);
+          label.append(input, span);
+          // The `<code>` carries the stored VALUE beside the human label — which is the
+          // point when they differ (`All sources (mean)` / `all`) and pure noise when they
+          // do not. `kind: 'item'` records a record's own name, so every row would
+          // otherwise read "#6/8 Hybrid Midfielder  #6/8 Hybrid Midfielder". Omitted
+          // rather than styled down: there is nothing to show.
+          if (it.label && it.label !== it.value) {
+            const code = document.createElement('code');
+            code.textContent = it.value;
+            label.append(code);
+          }
           li.append(label);
           list.append(li);
         }

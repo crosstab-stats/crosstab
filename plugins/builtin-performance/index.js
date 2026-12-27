@@ -172,9 +172,8 @@ export const manifest = {
       order: 10,
       inputs: [
         {
-          name: 'rubric', kind: 'text', label: 'Role profile', optional: true,
-          hint: 'The name of the profile to report, as it appears in the Performance tab. '
-            + 'Leave blank if there is only one.',
+          name: 'rubric', kind: 'item', collection: 'rubrics', label: 'Role profile', optional: true,
+          hint: 'Which set of criteria to report.',
         },
         {
           name: 'source', kind: 'choice', label: 'Ratings to use', optional: true,
@@ -203,9 +202,8 @@ export const manifest = {
       order: 20,
       inputs: [
         {
-          name: 'rubric', kind: 'text', label: 'Role profile', optional: true,
-          hint: 'One row per player per criterion per source, so the rest of CrossTab can '
-            + 'reach it. Leave blank if there is only one profile.',
+          name: 'rubric', kind: 'item', collection: 'rubrics', label: 'Role profile', optional: true,
+          hint: 'One row per player per criterion per source, so the rest of CrossTab can reach it.',
         },
       ],
     },
@@ -235,11 +233,10 @@ async function all(app, collection) {
  * case is a coach with one role profile open and a dialog that insists on being told its
  * name is a dialog getting in the way.
  *
- * NOTE (a real gap, not a workaround): this is a free-text box because the host has no
- * input kind that picks one of a plugin's own RECORDS — `choice` takes a literal array
- * baked into the manifest, and a manifest cannot know about data created after it loaded.
- * See the TODO entry; when that kind exists this becomes a picker without changing the
- * stored input, since the name is what gets recorded either way.
+ * The dialog is a picker (`kind: 'item'`, #214) rather than a text box, and NOTHING here
+ * changed when it became one: that kind records the chosen record's name, which is what
+ * this already resolved. Name-keyed lookup is what let the picker be added later without
+ * touching a single stored input or a single saved script.
  *
  * @returns {{rubric: object}|{error: string}}
  */
