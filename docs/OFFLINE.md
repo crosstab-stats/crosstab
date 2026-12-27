@@ -116,6 +116,162 @@ On a static host that can't set headers, the bundled `sw.js` service worker
 injects them (the existing COI shim). Any local static server works — the key is
 that **everything is same-origin**, so no request ever leaves the machine.
 
+### A launcher a teacher can copy and paste
+
+The folder needs *a* server, not a configured one — but "run a web server" is a
+sentence that loses most of the people this is for. These are the smallest scripts
+that work with **nothing installed beyond what the OS ships**. Save one next to
+`index.html` and double-click it.
+
+Deliberately no bundled binary: a folder of text and data is something a security
+review can read, hash and approve. An executable we shipped is the one thing that
+would make it un-inspectable, which defeats the point of the air-gapped build.
+
+#### Windows — `start-crosstab.ps1`
+
+PowerShell ships with Windows. Right-click the file ▸ *Run with PowerShell*.
+**Verified end to end** (2026-12-27): CrossTab boots, is cross-origin isolated, and
+runs R. This one sets the isolation headers itself, so even the first load is
+isolated.
+
+```powershell
+$port = 8777
+$root = $PSScriptRoot
+$types = @{
+  '.html'='text/html'; '.js'='text/javascript'; '.mjs'='text/javascript'
+  '.css'='text/css'; '.json'='application/json'; '.wasm'='application/wasm'
+  '.png'='image/png'; '.svg'='image/svg+xml'; '.woff2'='font/woff2'
+  '.tgz'='application/gzip'; '.data'='application/octet-stream'
+}
+$listener = New-Object System.Net.HttpListener
+$listener.Prefixes.Add("http://localhost:$port/")
+try { $listener.Start() } catch {
+  Write-Host "Could not open port $port. Is CrossTab already running?" -ForegroundColor Red
+  Read-Host "Press Enter to close"; exit 1
+}
+Write-Host "CrossTab is running at http://localhost:$port/" -ForegroundColor Green
+Write-Host "Keep this window open while you use it. Close it to stop." -ForegroundColor Yellow
+Start-Process "http://localhost:$port/"
+while ($listener.IsListening) {
+  try {
+    $ctx = $listener.GetContext()
+    $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
+    if ($rel -eq '') { $rel = 'index.html' }
+    $full = [System.IO.Path]::GetFullPath((Join-Path $root $rel))
+    if (-not $full.StartsWith([System.IO.Path]::GetFullPath($root))) {
+      $ctx.Response.StatusCode = 403; $ctx.Response.Close(); continue
+    }
+    if (Test-Path $full -PathType Leaf) {
+      $bytes = [System.IO.File]::ReadAllBytes($full)
+      $ext = [System.IO.Path]::GetExtension($full).ToLower()
+      $ctx.Response.ContentType = if ($types.ContainsKey($ext)) { $types[$ext] } else { 'application/octet-stream' }
+      $ctx.Response.Headers.Add('Cross-Origin-Opener-Policy', 'same-origin')
+      $ctx.Response.Headers.Add('Cross-Origin-Embedder-Policy', 'require-corp')
+      $ctx.Response.Headers.Add('Cross-Origin-Resource-Policy', 'cross-origin')
+      $ctx.Response.ContentLength64 = $bytes.Length
+      $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+    } else { $ctx.Response.StatusCode = 404 }
+    $ctx.Response.Close()
+  } catch { }
+}
+```
+
+#### macOS — `start-crosstab.command`
+
+Save it, then once in Terminal: `chmod +x start-crosstab.command`. After that it is
+double-clickable. macOS ships `python3` with Apple's Command Line Tools, which most
+Macs already have; if not, the first run shows Apple's own one-click install prompt
+and no third-party software is involved.
+
+```sh
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+PORT=8777
+echo "CrossTab is running at http://localhost:$PORT/"
+echo "Keep this window open while you use it. Close it to stop."
+( sleep 1; open "http://localhost:$PORT/" ) &
+exec python3 -m http.server "$PORT"
+```
+
+**No Command Line Tools and no way to install them?** Perl 5.34 is preinstalled on
+current macOS, and this is the same thing in Perl — slower, but it needs nothing at
+all:
+
+```sh
+#!/usr/bin/perl
+use strict; use warnings; use IO::Socket::INET; use Cwd 'abs_path'; use File::Basename;
+chdir(dirname(abs_path($0))); my $port = 8777;
+my %t = ('html','text/html','js','text/javascript','mjs','text/javascript','css','text/css',
+         'json','application/json','wasm','application/wasm','png','image/png',
+         'svg','image/svg+xml','woff2','font/woff2','tgz','application/gzip');
+my $srv = IO::Socket::INET->new(LocalAddr=>'127.0.0.1', LocalPort=>$port, Listen=>20, Reuse=>1)
+  or die "port $port busy
+";
+print "CrossTab is running at http://localhost:$port/
+Close this window to stop.
+";
+system("open http://localhost:$port/ &");
+while (my $c = $srv->accept) {
+  my $req = <$c> // next; 1 while <$c> =~ /\S/;
+  my ($path) = $req =~ m{^GET\s+([^\s?]+)};
+  $path = '/index.html' if !$path || $path eq '/';
+  $path =~ s{\.\.}{}g; my $f = '.' . $path;
+  if (-f $f) {
+    my ($ext) = $f =~ /\.([^.]+)$/; my $ct = $t{lc($ext // '')} || 'application/octet-stream';
+    open my $fh, '<:raw', $f or next; local $/; my $body = <$fh>; close $fh;
+    print $c "HTTP/1.0 200 OK
+Content-Type: $ct
+Content-Length: " . length($body)
+      . "
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+
+$body";
+  } else { print $c "HTTP/1.0 404 Not Found
+
+"; }
+  close $c;
+}
+```
+
+#### Linux — `start-crosstab.sh`
+
+`python3` is present on essentially every desktop distribution. `chmod +x` once, then
+double-click (or run it).
+
+```sh
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+PORT=8777
+echo "CrossTab is running at http://localhost:$PORT/"
+echo "Keep this window open while you use it. Close it to stop."
+( sleep 1; xdg-open "http://localhost:$PORT/" >/dev/null 2>&1 ) &
+exec python3 -m http.server "$PORT"
+```
+
+#### Why the simple ones do not set headers, and why that is fine
+
+`python3 -m http.server` cannot send COOP/COEP. It does not need to: `sw.js` injects
+them itself on hosts that cannot (the same mechanism GitHub Pages relies on). The only
+visible effect is that the very first load installs the worker and reloads once.
+
+Its MIME defaults are also adequate for a vendored build, which is worth stating
+because getting this wrong breaks module loading with a confusing error: checked on
+Python 3.8, `.js` and `.mjs` both resolve to `application/javascript` and `.wasm` to
+`application/wasm`, all of which browsers accept. `.data` falls through to
+`application/octet-stream`, which is what Emscripten wants.
+
+#### ChromeOS, Android, iPad: use the website instead
+
+There is no practical way to run a local server on a managed Chromebook, and the
+folder approach does not apply. It is also not needed: **visit the hosted site once
+with a network and it keeps working without one** — the service worker caches the app,
+the runtimes and each R package as they are used. For a classroom set of Chromebooks
+that is the whole offline story, and it needs no files and no setup.
+
+The folder exists for machines that must *never* touch a network, which is a different
+requirement from working without one.
+
 ### Verifying the isolation
 
 Open DevTools ▸ Network with "offline" forced (or literally unplug the network)
