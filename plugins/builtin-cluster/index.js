@@ -28,7 +28,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Multivariate',
   keywords: ['cluster', 'k-means', 'kmeans', 'segmentation', 'classification', 'unsupervised'],
-  disciplines: ['Business', 'Sociology'],
+  disciplines: ['Sport Performance Analysis', 'Business', 'Sociology'],
+
   howto:
     'GUI: Multivariate ▸ k-means cluster analysis, then pick numeric variables and the number of clusters. You get cluster sizes, cluster centres, and the variance explained.\n' +
     'Syntax: run builtin-cluster.kmeans {"vars": ["x", "y"], "k": 3, "standardize": "z"}\n' +

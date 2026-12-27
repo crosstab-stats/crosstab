@@ -59,6 +59,15 @@ export const manifest = {
       seeAlso: ['ordinal-multinomial', 'logistic-binary'],
     },
     {
+      id: 'ordinal-mixed',
+      title: 'Ordinal and multinomial with repeated measures',
+      category: 'Regression',
+      keywords: ['ordinal mixed', 'multinomial mixed', 'clmm', 'mblogit', 'glmm', 'repeated measures',
+        'random intercept', 'clustered', 'proportional odds', 'relative risk ratio'],
+      needs: ['builtin-ordinal'],
+      seeAlso: ['ordinal-ordinal', 'ordinal-multinomial', 'multilevel-count'],
+    },
+    {
       id: 'ordinal-multinomial',
       title: 'Multinomial logistic regression',
       category: 'Regression',
@@ -67,7 +76,7 @@ export const manifest = {
       seeAlso: ['ordinal-ordinal', 'logistic-binary'],
     },
   ],
-  rPackages: ['MASS', 'brant', 'nnet'],
+  rPackages: ['MASS', 'brant', 'nnet', 'ordinal', 'mclogit'],
   menu: [
     {
       howto: 'ordinal-ordinal',
@@ -112,6 +121,39 @@ export const manifest = {
           ],
           default: [],
         },
+      ],
+    },
+    {
+      howto: 'ordinal-mixed',
+      label: 'Ordinal mixed model (repeated measures)…',
+      run: 'ordinalMixed',
+      order: 140,
+      inputs: [
+        { name: 'dv', kind: 'variables', label: 'Ordered outcome', hint: 'The ranked outcome, measured more than once per unit.', multiple: false, unique: true },
+        { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The variables you think shift the outcome up or down.', multiple: true, unique: true },
+        { name: 'group', kind: 'variables', label: 'Grouping variable (random intercept)', hint: 'What was measured repeatedly — player, patient, pupil, club.', multiple: false, types: ['factor', 'string', 'numeric'], unique: true },
+        {
+          name: 'plots',
+          kind: 'choice',
+          label: 'Plots',
+          hint: 'Tick the chart you want beside the tables.',
+          multiple: true,
+          optional: true,
+          options: [{ value: 'coef', label: 'Odds-ratio plot (log axis)' }],
+          default: [],
+        },
+      ],
+    },
+    {
+      howto: 'ordinal-mixed',
+      label: 'Multinomial mixed model (repeated measures)…',
+      run: 'multinomialMixed',
+      order: 145,
+      inputs: [
+        { name: 'dv', kind: 'variables', label: 'Unordered outcome', hint: 'The category outcome, measured more than once per unit.', multiple: false, unique: true },
+        { name: 'base', kind: 'level', of: 'dv', label: 'Reference category', hint: 'Every other category is compared against this one. Defaults to the first.' },
+        { name: 'ivs', kind: 'variables', label: 'Predictors', hint: 'The variables you think predict which category cases fall into.', multiple: true, unique: true },
+        { name: 'group', kind: 'variables', label: 'Grouping variable (random intercept)', hint: 'What was measured repeatedly.', multiple: false, types: ['factor', 'string', 'numeric'], unique: true },
       ],
     },
   ],
@@ -165,7 +207,8 @@ export async function ordinal(app, { dv: dvName, ivs: ivNames, plots }) {
          thrNames = rownames(thr), thrEst = thr[, 1], thrSe = thr[, 2],
          lr = lr, lrdf = lrdf, lrp = pchisq(lr, lrdf, lower.tail = FALSE),
          brantRows = brantRows, brantX2 = brantX2, brantDf = brantDf, brantP = brantP,
-         mcfadden = as.numeric(1 - ll1 / ll0), aic = AIC(fit), n = nrow(d))`;
+         mcfadden = as.numeric(1 - ll1 / ll0), aic = AIC(fit), n = nrow(d),
+         usedLevels = levels(d$.y))`;
   const { result } = await app.webr.run(rCode);
   if (!result) throw new Error('R returned no result');
   const r = flat(result);
@@ -223,6 +266,21 @@ export async function ordinal(app, { dv: dvName, ivs: ivNames, plots }) {
     },
     { caption: 'Category Thresholds (cutpoints)' },
   );
+
+  // The order the model actually used. Levels are sorted, which is right for a
+  // numerically coded scale (1 = poor, 2 = fair, 3 = good) and ALPHABETICAL for a text
+  // one — so "poor"/"fair"/"good" is modelled as fair < good < poor, and every
+  // coefficient describes a scale nobody has. It has always behaved this way and it has
+  // always been silent; printing the order turns a wrong answer into a visibly wrong one.
+  const usedLv = r.strs('usedLevels');
+  if (usedLv.length) {
+    await app.results.appendText(
+      `_Categories were ordered **${usedLv.join(' < ')}**. If that is not your scale, this model is `
+      + 'answering a different question — recode the outcome numerically in scale order and run it '
+      + 'again. Sorted order is correct for numeric codes and alphabetical for text._',
+    );
+  }
+
   // --- Brant: is the assumption this whole model rests on actually true? -----------
   const bRows = r.strs('brantRows');
   if (bRows.length) {
@@ -393,4 +451,207 @@ function erfc(x) {
       -z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))),
     );
   return x >= 0 ? ans : 2 - ans;
+}
+
+// --- Mixed (random-intercept) variants ---------------------------------------
+
+/**
+ * Ordinal and multinomial outcomes measured REPEATEDLY (#225).
+ *
+ * The two single-level models above assume every row is an independent case. They are
+ * routinely applied where that is false — the same players rated across matches, the
+ * same patients across visits, the same pupils across terms — and the cost is the
+ * usual one for ignoring clustering: standard errors too small, because repeated
+ * observations of one unit carry less information than the same number of independent
+ * ones.
+ *
+ * Ordinal and multinomial together make up **18% of GLMM use in sports science** (11%
+ * and 7% of the 55 studies in a 2025 scoping review of GLMM reporting), and CrossTab
+ * had neither with random effects.
+ *
+ * ## Why they live here and not in `builtin-multilevel`
+ *
+ * Dependencies. `requiredRPackages()` unions across every ACTIVATED plugin, so putting
+ * these beside the linear and logistic mixed models would make everyone fitting a
+ * simple random-intercept model carry `ordinal` and `mclogit` too. Keeping them next
+ * to their single-level siblings puts the closure with the people who want it, and
+ * puts "Ordinal logistic" and "Ordinal mixed" next to each other in the menu, which is
+ * where a reader looks for the second having found the first.
+ */
+export async function ordinalMixed(app, { dv, ivs, group: groupName, plots }) {
+  if (!dv || !ivs || !ivs.length || !groupName) {
+    await app.results.appendError('Ordinal mixed model: choose an ordered outcome, at least one predictor, and a grouping variable.');
+    return;
+  }
+  await app.webr.installPackages(['ordinal']);
+  const meta = metaMap(await app.data.getVariableMeta());
+  const term = (n) => (meta.get(n)?.categorical ? `factor(\`${n}\`)` : `\`${n}\``);
+  const wantPlots = new Set([].concat(plots ?? []));
+  const formula = `.y ~ ${ivs.map(term).join(' + ')} + (1 | .g)`;
+  const rCode = `
+    suppressMessages(library(ordinal))
+    d <- ivs; d[[".y"]] <- ordered(dv); d[[".g"]] <- factor(group)
+    d <- d[stats::complete.cases(d), , drop = FALSE]; d <- droplevels(d)
+    k <- nlevels(d$.y)
+    if (k < 3) {
+      list(err = 1, k = k)
+    } else {
+      fit <- ordinal::clmm(as.formula(${rStr(formula)}), data = d)
+      s <- summary(fit); co <- s$coefficients
+      # clmm stacks thresholds and slopes in one table; the thresholds are the k-1
+      # cut points and are reported apart from the effects, which is the only way the
+      # table reads as what it is.
+      nm <- rownames(co)
+      isThr <- seq_len(nrow(co)) <= (k - 1)
+      # ordinal::VarCorr returns a LIST of matrices, one per grouping factor - not
+      # lme4's data frame. Reading it the lme4 way gives numeric(0), and an if() on a
+      # zero-length condition is an error rather than FALSE, so the fallback never ran
+      # and the whole analysis died with "argument is of length zero". Hence ok():
+      # every guard here tests length BEFORE finiteness.
+      ok <- function(v) length(v) == 1 && is.finite(v)
+      gvar <- tryCatch(as.numeric(ordinal::VarCorr(fit)[[1]])[1], error = function(e) NA_real_)
+      if (!ok(gvar)) gvar <- tryCatch(as.numeric(fit$ST[[1]][1, 1])^2, error = function(e) NA_real_)
+      if (!ok(gvar)) gvar <- NA_real_
+      list(err = 0, k = k, levels = levels(d$.y),
+           terms = nm[!isThr], est = co[!isThr, 1], se = co[!isThr, 2],
+           z = co[!isThr, 3], p = co[!isThr, 4],
+           thrName = nm[isThr], thrEst = co[isThr, 1], thrSe = co[isThr, 2],
+           gvar = gvar, icc = gvar / (gvar + (pi^2) / 3),
+           nobs = nrow(d), ngrp = nlevels(d$.g), logLik = as.numeric(stats::logLik(fit)))
+    }`;
+  const r = flat(await app.webr.runOrThrow(rCode));
+  if (r.num1('err') === 1) {
+    await app.results.appendError(
+      `Ordinal mixed model: the outcome has ${r.num1('k')} categories. An ordered outcome needs at least `
+      + 'three — with two, the model IS a logistic mixed model, which is in Regression ▸ Logistic mixed model.',
+    );
+    return;
+  }
+  const terms = r.strs('terms'); const est = r.nums('est'); const se = r.nums('se');
+  await app.results.appendTable(
+    {
+      columns: ['', 'B (log-odds)', 'Std. Error', 'z', 'Sig.', 'OR (exp B)', '95% CI (OR)'],
+      rows: terms.map((t, i) => [
+        prettyTerm(t), f(est[i], 3), f(se[i], 3), f(r.nums('z')[i], 2), fmtP(r.nums('p')[i]),
+        f(Math.exp(est[i]), 3), ci(Math.exp(est[i] - 1.96 * se[i]), Math.exp(est[i] + 1.96 * se[i])),
+      ]),
+      rowHeaders: true,
+    },
+    {
+      caption: `Ordinal Mixed Model (proportional odds) — outcome: ${labelOf(meta.get(dv), dv)} `
+        + `(N = ${r.num1('nobs')}, groups = ${r.num1('ngrp')})`,
+    },
+  );
+  await app.results.appendTable(
+    {
+      columns: ['Cut point', 'Estimate', 'Std. Error'],
+      rows: r.strs('thrName').map((t, i) => [t, f(r.nums('thrEst')[i], 3), f(r.nums('thrSe')[i], 3)]),
+    },
+    { caption: 'Thresholds — where the ordered categories divide' },
+  );
+  await app.results.appendTable(
+    {
+      columns: ['', 'Value'],
+      rows: [
+        [`Random intercept variance (${labelOf(meta.get(groupName), groupName)})`, f(r.num1('gvar'), 4)],
+        ['Latent-scale ICC', f(r.num1('icc'), 3)],
+        ['Log-likelihood', f(r.num1('logLik'), 2)],
+      ],
+      rowHeaders: true,
+    },
+    { caption: 'Random Effects' },
+  );
+  // The order the model actually used, stated. Levels come out in sorted order, which
+  // is correct for numerically coded scales (1 = poor, 2 = fair) and ALPHABETICAL for
+  // string ones — so "poor, fair, good" is read as "fair < good < poor" and every
+  // coefficient is about a scale nobody has. It is the convention the single-level
+  // model has always used and it is silent, which is the problem; printing the order
+  // turns a wrong answer into an obviously wrong one.
+  const used = r.strs('levels');
+  if (used.length) {
+    await app.results.appendText(
+      `_Categories were ordered **${used.join(' < ')}**. If that is not your scale, the model is `
+      + 'answering a different question: recode the outcome numerically (1, 2, 3 in scale order) '
+      + 'and run it again. Sorted order is right for numeric codes and alphabetical for text._',
+    );
+  }
+
+  await app.results.appendText(
+    '_**Proportional odds** is assumed: one odds ratio per predictor, taken to apply equally at every '
+    + 'cut point. It is the assumption that makes this model readable and the one most often untrue — if '
+    + 'a predictor separates "poor from fair" much more strongly than "good from excellent", a single OR '
+    + 'averages the two and reports neither. There is no Brant test for the mixed version, so the honest '
+    + 'check is to fit the single-level **Ordinal logistic regression**, which does report one, and carry '
+    + 'that verdict across._',
+  );
+  if (wantPlots.has('coef')) {
+    const model = coefficientForest({
+      terms: terms.map((t) => prettyTerm(t)),
+      est: est.map(Math.exp),
+      lo: est.map((b, i) => Math.exp(b - 1.96 * se[i])),
+      hi: est.map((b, i) => Math.exp(b + 1.96 * se[i])),
+      title: 'Fixed effects (odds ratios, 95% CI)',
+      xTitle: 'Odds ratio',
+      ratio: true,
+    });
+    if (model) await app.results.appendChart(model);
+  }
+}
+
+/** Multinomial with a random intercept — `mclogit::mblogit`. */
+export async function multinomialMixed(app, { dv, base, ivs, group: groupName }) {
+  if (!dv || !ivs || !ivs.length || !groupName) {
+    await app.results.appendError('Multinomial mixed model: choose an outcome, at least one predictor, and a grouping variable.');
+    return;
+  }
+  await app.webr.installPackages(['mclogit']);
+  const meta = metaMap(await app.data.getVariableMeta());
+  const term = (n) => (meta.get(n)?.categorical ? `factor(\`${n}\`)` : `\`${n}\``);
+  const want = base != null && base !== '' ? rStr(String(base)) : 'NULL';
+  const formula = `.y ~ ${ivs.map(term).join(' + ')}`;
+  const rCode = `
+    suppressMessages(library(mclogit))
+    d <- ivs; d[[".y"]] <- factor(dv); d[[".g"]] <- factor(group)
+    d <- d[stats::complete.cases(d), , drop = FALSE]; d <- droplevels(d)
+    ref <- ${want}
+    if (!is.null(ref) && ref %in% levels(d$.y)) d$.y <- stats::relevel(d$.y, ref = ref)
+    k <- nlevels(d$.y)
+    if (k < 3) {
+      list(err = 1, k = k)
+    } else {
+      fit <- mclogit::mblogit(as.formula(${rStr(formula)}), random = ~ 1 | .g, data = d)
+      s <- summary(fit); co <- s$coefficients
+      list(err = 0, k = k, ref = levels(d$.y)[1],
+           terms = rownames(co), est = co[, 1], se = co[, 2], z = co[, 3], p = co[, 4],
+           nobs = nrow(d), ngrp = nlevels(d$.g))
+    }`;
+  const r = flat(await app.webr.runOrThrow(rCode));
+  if (r.num1('err') === 1) {
+    await app.results.appendError(
+      `Multinomial mixed model: the outcome has ${r.num1('k')} categories. With two, the model IS a `
+      + 'logistic mixed model — Regression ▸ Logistic mixed model.',
+    );
+    return;
+  }
+  const terms = r.strs('terms'); const est = r.nums('est'); const se = r.nums('se');
+  await app.results.appendTable(
+    {
+      columns: ['', 'B (log)', 'Std. Error', 'z', 'Sig.', 'RRR (exp B)', '95% CI (RRR)'],
+      rows: terms.map((t, i) => [
+        prettyTerm(t), f(est[i], 3), f(se[i], 3), f(r.nums('z')[i], 2), fmtP(r.nums('p')[i]),
+        f(Math.exp(est[i]), 3), ci(Math.exp(est[i] - 1.96 * se[i]), Math.exp(est[i] + 1.96 * se[i])),
+      ]),
+      rowHeaders: true,
+    },
+    {
+      caption: `Multinomial Mixed Model — outcome: ${labelOf(meta.get(dv), dv)}, `
+        + `against "${r.str1('ref')}" (N = ${r.num1('nobs')}, groups = ${r.num1('ngrp')})`,
+    },
+  );
+  await app.results.appendText(
+    `_Every row compares one outcome category against **${r.str1('ref')}**, so a relative-risk ratio of 1.5 `
+    + 'means that category becomes half again as likely relative to the reference, not in absolute terms. '
+    + 'Change the reference and every number changes with it — which is a property of the model and not a '
+    + 'result, so say which reference you used when you report it._',
+  );
 }

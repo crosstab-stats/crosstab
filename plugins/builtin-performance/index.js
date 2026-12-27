@@ -78,7 +78,8 @@ export const manifest = {
     'football', 'soccer', 'basketball', 'hockey', 'netball', 'rugby', 'athlete',
     'player profile', 'radar', 'spider',
   ],
-  disciplines: ['Kinesiology & Sport Science', 'Education', 'Psychology'],
+  disciplines: ['Sport Performance Analysis', 'Education', 'Psychology'],
+
   howto:
     'GUI: appears as a workspace tab (Performance). Define a role profile (its criteria and '
     + 'its rating scale), add your squad, then rate each player on each criterion — twice over '

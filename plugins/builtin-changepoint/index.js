@@ -34,7 +34,7 @@
  * whether there is anything there to locate.
  */
 
-const { fmtP, fmtPInline, fixed: f, labelOf, metaMap, ci: ciAt, unpackR: flat } = globalThis.ctStd;
+const { fmtP, fmtPInline, fixed: f, labelOf, metaMap, ci: ciAt, unpackR: flat, reportDispersion } = globalThis.ctStd;
 
 /** Slopes and break locations can both be small; four places keeps a rate per minute
  * from printing as 0.00. */
@@ -53,7 +53,8 @@ export const manifest = {
     'bai-perron', 'bai perron', 'supf', 'davies test', 'regime change',
     'slope change', 'trend change', 'interrupted time series', 'knot', 'join point',
   ],
-  disciplines: ['Economics', 'Environmental Studies', 'Public Health', 'Sport Science'],
+  disciplines: ['Sport Performance Analysis', 'Economics', 'Environmental Studies', 'Public Health'],
+
   howto:
     'GUI: Time Series ▸ Change in slope (segmented)… for a series that bends but cannot jump '
     + '(a cumulative count, a rate); Time Series ▸ Structural breaks (Bai–Perron)… for one that '
@@ -336,19 +337,10 @@ export async function segmented(app, { y: yName, x: xName, breaks = 1, family = 
   );
 
   // Overdispersion is the Poisson assumption that actually fails in practice, and it
-  // fails in the direction that flatters the result.
-  if (poisson) {
-    const disp = r.num1('sigma');
-    if (Number.isFinite(disp) && disp > 1.5) {
-      await app.results.appendText(
-        `⚠️ _The counts are **overdispersed** (deviance/df = ${f(disp, 2)}, where ~1 is what Poisson assumes). `
-        + 'There is more variation between intervals than a constant underlying rate can produce — clustering, '
-        + 'or a driver that is not in the model. The breakpoint is still informative; the p-value and the '
-        + 'intervals are too narrow. Widening the interval is harder than noticing this, so treat the change as '
-        + 'a size to describe rather than a result to test._',
-      );
-    }
-  }
+  // fails in the direction that flatters the result. Through the shared reporter
+  // (#229) rather than a local copy, so the threshold and the advice are the same
+  // sentence everywhere CrossTab fits a count.
+  if (poisson) await reportDispersion(app, { disp: r.num1('sigma'), where: 'this segmented fit' });
   const dropNote = droppedNote(dropped, dropped + y.length);
   if (dropNote) await app.results.appendText(dropNote);
 

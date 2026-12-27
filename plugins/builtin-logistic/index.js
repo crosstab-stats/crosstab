@@ -58,7 +58,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Regression',
   keywords: ['glm', 'logistic', 'probit', 'logit', 'odds', 'binary', 'regression', 'hosmer', 'lemeshow', 'classification', 'casewise', 'residuals', 'likelihood ratio', 'lrtest'],
-  disciplines: ['Political Science', 'Sociology', 'Psychology', 'Public Health', 'Economics', 'Criminology', 'Social Science'],
+  disciplines: ['Sport Performance Analysis', 'Political Science', 'Sociology', 'Psychology', 'Public Health', 'Economics', 'Criminology', 'Social Science'],
+
   howto:
     'GUI: Regression ▸ Binary Logistic…, then pick a binary outcome and one or more predictors. You get a Model Summary (−2LL, Cox & Snell / Nagelkerke R², AIC, BIC), likelihood-ratio tests, and Variables in the Equation (B, Wald, Sig., Exp(B)).\n'
     + 'Syntax: run builtin-logistic.run {"dv": "passed", "ivs": ["studyhrs", "attendance"], "cats": ["attendance"], "ref": "first", "opts": ["class", "ci", "hl"]}\n'

@@ -211,31 +211,9 @@ test('a non-significant Davies result carries its own warning', () => {
   assert.match(SRC, /supP > 0\.05/);
 });
 
-test('R embedded in a template literal carries no backslash escapes', () => {
-  // The recurring trap in CLAUDE.md, and it bit here: sub("\.$", ...) written in the
-  // source arrives at R as sub(".$", ...) because JS eats the escape first, which
-  // strips the last character of every column name and matches the wrong one. It is
-  // invisible — the file parses, the R parses, and the answer is quietly wrong.
-  //
-  // The rule this enforces is "write R that needs no backslashes", which is always
-  // possible: substring() instead of a regex, fixed = TRUE instead of an escape.
-  const BACKSLASH = String.fromCharCode(92); // spelled this way so the guard cannot be
-  // defeated by the very escaping it exists to catch — written as a literal, it broke
-  // its own file on the first attempt.
-  const raw = readFileSync('plugins/builtin-changepoint/index.js', 'utf8');
-  const blocks = raw.match(/const rCode = `[\s\S]*?`;/g) || [];
-  assert.ok(blocks.length >= 2, 'both analyses build R');
-  blocks.forEach((b, i) => {
-    // R comments stripped first. CLAUDE.md's rule, earned again right here: the only
-    // thing tripping this guard was the R comment INSIDE the block explaining the trap,
-    // which quotes the broken escape in order to warn about it. A guard that its own
-    // documentation fails is a guard that gets deleted.
-    const code = b.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
-    assert.ok(!code.includes(BACKSLASH), `R block ${i} has a backslash; JS eats it before R sees it`);
-    // A stray backtick would end the literal early — the other half of the same trap.
-    assert.equal((b.match(/`/g) || []).length, 2, `R block ${i} has an unbalanced backtick`);
-  });
-});
+// The backslash/backtick guard that lived here is now repo-wide in
+// test/r-in-template-literals.test.mjs — it caught nothing when the same trap hit two
+// other plugins, because it only ever read this one file.
 
 test('a Poisson fit is reported in Poisson units, not relabelled OLS', () => {
   // Two quiet lies would fit in one table here: a log-link coefficient printed as a
@@ -246,8 +224,10 @@ test('a Poisson fit is reported in Poisson units, not relabelled OLS', () => {
   assert.match(SRC, /Math\.exp\(sl\)/, 'and exponentiated into a rate multiplier');
   assert.match(SRC, /glm\(y ~ x, family = poisson\(\)\)/, 'a real Poisson glm');
   // Overdispersion is the assumption that actually fails, in the flattering direction.
-  assert.match(SRC, /overdispersed/i);
-  assert.match(SRC, /deviance \/ df|deviance\/df/i);
+  // Reported through the SHARED reporter (#229) rather than a local copy, so the
+  // threshold and the advice are one sentence everywhere CrossTab fits a count.
+  assert.match(SRC, /reportDispersion\(/);
+  assert.ok(!/overdispersed/i.test(SRC), 'the wording lives in the stdlib, not here');
 });
 
 test('counts are validated as counts before a Poisson fit is attempted', () => {

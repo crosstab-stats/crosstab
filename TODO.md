@@ -18,822 +18,57 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
-- [ ] **#220 — changepoint detection: "where did the slope kick up?"** This is the
-      coach's headline question, quoted almost verbatim: *"let's see the cumulative
-      defensive challenges of the match over time… now where did the slope significantly
-      change? That's the answer — defensive challenges accelerated 12–14 min into H1 and
-      in the 10 min surrounding half-time."* Nothing in CrossTab answers it today.
+- [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
+      Raised by the coverage review (2026-12-27) and pinned rather than built, because
+      it is a scope question and not a gap.
 
-      The shape is a cumulative count against match minute, and the question is where its
-      slope changes — a piecewise-linear breakpoint problem, not smoothing and eyeballing.
-      `strucchange` and `segmented` are both wasm-built and confirmed available (see
-      [[webr-package-feasibility]] for why that is checked against the PACKAGES index
-      first). `segmented` gives breakpoints with confidence intervals on a fitted model;
-      `strucchange` gives an F/supF test for *whether* a break exists at all, which is
-      what makes "significantly" an honest word rather than a decorative one.
+      They are genuinely used in performance analysis — merge-SOMs for tactical pattern
+      detection in basketball, SOMs on rugby union performance data, dynamic controlled
+      neural networks — and a methods taxonomy of the field lists machine learning,
+      neural networks, decision trees and self-organising maps as four of its seven
+      groups. So "the field uses this" is settled; the question is whether CrossTab
+      should.
 
-      **Three things this must get right or it is worse than nothing:**
-      - **A changepoint is not a cause.** Half-time is a scheduled discontinuity; finding
-        a break there is finding the clock. The output has to distinguish breaks the
-        fixture's structure predicts from the ones it does not.
-      - **One match is one sample.** The second half of the coach's question — *"does this
-        match a pattern over the previous 20–30 matches?"* — is the part with any power
-        in it, and it needs the per-match breakpoints pooled, not twenty separate plots.
-      - **Multiplicity.** Scanning every minute for a break and reporting the best one
-        will always find something. The supF test exists for exactly this reason.
+      **The case against**, and why it is pinned: CrossTab is a statistics environment.
+      Every analysis it ships reports an estimate, an interval and an assumption you can
+      check. A SOM reports a picture whose structure depends on a learning rate, a
+      neighbourhood function and an initialisation, and whose output cannot be wrong in
+      a way the tool can tell you about. That is a different contract with the reader,
+      and shipping it under the same menus implies a parity that is not there.
 
-      Depends on an event-feed ingest (600–800 timestamped points per match) that does not
-      exist yet; [[#219]] built the match table those events would hang off.
+      **The case for:** k-means is already here and is no more inferential; the honest
+      line may be "unsupervised description is in, supervised prediction is out" rather
+      than "no ML". If so, SOMs are in and decision trees are not.
 
-- [~] **Import machinery: pull host policy OUT of the codecs (owner, 2026-11-18).** After a day
-      of fixing one import, the owner asked the right question: *"special case upon special case
-      upon special case does make me wonder if perhaps we're missing something more basic."* It
-      does, and here it is.
+      Not a decision to drift into. Needs the owner.
 
-      **The protocol asks every plugin to re-implement host policy.** Typing rules, missing-value
-      detection, batch sizing and storage routing are properties of tabular data and of OUR
-      storage, not of any file format — but they live in the codecs, so each codec gets a
-      different subset right:
 
-      | codec | routes on width | detects missing codes | reads whole file |
-      |---|---|---|---|
-      | CSV | yes | yes | streams |
-      | readstat | yes | no | whole file |
-      | Excel | **no** | yes | streams (.xlsx; .xls/.xlsb whole, having no streaming form) |
-      | NDJSON | no | no | streams |
-      | Parquet | no | no | streams |
 
-      **The table above is the 2026-11-18 audit, kept as filed. As of 2026-11-19 it reads:**
+- [ ] **#226 — sequence and transition analysis (Markov).** The most *distinctively*
+      performance-analysis method CrossTab lacks. A staple of notational analysis since
+      Lames introduced it to tennis in 1991 and adapted to table tennis since: what
+      action follows what, as a transition matrix, with the stationary distribution and
+      a test of whether the sequence is anything other than independent draws.
 
-      | codec | routes on width | detects missing codes | declares its own types |
-      |---|---|---|---|
-      | CSV | via `ingestTable` | via `ingestTable` | — infers |
-      | NDJSON | via `ingestTable` | via `ingestTable` | — infers |
-      | Excel | via `ingestTable` | via `ingestTable` | — infers |
-      | Parquet | yes (from the footer) | n/a | yes (from the footer, 2026-11-20) |
-      | readstat | yes | n/a | yes |
+      The event feed built in [[#223]] is already the right input and nothing consumes it
+      that way yet. `markovchain` is NOT in the WebR repo, which is fine — a transition
+      matrix is a tally and hand-rolling it avoids a dependency. Hand-rolled means
+      validated against an authority per CLAUDE.md: analytic values, plus a published
+      worked example.
 
-      Three of five were not routing and three of five were not detecting codes; now none of
-      them is doing either for itself, because `ingestTable` does it once. The two "n/a"s are
-      formats that carry real types, where a missing-code pass over text is not the question —
-      and there is no **no** left in it.
+- [ ] **#227 — entropy, as a measure of unpredictability.** Used in the field for
+      tactical unpredictability — ball-passing entropy rising with better outcomes,
+      because a less predictable team is harder to defend. Absent: the only entropy in
+      CrossTab is Theil's index in `builtin-inequality`, which is the same mathematics
+      pointed at a different question and does not answer this one.
 
-      All five also now declare `catalog`, so "choose which variables to import" is one
-      capability offered for every format instead of a second menu entry for one codec.
-      See the entry below.
+      Shannon entropy of a categorical distribution, normalised against its maximum so
+      two squads with different numbers of options can be compared, and conditional
+      entropy for "how predictable is the next action given the last one" — which pairs
+      with [[#226]] and shares its input.
 
-      Three of five do not route; three of five do not detect codes. The Excel codec's own comment
-      said its typing "mirrors the CSV codec" — and that mirroring is exactly why fixing CSV's
-      3,347-mistyped-columns bug (e2a3b77) left Excel untouched. (Excel's own two columns were
-      fixed on 2026-11-18, by moving the typing rule into the shared `createTypeScan` and giving
-      .xlsx a streaming reader; it still does not ROUTE on width. That the table needed editing
-      per-codec is the argument for hoisting, not against it.)
 
-      **A codec's job should be: bytes → raw columns.** That is the part that genuinely differs
-      per format. The plan, in order:
 
-      **ON ALL PLATFORMS, and the owner had to say so (2026-11-18):** *"If we are claiming to
-      support mobile (indeed, that other software does not run on mobile is a key
-      differentiator for us) then should not the problem be fixed on all platforms rather than
-      just desktop?"* He is right, and the state of play is worse than it reads. On WebKit:
-      the database is not disk-backed (same gate as everywhere), AND `registerParquetFile`
-      falls back to `registerFileBuffer` because WebKit will not clone a
-      `FileSystemFileHandle` into the worker — so the out-of-core path loads the whole
-      Parquet into memory. **Every path on iOS is in-memory.** The most constrained platform
-      we support has the fewest escape hatches, and it is the one the product is differentiated
-      on. No step below is finished while it is desktop-only.
-
-      **BOTH HALVES OF THAT ARE NOW FIXED OR WERE NEVER TRUE (2026-11-19).**
-      `registerParquetFile` went by-name on every platform (9e4fc8d) and the handle route is
-      a fallback nothing normal takes, so the wide path is genuinely out of core on iOS —
-      four Scorecard years, measured on the device. And the database is in the heap on
-      *every* platform for a reason that has nothing to do with WebKit (step 1 below), so
-      there is no asymmetry left to close: the desktop is not better off. The paragraph
-      stays because the principle it states is the right one and it is why the mobile work
-      got done — but "the most constrained platform has the fewest escape hatches" was a
-      true description of a mis-diagnosis.
-
-      **CONFIRMED ON THE DEVICE, 2026-11-18 (iPhone, iOS 18.7, Safari 27).** Not a lead any
-      more. `registerOPFSFileName` takes a **string**; the worker calls
-      `navigator.storage.getDirectory()` and opens its own sync access handle, so no handle
-      crosses the postMessage boundary and WebKit's objection does not apply. The probe wrote
-      a file to OPFS, registered it by name and read it back — `registered: true`,
-      `rowsRead: [{n: 3}]` — in the same session that reported
-      `opfsHandlesToWorker: false` with the `DataCloneError`. Handle-posting fails and
-      by-name succeeds, same device, same run. For an already-written Parquet the size gate
-      costs nothing, since the file has bytes.
-
-      So iOS can have genuine out-of-core READS today, independent of whether the database
-      can ever be seeded. (The code comment calls this "#122", which is not a task that
-      exists in this file; the mechanism is written up here instead.)
-
-      **What it needs before it ships**, and why it was not done the moment it was measured:
-      the SQL reference becomes `opfs://<name>` rather than `<name>`, because that is the key
-      the registration creates. Checked: that is session-local, NOT persisted —
-      `#restoreWideSource` mints a fresh `${sourcePrefix}${seq}.parquet` on every restore and
-      what is saved is the BYTES. So there is no storage-compat problem, only a rename to
-      carry through `#wideFiles`, `dropRegisteredFile` and the `read_parquet(…)` call sites.
-
-      **ANSWERED and SHIPPED (9e4fc8d):** by-name works on Chromium too, so it is one path.
-      `registerParquetFile` uses it everywhere and the handle route is a fallback nothing
-      normal takes.
-
-      **MOBILE IMPORT NOW WORKS — verified on the device, 2026-11-18.** A 3,379 × 6,272
-      Scorecard CSV imports on an iPhone (iOS 18.7) where it previously killed the PWA
-      outright. The route line says why:
-
-          route {wide:true, overBudget:true, estMiB:163, canStream:false}
-
-      `canStream:false` selects the 64 MiB in-memory budget, 163 MiB exceeds it, and the
-      import goes out of core through `loadWide` — Parquet written in JS a row group at a
-      time, registered BY NAME, which is the one OPFS route WebKit supports. The estimate
-      also validates: 163 MiB in the app against 162.6 measured in node.
-
-      What killed it before was `#beginMemoryIngest`'s
-      `CREATE TABLE … row_number() OVER () … FROM tmp`, which holds the temp table and the
-      final table at once. The phase markers pinned it: `[data] ingest finishing` was the
-      last line the dying process wrote.
-
-      **PARITY REACHED, verified on the device 2026-11-19.** Four Scorecard years imported
-      back-to-back on an iPhone (iOS 18.7), every one routed wide, every one saved:
-
-          route {wide:true, overBudget:true, estMiB:163..168, canStream:false}
-          read finished x4 — 2.9s, 2.7s, 3.2s, 3.4s
-
-      `loadedMiB` stays 0 across all four because wide sources are OPFS Parquet that DuckDB
-      only reads, so the tenth import behaves like the first. The phone now does what the
-      desktop does.
-
-      **MEASURED ON DESKTOP, 2026-11-19 — the controlled version of the observation below.**
-      Same machine, same build, same file, fresh page per run (both from an identical 83 MiB
-      baseline), driving `loadStreaming` and `loadWide` directly so the CSV parse is common
-      to both:
-
-          table : 24.6 s, peak JS heap 277 MiB
-          wide  : 12.9 s, peak JS heap 417 MiB
-
-      So the wide path is **1.9x faster at 1.5x the heap peak**. e85f8e4's heap finding
-      REPRODUCES exactly (it measured 178 vs 121 MiB — the same ~1.5x ratio); what has moved
-      is speed, which it measured at only 1.19x in parquet's favour against 1.9x now. The
-      streaming writer removing the buffer-doubling memcpys is the obvious candidate and is
-      not proven.
-
-      **This is a trade-off, not a clear win, so the budget is NOT re-tuned on it.** Lowering
-      `TABLE_BYTE_BUDGET` would make desktop imports about twice as fast and stop them
-      accumulating toward the checkpoint ceiling, at the cost of ~140 MiB more transient JS
-      heap per import. That is the owner's call, not a tuning detail: it trades a resource
-      that is plentiful on a laptop and scarce on a phone — though note the phone already
-      takes the wide path for anything over 64 MiB and handled four in a row.
-
-      **The 10x from the phone did NOT reproduce** and should be treated as a device
-      difference (iPhone single-core against this desktop), not a property of the change.
-
-      **AN UNCONTROLLED OBSERVATION WORTH CHASING.** Those 2.9s compare against 28s for the
-      same 6,272-row file on the desktop (table path, build 01:45 PM) and 46s for a wide one
-      on the old buffered writer. That is ~10x, and there is a plausible mechanism — the old
-      `ByteWriter` doubles its ArrayBuffer and memcpys the whole thing on each growth, so an
-      80 MiB encode pays repeated large copies plus GC pressure, which the streaming path
-      does not. But it is NOT a controlled comparison: different device, different build,
-      and for the first two a different code path. **Measure desktop on the current build
-      before believing any of it.** If the wide path really is faster as well as bounded,
-      `TABLE_BYTE_BUDGET` (384 MiB) deserves re-asking rather than defending — e85f8e4
-      rejected width-routing on a measurement that predates the streaming writer.
-
-      **WHAT IS STILL NOT FIXED ON MOBILE.** Only the wide-file READ path went through
-      `registerParquetFile`. The streaming out-of-core INGEST (`beginStreamIngest`)
-      registers each OPFS part with `registerFileHandle` and then has DuckDB `COPY … TO`
-      it — so on WebKit it still falls back to the in-memory ingest. The budget now routes
-      around that rather than into it, which is a diversion and not a repair: a dataset
-      too big for the in-memory ingest AND too big for the wide path has nowhere to go on
-      a phone. Nobody has found that case yet.
-
-      And it cannot simply switch to by-name, because of an asymmetry worth stating plainly:
-      **by-name registration is gated on the file already having bytes** (the same
-      `!fromCached && handle.getSize()` that defeats the database seeding). Registering a
-      *new, empty* part to write into therefore cannot work — the gate skips it and it
-      buffers. Reading a file that already exists is fine, which is exactly why
-      `registerParquetFile` works: it writes the bytes with `createWritable` on the main
-      thread FIRST, then registers.
-
-      **MEASURED 2026-11-18, and the answer is NO — do not build this.** The probe wrote a
-      placeholder byte so the size gate would pass, registered the file by name, and ran
-      `COPY (…) TO 'opfs://…' (FORMAT parquet)`. The statement executed (it is in the worker
-      log) and the OPFS file stayed at **1 byte**; the read-back failed with "too small to
-      be a Parquet file". The bytes went to the heap. By-name registration gives WebKit
-      **reads only**, so every variant of "stream the ingest out of core on WebKit" is
-      blocked on a primitive that does not exist there — including the COPY-then-
-      `copyFileToBuffer` shape suggested above, which is doubly dead (see below).
-
-      **"ON WEBKIT" WAS WRONG — RE-MEASURED ON CHROMIUM, 2026-11-19, same result.** The
-      conclusion holds and the reason does not: `COPY … TO 'opfs://x'` leaves the OPFS file
-      untouched and buffers 868,359 bytes under `opfs:/x` at `dataProtocol 0` on the
-      desktop too. It is the same single-slash normalisation as step 1 — the COPY *target*
-      is a write path, so the registry is consulted under a name nothing holds. Not a
-      platform gap, and the placeholder byte was never the variable (a zero-byte file
-      registers fine through `registerFileURL` + `registerOPFSFileName`, verified; it still
-      does not get written). So "do not build this" stands for everywhere, and 809c770's
-      title — *WebKit cannot WRITE to OPFS* — names the wrong culprit.
-
-      **THE REAL MOBILE CEILING WAS OURS, NOT DUCKDB'S — AND IT IS NOW GONE (c16a99b,
-      2026-11-18).** `loadWide` works on WebKit because it writes Parquet in **JS** with
-      `createWritable` and never asks DuckDB to write anything; its limit was that
-      `openParquetWriter` accumulated the whole file in a `ByteWriter` before calling
-      `registerParquetFile`, so peak memory was one row group PLUS the entire encoded
-      Parquet. Each row group is now pushed to the OPFS writable as it is encoded and the
-      buffer released. Measured against the real hyparquet-writer at the owner's geometry
-      (3,379 x 6,272, row groups of 1,183): peak buffer 79.8 MiB buffered vs 14.8 MiB
-      streamed over 7 chunks, output byte-for-byte identical. Nothing was needed from
-      duckdb-wasm. The PARITY REACHED and desktop-measurement paragraphs above both
-      describe the app WITH this change in it.
-
-      1. ~~**Fix the OPFS database first**~~ — **ANSWERED 2026-11-19, and the answer is that
-         it cannot be fixed here. This step is struck from the plan; it is not blocking
-         anything any more.** Three earlier rounds blamed the size gate and died at
-         `copyFileToBuffer`. The cause is one character, measured on Chromium by
-         `core/storage-probe.js` (`opfs-path-spelling`, now a permanent case):
-
-             one slash    -> IO Error: Extension opfs.duckdb_extension.wasm is not available
-             two, three, four slashes -> all resolve to exactly `opfs:/name`
-
-         DuckDB canonicalises the scheme separator on every path it opens as a database or
-         opens for WRITING — `open({path})`, `ATTACH` and `COPY … TO` alike — while the
-         duckdb-wasm registry is only reachable under the name a file was registered with,
-         and `opfs://name` is the only spelling that reaches the web filesystem at all. So
-         the write side looks up a name nothing is registered under and silently creates a
-         heap BUFFER. `globFiles` shows both entries side by side, which is how this was
-         finally caught:
-
-             opfs://crosstab-duckdb.db   dataProtocol 3   fileSize 0         <- the registration
-             opfs:/crosstab-duckdb.db    dataProtocol 0   fileSize 1847296   <- the database
-
-         Everything tried and ruled out, so nobody repeats it: seeding a valid image
-         (fails, and would not help — the seeded registration is under the wrong spelling);
-         DETACH-then-copy-closed, the move the last round concluded with (fails, file still
-         in the registry and the copy still throws a bare `Error`); pre-registering the
-         file as protocol 3 before `open()` (registers fine, never consulted);
-         pre-registering under the resolved `opfs:/` name (DuckDB then treats `opfs` as an
-         unknown scheme); ATTACH instead of open (normalises identically — the earlier
-         "ATTACH does not normalise" reading came from a probe that ATTACHed a name with no
-         scheme in it, so no `//` to collapse). **It is an upstream fix.**
-
-         Two things are now visible rather than silent: `#warnIfNotDiskBacked` checks the
-         registry after `open()` and warns once — verified firing in the running app, naming
-         the real database — and the mechanism is written up in `core/duckdb-manager.js`
-         rather than asserted wrongly there.
-
-         **THIS INVERTS THE STEP'S OWN ADVICE.** It said "do not re-tune the heuristics
-         before this; they are compensating for it". They are not compensating for anything
-         temporary. There is no spill, on any platform, and no local change makes one — so
-         the table budget, width routing and cell-sized batches are the permanent ceiling
-         management, and step 4 can be asked whenever someone wants to ask it. The hoist
-         (2 and 3) is now the whole of the work.
-      2. **[x] Hoist typing + missing-code detection into the host — DONE, both halves.**
-         The readers that INFER types went first (543afa8, 2026-11-19); `ingestTable` in `core/plugin-stdlib.js` owns
-         the two-pass orchestration, `createTypeScan`, the missing-code ask, unique naming, the
-         blank-name rule, the cell-sized batching and the storage routing. CSV is eight lines of
-         read; NDJSON and Excel went through it unchanged in behaviour (every one of their 16+18
-         existing tests passes). Verified in the running app for all three — File ▸ Import data…
-         with only the OS file dialog stubbed, so the picker, `pickFiles`, the codec service, the
-         sandbox and the DataStore are the real path.
-
-         It lives in the stdlib rather than behind a new protocol verb because it must call the
-         codec's parser TWICE and a function cannot cross postMessage; a host-side verb would
-         have to invert the read loop and stream raw cells back through the sandbox wall, which
-         is more protocol, not less. The stdlib is host-authored and host-versioned code that
-         runs inside the sandbox, so there is one implementation and no codec reimplements it.
-         The protocol got smaller, which was the stated test.
-
-         NDJSON turned out to have three real bugs, all the same bug — it typed the file, and
-         took its COLUMNS, from the first object alone, and declared no `wide`. A key that first
-         appeared later in the file was dropped entirely.
-
-         **The other half — formats that carry real types DECLARE them — is now done too
-         (2026-11-20).** readstat always did; Parquet now does. It used to sniff each column
-         from the values in the first row group that had any, so a column whose first group was
-         all-null, or all integers before a later group introduced a string, was typed wrong
-         silently. `schemaTypes`/`declaredType` read `metadata.schema` instead, and the schema
-         now reaches the host BEFORE any row group is read — so an empty file keeps its columns
-         rather than arriving as a dataset with none.
-
-         **The mapping had to be MEASURED, which is why this was deferred and why deferring was
-         right.** What matters is not what a Parquet annotation means but what hyparquet hands
-         back for it, and the two differ in ways the spec does not hint at:
-
-         | footer says | hyparquet returns | so CrossTab stores |
-         |---|---|---|
-         | `INT64` + `TIMESTAMP_MILLIS` | a **Date** | ISO text |
-         | `INT32` + `DATE`, bare `INT96` | a **Date** | ISO text |
-         | `BYTE_ARRAY` + `JSON` | an **already-parsed value** | JSON text |
-         | any physical + `DECIMAL` | a **Number**, pre-scaled | numeric |
-         | `INT32` + `TIME_MILLIS` | a raw **number** (not converted at all) | numeric |
-
-         A mapping written from the Parquet spec would have typed every timestamp numeric —
-         storing an epoch millisecond count with nothing to say it was ever a time — and would
-         have stored `[object Object]` for every row of a JSON column, which `toText` now
-         handles. Verified by writing real Parquet files with the pinned hyparquet-writer and
-         reading them back with the pinned hyparquet, which makes those tests the one place in
-         the suite that would catch a library upgrade changing a conversion.
-
-         A **nested** schema still falls back to sniffing: `schemaTypes` returns null rather
-         than invent a flattening, because this reader only ever supported flat files and a
-         guessed flattening would declare names `parquetReadObjects` never produces.
-
-         The test file has two halves on purpose: the mapping is pure, so it is tested
-         exhaustively offline and always runs (11 tests); the round trip against real bytes
-         needs the pinned CDN modules and skips cleanly without them (8 tests). Checked by
-         running it with `fetch` disabled — 11 pass, 8 skip, 0 fail.
-      3. **[x] Move routing wholly to the host — DONE 2026-11-20.** First the duplication
-         went: no codec computes the width rule any more (three call `ingestTable`, Parquet and
-         readstat report shape, and a test asserts NO codec carries a copy of the arithmetic).
-         Then the SPLIT went, which is the half this step was really about. The decision used to
-         need two parties to agree — a codec's view of the file (`head.wide`) and the host's
-         view of what was already resident (`wouldExceedTableBudget`), combined at the import
-         call site — while the four non-import routes into the engine consulted neither.
-         `DuckDBManager#planIngest` now takes both and there is exactly one call site
-         (`DataStore#load`), on every path in. It lives in the manager because two of the three
-         inputs are properties of that instance and one of them is not known synchronously; a
-         draft that decided it elsewhere read `canStreamOutOfCore` while it was still `null` and
-         reproduced the bug that killed an iPhone.
-      4. **[x] Re-asked which heuristics earn their place — MEASURED 2026-11-23, and the
-         answer is that `isWideDataset` does NOT.** Harness committed at
-         `spike/ingest-route-measure.mjs`, one run per page load (a second import in the same
-         session starts from a grown heap and a database already holding a table). Desktop
-         Chromium, 3,300 columns x 2,000 rows = 6.6M cells, every column the same type, the
-         route forced via `declaredWide`:
-
-         | type | route | time | JS heap peak | engine (duckdb_memory) |
-         |---|---|---|---|---|
-         | numeric | table | 6,073 ms | 81 MiB | **46 MiB** |
-         | numeric | wide | 3,642 ms | 200 MiB | 1 MiB |
-         | string | table | **26,651 ms** | 244 MiB | **76 MiB** |
-         | string | wide | 8,188 ms | 470 MiB | 1 MiB |
-
-         **TYPE changes the answer; width does not.** At identical width and cell count, text
-         costs the table path 4.4x the time and 1.65x the engine memory of numbers. So the
-         `isWideDataset` follow-up was right that the e85f8e4 rejection was measured on the
-         wrong type — but wrong about the fix. A width term is not what is missing.
-
-         **What is missing is nothing: the type-aware rule already exists beside it.** At
-         3,300 x 10,000 (33M cells, just past `isWideDataset`'s 32M threshold), on an empty
-         database:
-
-             isWideDataset        numeric true    string true     <- type-BLIND
-             estimateTableBytes   252 MiB         504 MiB         <- type-aware, 2x apart
-             exceedsTableBudget   false           TRUE
-
-         For text the byte budget already catches it and `isWideDataset` adds nothing. For
-         numbers `isWideDataset` fires where the budget does not — and per the table above,
-         numeric-as-a-table is the CHEAP case. So the cells rule routes the cheapest case out
-         of core while the rule next to it handles the expensive ones. It is not merely
-         redundant, it fires in the wrong direction.
-
-         **And the two paths' ceilings are different in kind, which is why this matters.**
-         `rowGroupFor(3300) * 3300` is 4.0M cells, so the wide path's JS peak is bounded by one
-         row group whatever the file's size — the 200/470 MiB above would not grow for a file
-         ten times larger. The table path's engine memory is cumulative across every import in
-         the session, and it is the engine's checkpoint that fails fatally. Trading bounded,
-         transient JS heap for unbounded, shared engine memory is the right trade; the cells
-         rule just picks the wrong files to make it for.
-
-         **DONE 2026-11-23, owner approved** ("remove the iswide step. The more we can
-         streamline the path the better"). `isWideDataset` is deleted, and so is the
-         `declaredWide` override that let a codec insist on a route — the recommendation had
-         kept it "for a codec that genuinely knows better" and the check showed none did: all
-         three callers were applying the same generic cells arithmetic. A parameter with one
-         reader and no honest producer is the drift this consolidation exists to remove.
-
-         **One property moved rather than died.** The cells rule treated an unknown row count
-         as 100,000, on the sound grounds that guessing small is the guess that crashes, while
-         `estimateTableBytes` treats `-1` as 0 bytes. Deleting the rule without noticing that
-         would have made every unknown-size source route to a table — the exact direction that
-         is fatal. It is now `routingRows` in `duckdb-manager.js`, deliberately NOT inside
-         `estimateTableBytes`, because that function is also the ACCOUNTING one: a forecast
-         should be pessimistic, a ledger should not charge a table for 100,000 phantom rows.
-
-         **Verified in the browser, with the negative control the rule exists for** — the same
-         3,300 x 8,000 shape loaded twice, differing only in type, so working and broken give
-         different answers:
-
-         | load | est | route | landed as |
-         |---|---|---|---|
-         | string | 403 MiB | `wide: true` | `opfs://ct_src_…parquet` |
-         | numeric | 201 MiB | `wide: false` | `ct_src_…` (a DuckDB table) |
-         | numeric again | 201 MiB, `loadedMiB: 201` | `wide: true` | parquet |
-
-         Identical width and cell count, opposite routes — which is precisely what the deleted
-         cells rule could not express. The third row is the cumulative budget still firing with
-         no per-file rule beside it: the same file that was a table moments earlier goes out of
-         core because the database is now holding 201 MiB, which is the FATAL the budget was
-         added for. Both datasets read back correctly (`v0` and `v3299`, 8,000 rows each), and
-         a real File ▸ Import data… of a small CSV still routes to a table and types correctly.
-
-         **A behaviour change worth stating plainly, not just a consolidation.** Some files now
-         route the other way. A 400 x 90,000 all-numeric CSV was "wide" by cells (36M, past the
-         32M threshold) and is a table by bytes (275 MiB, under 384) — and per the measurement
-         above, numeric-as-a-table is the cheap case, so that reversal is the point rather than
-         a side effect. The tests that pinned the old verdicts were rewritten to assert the new
-         rule's verdict rather than deleted, including two that had been passing vacuously once
-         the codec stopped declaring a flag (`!r.wide` on an absent property is always true —
-         the trap an absence assertion sets for itself).
-
-         Checked before relying on it: readstat's case (the full GSS, ~6,942 columns) estimates
-         in the gigabytes, so the budget catches it with room to spare — the codec-side rule was
-         not load-bearing even for the file it was written for. The ingest is now one routing
-         rule, which is this entry's own test.
-
-      **All four steps are DONE.** 1 is struck (upstream), 2 and 3 are done, and 4 is measured
-      and acted on — the ingest has one routing rule, `planIngest`'s byte budget, with no codec
-      override beside it.
-
-      The test of whether this read is right: the protocol should get SMALLER, not larger. It
-      did — `loadStreaming`/`loadWide` and `replaceTableFromParquet` are gone, `chooseSheets`
-      and the second readstat read verb are gone, and `noteTableBytes` went from one caller to
-      three, which is every route that builds a table.
-
-- [ ] **A SANDBOX-FACING streaming create — DEFERRED 2026-11-21 by decision, not by neglect.
-      Do not pick this up without a plugin that needs it.** The owner asked the right question:
-      *"Given the sink is naturally streaming anyway, what is the cost of adding this even
-      though we don't quite need it yet? If it's cheap and easy and having it means we are
-      ready for anything I'm inclined to include it. But if it's expensive then we can wait."*
-      It is not cheap, and the reason is worth writing down once so nobody re-derives it.
-
-      **FIRST, WHAT IS ALREADY DONE, because the entry this replaces reads as if it is not.**
-      `app.data.create` does NOT bypass the host ingest. It goes
-      `create` → `createWithData` → `loadDataset({columns})` → `#streamWholeColumns` →
-      `DataStore#load` → batches, so a plugin's table never reaches the engine in one piece
-      and it is accounted for in the table budget like any other ingest. The fatal failure —
-      a checkpoint OOM that takes down every dataset already loaded — is gone. The original
-      entry's "a workbook whose SECOND tab is 3,379 columns wide hits the ceiling the primary
-      sheet no longer does" is therefore no longer true of the ENGINE.
-
-      **WHAT IS ACTUALLY LEFT** is one layer further out, and it is host JS heap rather than
-      engine memory:
-
-          plugin realm        postMessage         host realm        engine
-          ──────────────────────────────────────────────────────────────────
-          whole columns   →   ONE message    →   sliced        →   batches ✔
-                              (clone/transfer)
-
-      `call('data.create', args)` is a single message, so the whole payload crosses at once —
-      and a string column is a guaranteed CLONE on every platform, since a plain array is not
-      transferable. So the host briefly holds the payload too, then slices it.
-
-      Which matters for exactly one kind of plugin: one whose generation is **naturally
-      incremental** but which the API forces to materialise anyway — a simulation or bootstrap
-      loop, an `expand.grid`-style expansion, a wide→long reshape, a document-term matrix, a
-      paged remote fetch. Those never needed a ceiling and currently get one. No shipped plugin
-      is one of those.
-
-      **THE TWO DESIGNS, AND WHY BOTH ARE EXPENSIVE.**
-
-      *A — the plugin pushes (`begin`/`batch`/`finish`).* The producer/consumer handoff is the
-      cheap half: `codec-service.js#startRead` already does it (queue + notify, with `batch()`
-      not resolving until the consumer has taken it), so that is copy-a-proven-shape. The
-      expensive half is LIFETIME. Every ingest today is scoped to a host-driven invocation and
-      ends when it returns; a plugin-held open ingest has no natural end, holds a DuckDB
-      ingester and a half-built table, and the plugin can simply never call `finish`. That needs
-      session keying, cleanup on deactivate/unload, a timeout or abort, and a rule for
-      concurrent sessions — a new category of long-lived host resource owned by sandboxed code.
-      And by this project's own rule — *a guard that only neutralises a state means the state
-      should not exist* — designing that lifetime IS the work, not an afterthought.
-
-      *B — the host pulls (a `nextBatch` callback).* Much cleaner: one `create` call, no
-      session, no abandonment, backpressure for free. Callbacks already cross the broker… but
-      **fire-and-forget**:
-
-          #makeCallback(cbId) {
-            return (...cbArgs) => { this.#post({ t: 'cb', cbId, args: cbArgs }); };
-          }
-
-      No request id, no return channel. The host can INVOKE a plugin callback; it cannot AWAIT
-      a value from one. Adding that is a `PROTOCOL_VERSION` bump on the callback wire — which
-      menus, events and every codec ride on. That is the wrong thing to disturb for a feature
-      nothing needs.
-
-      **THE CHEAP APPROXIMATION, AND WHY IT IS A TRAP.** A plugin could call `app.data.create`
-      repeatedly in an append mode; each call crosses postMessage separately, which is the
-      actual win, and `loadDataset` already supports `append`. About an hour's work. But every
-      call appends a source OP AND ITS OWN SOURCE TABLE, reconciled by `UNION ALL BY NAME` in
-      the view — so a 100-chunk stream becomes 100 DuckDB tables. That is a worse shape than
-      the problem it solves, and it only behaves for a handful of chunks, which is the case
-      that does not need it.
-
-      **SO: WAIT.** Not because it is unimportant, but because the first plugin that genuinely
-      wants this will say whether it wants push or pull, and that answer picks the design.
-      Building it now means guessing and then living with the guess in the protocol — which is
-      the opposite of being ready for anything.
-
-      *What remains true from the original entry:* an extra Excel sheet still goes through
-      `app.data.create` with whole columns, and with a sandbox-facing stream the codec would use
-      one path for every sheet, deleting the two-path split in `readStreaming`. The Parquet and
-      ReadStat codecs would use it the same way for multi-table sources. That is the clean-up
-      this would buy, and it is not a reason to build it on its own.
-
-- [ ] **Collaboration on WebKit (Safari / iPhone / iPad) — three separate gaps, none of them
-      urgent (owner, 2026-10-07: *"we will eventually need collab support on WebKit devices so
-      let's flag that… but it can chill for now"*).** Filed so it is not rediscovered the hard
-      way; nothing here is broken today, and two of the three are unverified rather than known
-      bad.
-
-      **1. The FOLDER transport is Chromium-only, structurally.** `showDirectoryPicker` is
-      guarded in three places (`project-sync.js:565`, `:1953`, `storage-backend.js:113`) and
-      WebKit does not implement it, so a Safari user never sees folder projects at all. #143's
-      whole sharing story — drop the folder in Dropbox, both people hold it, folder-sync merges
-      — has **no answer on an iPad**. It degrades rather than breaks, which is why nobody has
-      hit it, but "share this with my colleague who works on an iPad" currently has no
-      folder-shaped answer. The live transport and `.crosstab` bundles are what is left.
-
-      **2. `atomicWrite: true` became a claim the driver can no longer always honour
-      (2026-10-07).** Today's `move()` fix falls back to writing in place on an engine whose
-      rename does not work, which is what makes saving work on WebKit at all — but it means the
-      temp-then-rename guarantee is conditional now while the capability is still declared
-      statically by `OpfsDriver` and `FsaFolderDriver`.
-
-      **FIXED 2026-10-17, before it got a reader.** `HandleDriver` now records what the
-      engine actually did — `renameOver`'s answer, from both `write` and `writeStream` —
-      and `capabilities.atomicWrite` reports that rather than a literal `true`. Optimistic
-      until a write has happened (answering `false` on a Chromium driver that has simply
-      not written yet would be its own lie), and `atomicityKnown` says which of the two
-      the answer is, for a caller that needs to tell evidence from assumption. A test
-      asserts no handle driver hard-codes the literal again.
-
-      **A correction while doing it:** this entry is easy to read as "WebKit writes are
-      not atomic", and I did read it that way. Real iOS throws on the one-argument
-      `move(name)` — which is what used to crash the save — but it implements the spec's
-      `move(dir, name)`, which `renameOver` tries second. So on WebKit the rename DOES
-      happen and atomicity is kept; the bug was the crash, not a lost guarantee. The case
-      that genuinely downgrades is an engine where `move` exists and neither form works,
-      which no existence check can see. The tests now model all four shapes
-      (chromium / webkit / none / name-only) so the distinction cannot be lost again.
-
-      It was latent rather than broken: four drivers declared it, four tests asserted it,
-      no consumer read it. The obvious first consumer would have been folder-sync, whose
-      peer-safety argument is *"the driver's write is atomic (temp + rename), so a peer
-      polling `project.json` mid-write never reads a torn file."*
-
-      **3. Live co-authoring is UNVERIFIED on WebKit, not known broken.** It is trystero over
-      MQTT (`core/live-sync.js`, loaded from CDN per `core/assets.js`), i.e. WebRTC, which iOS
-      Safari does have. So it may simply work. Nobody has tried, and the things that would bite
-      are iOS-shaped: a backgrounded tab suspending the peer connection, and the CDN import
-      versus the air-gap/offline path.
-
-      **What would settle it** — a Mac/iPhone pair on one project with Go live: does the room
-      join, do ops flow both ways, and does **gap-fill** work, since that moves Parquet source
-      bytes over the wire and is the part most likely to meet a platform limit. Until someone
-      runs that, treat live-on-WebKit as unknown rather than supported.
-
-
-- [~] **Stop sharing — BUILT (2026-08-21); link revocation added 2026-10-17.**
-      `core/share-state.js` + `core/sharing-settings.js` + File ▸ Sharing…. What remains is
-      the two-peer verification noted below, which needs a second device.
-
-      **What shipped.** A `share:project` target carrying `enableSharing` /
-      `disableSharing`, folded last-writer-wins by HLC and registered as a projection, so
-      the decision merges and travels like every other tier. Three states, and the third
-      is the load-bearing one: `true` / `false` / `null` for never-said. `null` is not
-      `false` — every project built before this tier has said nothing, and reading silence
-      as refusal would have switched collaboration off across the whole install on upgrade.
-
-      One gate covers hosting, auto-live and rejoining: `activeRoom()` refuses first,
-      ahead of even the invite room, so there is no second path to drift out of step.
-      `collabReady` is false while closed (the Go live button hides), `inviteLink()`
-      returns null rather than minting a key to a door that will not open, and the live
-      session is dropped the moment a refusal lands — **including when it arrives from a
-      peer**, since a stop that left the current session running would be the same empty
-      gesture `stopCoauthoring()` already was.
-
-      **The two open questions below, answered:**
-      - *Does disabling blank the collab identity?* **No.** The entry's own "two separable
-        actions — do not conflate them" wins over its "probably the right default": the
-        identity is what a folder co-holder syncs, and blanking it would make an
-        irreversible link-revocation ride along with a reversible refusal. Sharing can be
-        turned back on and the same room resumes. Revoking links stays a separate action.
-      - *Warn on open, or quietly refuse?* **Neither.** The state is simply visible: Go
-        live disappears and File ▸ Sharing… reads "Sharing is currently OFF for this
-        project". A modal on open would nag a co-holder about a decision that is not
-        theirs to make, and a silent refusal would leave them hunting a bug.
-
-      **DONE 2026-10-17 — action 1, revoke outstanding links.** `revokeInviteLinks()`
-      rotates the collab identity and `File ▸ Sharing…` offers it as a second, clearly
-      irreversible action.
-
-      **Both halves rotate, not just the secret.** The room id is derived from `collabId`
-      and the secret rides beside it in the link, so rotating only the secret would leave
-      an old link able to reach the right signalling room and merely fail to decrypt.
-      Rotating both means it addresses a room that does not exist — a cleaner promise and
-      an easier one to describe truthfully. Any live session is dropped first, or the
-      revocation would not have taken effect for exactly the people currently connected.
-
-      **The dialog stopped being a `confirm()`**, because a confirm can only offer one
-      verb and this entry's own rule is that the two actions must not be conflated: stop
-      sharing REFUSES the room (reversible), revoking kills the links (not). The old copy
-      had to apologise for the gap in its own text — *"it does not revoke the links
-      themselves"* — which is a dialog describing the button it does not have.
-      `core/sharing-settings.js` now has both, each stating its limit beside itself, and
-      the wording is a pure function so it is testable.
-
-      Still true and still said out loud in the UI: it does NOT stop folder co-holders,
-      who receive the new identity on the next sync and rejoin transparently — holding
-      the folder is itself the credential — and nothing here retracts a copy someone
-      already has.
-
-      Verified in the app: opened from the real menu item, rotated, and the invite link
-      captured beforehand now names a different room from the one the project is in.
-
-      **Verification owed:** turn sharing off with a peer live and confirm the session
-      drops on both sides; reopen and confirm it is still off; turn it back on and confirm
-      the same room resumes. Original entry follows.
-      **Stop sharing — an affirmative "this project is not shared" (user request,
-      2026-08-05).** Today the only way out of collaboration is
-      `projects.stopCoauthoring()` (app.js ~1565), which leaves the *current session's*
-      room. That is "don't go online right now", not "this project is no longer
-      shared" — reopen it and the machinery is armed again.
-
-      **Why leaving the room is not enough.** A project's room is derived, not stored:
-      `collabId` + `collabSecret` live in the manifest and `roomFor(manifest)` hashes
-      them into a room id (live-invite.js). So *anyone holding the manifest computes the
-      same room by themselves* — which is exactly the design goal for a folder synced
-      through Dropbox/Drive, and exactly why "I left the room" shares nothing about
-      intent. Every co-holder can still walk back in.
-
-      **Two separable actions — do not conflate them:**
-      1. **Revoke outstanding links.** Rotate `collabSecret` (and/or `collabId`). Kills
-         every invite URL already sent. Does NOT stop folder co-holders, who receive the
-         new identity on the next folder sync and rejoin transparently.
-      2. **Stop sharing** (the one requested). A persisted, affirmative flag that
-         disables joining AND hosting for this project while it is the active one,
-         independent of whether a collab identity exists. This is the real off switch.
-
-      **Make it an OP, not a manifest scalar.** Same argument that moved plugin
-      activation onto the log (#157): a scalar merged between peers cannot express
-      "off". If A stops sharing and B still has it on, a scalar/union merge silently
-      re-enables it — absence is indistinguishable from "never said". So: a
-      `share:<projectId>`-style target with `enableSharing` / `disableSharing`, folded
-      last-writer-wins by HLC, exactly like the plugin tier. For a folder project the
-      log travels in the folder, so the disable reaches co-holders on the next sync
-      even though the room is refused. See [[one-true-log-explicit-ops]] and
-      [[guard-means-missing-state]] — this is a positive fact about the project, not a
-      guard neutralising a state.
-
-      **Scope boundary, state it in the UI.** This prevents FUTURE joins and severs
-      current connections. It cannot retract what peers already hold — they have the
-      log. Nor can it govern a folder sitting in someone's Dropbox (the user's own
-      framing, and correct). The honest promise is the same shape as at-rest
-      encryption's: it protects what happens next, not what already happened.
-
-      Open questions: does disabling sharing also blank the collab identity (strongest,
-      but then re-enabling mints a new room and every existing link is dead — probably
-      the right default), or keep it so sharing can be resumed with the same room? And
-      should a folder project warn on open that a co-holder disabled sharing, or just
-      quietly refuse?
-
-
-- [ ] **Quantitising: the two pieces shapes A–D left open (2026-10-18).** The four
-      shapes are built and their reasoning is under *Completed*; these are what that work
-      deliberately did not settle.
-  - [ ] **Occasions WITHIN a document — the second reading of shape D.** An hour of video
-        binned into minutes, so the series runs inside one document rather than across
-        several. Needs a bin width AND a convention for a coding that straddles two bins:
-        momentary, partial-interval and whole-interval recording are established names for
-        choices that answer DIFFERENT questions (events vs occupancy), so picking one
-        blind would be picking the study's method for it. It is also the only reading
-        where a media file's duration is the natural exposure. Decidable with a real
-        continuously-coded study in hand, and not before.
-
-        **DEFERRED LONG-TERM by the owner, 2026-11-02**, with the condition stated:
-        *"needs to remain long-term un-built until we get a user who needs it and can
-        demonstrate the best path. or until we have so little else left that we can
-        justify devoting the time to building out support for all options (as i suspect we
-        will wind up doing at some point, but that's a large enough job with no current
-        demand so it can wait)."*
-
-        Two exits, and naming both is what keeps this from being re-litigated. The first
-        is a user who can **demonstrate** the path — not merely request the feature, since
-        the whole difficulty is that momentary, partial-interval and whole-interval
-        recording answer different questions and picking one blind picks the study's
-        method for them. The second is building **all** of the options rather than
-        choosing between them, which dissolves the problem instead of solving it and is
-        the likely eventual answer — it is just a large job against no demand.
-
-        So this is not "blocked pending a decision": the decision is made, and it is to
-        wait. It needs no further triage until one of those two conditions is met.
-  - [x] **A host read surface for coding records — BUILT 2026-11-01 as #196.** This said
-        "two callers in search of one surface; build it when the second is real", and the
-        owner made the first one real by reframing the question: not "should another dev
-        be able to read CAQDAS data" but "can a plugin declare its data private from
-        plugins by other devs". CAQDAS now declares `read: 'public'` and any activated
-        plugin reads codings through `items.listFrom(owner, collection)`. The privilege
-        this paragraph described — built-ins reading each other's records because they
-        share the `'builtin'` token — is gone: `builtin-agreement` reads them on a third
-        party's terms, which is what keeps the path honest.
-
-        Original reasoning kept because the *judgement* in it held up: it was right that
-        quantitising sidestepping this via datasets meant nothing was blocked, and right
-        not to build speculatively. What changed was not the cost but the demand.
-
-  - [x] **The SECOND caller — RESOLVING an anchor from outside a workspace mount —
-        BUILT 2026-11-02 as #199.** Both callers this entry was waiting for are now real
-        and both are served, which closes the whole "two callers in search of one surface"
-        question. Diagnosis as filed: `anchors` was on the mount API only
-        (`core/workspace-manager.js:396`) and absent from the compute-frame API in
-        `core/loader.js`.
-
-        So the read surface shipped half a capability. A third-party plugin can now read a
-        coding and gets its `anchor` field, and has **no way to ask where that region is
-        now**: `anchors.resolve` is reachable only if you are a mounted workspace. Its
-        options are to cache offsets, which is exactly the thing the anchor model exists
-        to prevent (they rot on the next edit and nothing reports it), or to re-implement
-        selector resolution, which means the host can no longer report drift for records
-        it did not resolve.
-
-        That is a better argument for building it than the one this entry was waiting for.
-        The work is small and shaped like #196: `anchors` is already host-owned and pure
-        (deliberately — resolution must not depend on the plugin being activated, or a
-        deactivated plugin's records could not be reported stale), so it is an
-        availability question, not a design one. `resolve` takes a BATCH, which the
-        compute frame wants even more than a mount does. The one real question is what
-        `subject` means off a mount, since a mount supplies the document it is showing.
-
-
-- [~] **Verify the CAQDAS QDPX round-trip — SELF ROUND-TRIP DONE 2026-10-21; the
-      NVivo comparison is still open and is the owner's.** Runtime regression check (not
-      tied to any one code change): confirm a coding project exports and re-imports
-      losslessly.
-
-      **RE-SCOPED 2026-10-17 — half of what this entry asked for no longer exists.** It
-      used to also say "confirm an older-format saved project still loads and hydrates
-      its coding state", and that it "exercises the workspace-store migration chain
-      (legacy → v2 → v3 → v4) end to end". Checked before starting, because the whole
-      point of the task was to exercise that chain:
-
-      - **`migrateWorkspaceBlob` is gone**, deleted deliberately in #149 C5 along with the
-        pre-#148 whole-tier blob format. `core/workspace-store.js` says so at the bottom
-        of the class. There is no chain left to exercise.
-      - **No legacy project-manifest field is read anywhere.** `buildManifest` writes
-        `log` and nothing else, the load path reads `manifest.log`, and the only legacy
-        migration on open is the `activePlugins` scalar (#157). Every `manifest.workspaces`
-        in the tree is a PLUGIN manifest declaring its workspace tabs — a different thing
-        with the same spelling, which is what made this look supported.
-
-      So a pre-#148 project does not half-load its codebook; the format simply changed and
-      nothing reads the old one. If that is the intended outcome it should be stated
-      somewhere a user can find it, and if it is not, the task is to WRITE a migration
-      rather than to verify one. Either way it is a decision, not a check, and it is no
-      longer part of this entry.
-
-      **DONE 2026-10-21 — and it found two things.** Run in the app against real item
-      records and a real dataset (`parseQdpx` needs `DOMParser`, so this could never be
-      an ordinary test): export a coded project, re-import the bytes, compare.
-
-      **The round trip is lossless for text, codings and codes.** Every coding came back
-      pointing at exactly the same words — character offsets re-derived from the quote,
-      not carried — and both documents came back verbatim. That part of the format was
-      doing its job and nothing had ever confirmed it.
-
-      **1. Themes were silently dropped.** A code's `group` — "Barriers",
-      "Facilitators" — appeared NOWHERE in the exported XML, and a re-imported code came
-      back with `group: ''`. So the codebook's organisation survived neither a hand-off
-      to NVivo nor a round trip through our own file; you got a flat pile of codes back.
-
-      QDA-XML already had the place for it and the exporter simply was not using it:
-      hierarchy is **nested `<Code>`**, and a parent marked `isCodable="false"` is an
-      organiser rather than something you apply — exactly what NVivo and ATLAS.ti write
-      for a folder-like code. So a theme is now a parent code holding its members, read
-      back on import as the child's `group`. Nothing new invented, and it is the form the
-      other tools already expect.
-
-      Two asymmetries are stated rather than papered over: **deeper nesting flattens to
-      the nearest ancestor** (CrossTab's theme is one flat label, and inventing "A > B >
-      C" would put a string in the codebook nothing else can split), and an organiser
-      left `isCodable="true"` by another tool imports as both a code and a theme, which
-      is legal there and has no CrossTab equivalent.
-
-      **2. The exported project was named after the LABEL COLUMN.**
-      `<Project name="participant">`, so re-importing produced a dataset called
-      "participant". The label column names the documents INSIDE the project; it is not
-      the project. Now one constant for the name in the XML and the name on disk, so they
-      cannot disagree. It is not the user's chosen filename — the host asks for that
-      AFTER the plugin has formatted the bytes, and there is no project-name surface in
-      the plugin API — so this is the honest answer rather than the ideal one.
-
-      **Re-verified after the fix:** themes match on both sides
-      (`Cost / Barriers`, `Trust in staff / Facilitators`), the XML carries
-      `<Code name="Barriers" isCodable="false">` wrappers, every coding still lands on
-      the same words, and the re-imported dataset is no longer named after a column.
-      8 new tests cover the parts Node can reach.
-
-      **Still outstanding and still the owner's:** the NVivo comparison. This proves
-      CrossTab agrees with itself; it does not prove NVivo agrees with CrossTab.
-
-      *Notes for whoever does it*, gathered while scoping: a fixture can be built from the
-      host without going through the UI — `textRef(text, start, end)` from `core/anchors.js`
-      makes a valid segment anchor, segments are `{doc: rowId, anchor: {ref}}` in the
-      `segments` item collection, codes are in `codes`, and the config blob is
-      `caqdas-coding` with at least `textColumn`. Watch two things the exporter does that
-      a naive comparison would trip over: it exports ONLY coded documents, and positions
-      are **derived at export time** (#166) by resolving each anchor against the text being
-      written, so a byte-compare of offsets is not the right assertion — compare the
-      resolved codings instead.
 
 ### Deferred features (intentionally not built yet)
 
@@ -3299,6 +2534,65 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#224 / #225 / #229 / #230 — the coverage-review batch. SHIPPED 2026-12-27.**
+      Built from the gap analysis against the sport performance analysis literature;
+      [[#228]] stays open as a scope question for the owner.
+
+      **#224 count mixed models.** `glmer` Poisson and `glmer.nb`, in
+      `builtin-multilevel` — no new dependency. The 24% of sports GLMM use that had no
+      home in CrossTab, and the answer to "a pattern over twenty matches". The
+      **exposure offset** is the part that matters and the part people skip: twelve
+      tackles in ninety minutes and twelve in twenty are the same count and a different
+      performance, so without it every effect is confounded with opportunity. ICC uses
+      the Poisson distribution-specific variance `log(1 + 1/lambda)`, not the logistic
+      `pi^2/3` — the two look equally plausible in a table, which is why a test pins it.
+
+      **#225 ordinal and multinomial mixed.** `ordinal::clmm` and `mclogit::mblogit`,
+      in `builtin-ordinal` rather than beside the other mixed models: `requiredRPackages`
+      unions across ACTIVATED plugins, so putting them in `builtin-multilevel` would
+      make everyone fitting a random intercept carry both closures.
+
+      **#229 overdispersion everywhere.** One `reportDispersion` in the stdlib, used by
+      the count model and `builtin-changepoint`. `builtin-countmodels` was left alone
+      deliberately — it already runs the formal Cameron–Trivedi test, which is strictly
+      better than the rule-of-thumb ratio, and downgrading it for uniformity would be
+      the wrong trade.
+
+      **#230 one discipline label.** `Sport Performance Analysis` on 18 plugins, with
+      `Sport Science` and `Kinesiology & Sport Science` retired into it. The picker
+      builds its dropdown from the union of every manifest, so two spellings were two
+      one-item groups. The 19 general-purpose plugins (codecs, exporters, charts, plain
+      regression) still carry no discipline, which is a deliberate pattern and now
+      pinned so the next sweep does not "fix" it.
+
+      **Four things the work turned up that were not on the list:**
+
+      1. **A silent wrong answer in the SHIPPED ordinal model.** Levels are taken in
+         sorted order, which is right for numeric codes and **alphabetical** for text —
+         so "poor/fair/good" is modelled as *fair < good < poor* and every coefficient
+         describes a scale nobody has. It has always done this and never said so. Both
+         models now print the order they used, which turns it into a visibly wrong
+         answer: *"Categories were ordered fair < good < poor."*
+      2. **`lme4` Poisson standard errors differ between versions.** Desktop 2.1.0
+         against WebR's pinned 1.1-37: estimates agree to six decimals, SEs differ by
+         0.43% — enough to move the third decimal and the second decimal of z. Not the
+         optimizer (bobyqa and Nelder_Mead both give the desktop figure) and not the
+         offset (same gap without one). `lmer` is exact and binomial `glmer` differs by
+         0.0014%, so it is specific to the family. Recorded in
+         `test/glmm-reference.test.mjs` and `docs/TESTING.md`; `ordinal` and `mclogit`
+         match exactly despite their own version gaps.
+      3. **`ordinal::VarCorr` returns a list, not lme4's data frame.** Read the lme4
+         way it gives `numeric(0)`, and `if()` on a zero-length condition is an error
+         rather than FALSE — so the fallback never ran and the analysis died. Every
+         guard there now tests length before finiteness.
+      4. **The R-in-template-literal trap, three times in one session**, in three
+         different plugins. The guard written for the first lived in that plugin's test
+         file and so caught neither of the others. Now repo-wide in
+         `test/r-in-template-literals.test.mjs`, and it distinguishes the BUG (a single
+         backslash JS silently eats) from the correct idiom (`\` for one backslash,
+         which six plugins use deliberately) — an earlier version failed on all six.
+
 
 - [x] **#223 — Performance ▸ Event rate over match time. The sports half of [[#220]].**
       Takes a match event feed (one row per event, the shape a provider exports), bins

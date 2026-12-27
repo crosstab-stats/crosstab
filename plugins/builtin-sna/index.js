@@ -123,7 +123,8 @@ export const manifest = {
     'Syntax: run builtin-sna.run {"from": "source", "to": "target", "directed": "undirected"}\n' +
     '  • from / to — the two columns naming each tie\'s endpoints.\n' +
     '  • directed — "undirected" (default) or "directed".',
-  disciplines: ['Sociology', 'Anthropology', 'Communication', 'Political Science'],
+  disciplines: ['Sport Performance Analysis', 'Sociology', 'Anthropology', 'Communication', 'Political Science'],
+
   // How-to topics (#192). The index is small and always-resident; the prose lives
   // in howto.md, which ships with the plugin and is read when a topic is opened.
   howtoFile: 'howto.md',

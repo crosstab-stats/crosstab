@@ -23,7 +23,7 @@
  * helpers and `app` exists only inside an invoked function. One implementation, because
  * the local copies had drifted: 32 of `fmtP` in three different spellings of "p < .001".
  */
-const { fmtP, fixed: f, ci, labelOf, metaMap, rStr, unpackR: flat, prettyTerm, levelLabel: lvl, coefficientForest } = globalThis.ctStd;
+const { fmtP, fixed: f, ci, labelOf, metaMap, rStr, unpackR: flat, prettyTerm, levelLabel: lvl, coefficientForest, reportDispersion } = globalThis.ctStd;
 
 /** @type {import('../../core/loader.js').PluginManifest} */
 export const manifest = {
@@ -33,7 +33,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Regression',
   keywords: ['multilevel', 'mixed effects', 'hierarchical', 'lmer', 'glmer', 'random effects', 'random intercept', 'random slope', 'icc', 'nested', 'clustered', 'hlm'],
-  disciplines: ['Education', 'Sociology', 'Public Health', 'Family & Consumer Sciences'],
+  disciplines: ['Sport Performance Analysis', 'Education', 'Sociology', 'Public Health', 'Family & Consumer Sciences'],
+
   howto:
     'GUI: Regression ▸ Linear mixed model… or Logistic mixed model…, then pick an outcome, fixed predictors, and a grouping variable. ' +
     'You get fixed effects (Satterthwaite df), random-effect variances, and the ICC (odds ratios for logistic).\n' +
@@ -57,6 +58,15 @@ export const manifest = {
       keywords: ['multilevel', 'mixed', 'hierarchical', 'random effects', 'icc', 'nested', 'school', 'cluster', 'random intercept', 'random slope'],
       needs: ['builtin-multilevel'],
       seeAlso: ['multilevel-logistic', 'clusterse-robust'],
+    },
+    {
+      id: 'multilevel-count',
+      title: 'Count mixed model (Poisson / negative binomial)',
+      category: 'Regression',
+      keywords: ['count', 'poisson', 'negative binomial', 'glmm', 'mixed', 'rate', 'offset',
+        'exposure', 'overdispersion', 'incidence rate ratio', 'irr', 'events', 'repeated counts'],
+      needs: ['builtin-multilevel'],
+      seeAlso: ['multilevel-linear', 'multilevel-logistic'],
     },
     {
       id: 'multilevel-logistic',
@@ -113,6 +123,51 @@ export const manifest = {
           optional: true,
           options: [
             { value: 'coef', label: 'Odds-ratio plot (log axis)' },
+            { value: 're', label: 'Random effects (caterpillar plot)' },
+          ],
+          default: [],
+        },
+      ],
+    },
+    {
+      howto: 'multilevel-count',
+      label: 'Count mixed model (Poisson / NB)…',
+      run: 'count',
+      order: 115,
+      inputs: [
+        { name: 'y', kind: 'variables', label: 'Count outcome', hint: 'A whole number of things that happened — tackles, injuries, visits. Not a rate, and not negative.', multiple: false, types: ['numeric'], unique: true },
+        { name: 'fixed', kind: 'variables', label: 'Fixed-effect predictors', hint: 'Predictors whose average effect you want to estimate.', multiple: true, unique: true },
+        { name: 'group', kind: 'variables', label: 'Grouping variable (random intercept)', hint: 'The cluster each case belongs to — player, match, team, clinic.', multiple: false, types: ['factor', 'string', 'numeric'], unique: true },
+        {
+          name: 'offset',
+          kind: 'variables',
+          label: 'Exposure (optional)',
+          hint: 'How much opportunity each case had — minutes played, possessions, person-years. Supply it and every effect becomes a RATE ratio instead of a count ratio.',
+          multiple: false,
+          types: ['numeric'],
+          optional: true,
+          unique: true,
+        },
+        {
+          name: 'family',
+          kind: 'choice',
+          label: 'Distribution',
+          hint: 'Start with Poisson. If the dispersion it reports is well above 1, come back and choose negative binomial.',
+          options: [
+            { value: 'poisson', label: 'Poisson' },
+            { value: 'nb', label: 'Negative binomial (overdispersed counts)' },
+          ],
+          default: 'poisson',
+        },
+        {
+          name: 'plots',
+          kind: 'choice',
+          label: 'Plots',
+          hint: 'Tick the charts you want beside the tables.',
+          multiple: true,
+          optional: true,
+          options: [
+            { value: 'coef', label: 'Rate-ratio plot (log axis)' },
             { value: 're', label: 'Random effects (caterpillar plot)' },
           ],
           default: [],
@@ -341,6 +396,180 @@ export async function logistic(app, { y: yName, yes, fixed: fixedNames, group: g
 // Recode against a NAMED positive level, carrying it back so the caption can say which
 // category is being modelled (#187). `want` NULL keeps the old rule (higher code), so
 // recorded scripts replay unchanged.
+
+// --- Count mixed model -------------------------------------------------------
+
+/**
+ * Poisson / negative-binomial GLMM — counts with a random intercept (#224).
+ *
+ * The largest measured gap in CrossTab's coverage of sport performance analysis, and
+ * not only there. Tabulating the extraction data of a 2025 scoping review of GLMM
+ * reporting in sports sciences (55 studies), the response distributions were binary
+ * 31%, **Poisson or negative-binomial 24%**, normal 15%, ordinal 11%, multinomial 7%.
+ * CrossTab had the binary and the normal; it had single-level Poisson in
+ * `builtin-countmodels` and mixed linear/logistic here, and not the intersection —
+ * which is the second commonest thing the field fits.
+ *
+ * ## The offset is the point, not a refinement
+ *
+ * A count is only interpretable against the exposure that produced it. Twelve tackles
+ * in ninety minutes and twelve in twenty are not the same performance, and a model of
+ * the raw count says they are. The offset puts the exposure on the right-hand side
+ * with its coefficient fixed at one, which turns the model from "how many" into "how
+ * many per unit", and makes every coefficient a RATE ratio rather than a count ratio.
+ *
+ * It is optional because some counts genuinely have no exposure — matches in a fixed
+ * season, items on a fixed checklist — but where one exists and is omitted, every
+ * effect is confounded with how much opportunity each case had.
+ *
+ * ## Overdispersion is reported whether or not you asked
+ *
+ * In the same 55 studies, **50 never evaluated it** (#229). It is the Poisson
+ * assumption that actually fails, it fails in the direction that narrows intervals,
+ * and the fix — negative binomial — is one control away.
+ */
+export async function count(app, { y: yName, fixed: fixedNames, group: groupName, offset: offsetName, family = 'poisson', plots }) {
+  if (!yName || !fixedNames || !fixedNames.length || !groupName) {
+    await app.results.appendError('Count mixed model: choose a count outcome, at least one predictor, and a grouping variable.');
+    return;
+  }
+  const nb = String(family) === 'nb';
+  await app.webr.installPackages(['lme4']);
+  const meta = metaMap(await app.data.getVariableMeta());
+  const term = (n) => (meta.get(n)?.categorical ? `factor(\`${n}\`)` : `\`${n}\``);
+  const wantPlots = new Set([].concat(plots ?? []));
+  const wantRE = wantPlots.has('re');
+  const hasOffset = !!offsetName;
+  const formula = `.y ~ ${fixedNames.map(term).join(' + ')}${hasOffset ? ' + offset(log(.off))' : ''} + (1 | .g)`;
+
+  const rCode = `
+    suppressMessages(library(lme4))
+    d <- data.frame(.y = as.numeric(y)); d <- cbind(d, fixed); d$.g <- factor(group)
+    ${hasOffset ? 'd$.off <- as.numeric(offset)' : ''}
+    d <- d[stats::complete.cases(d), , drop = FALSE]
+    # A count that is negative or fractional is not a count, and Poisson will either
+    # refuse it or quietly model something else. Caught here so the message names the
+    # data rather than surfacing as an lme4 error about weights.
+    bad <- sum(d$.y < 0 | d$.y != round(d$.y))
+    ${hasOffset ? 'badOff <- sum(d$.off <= 0)' : 'badOff <- 0'}
+    if (bad > 0 || badOff > 0) {
+      list(err = 1, bad = bad, badOff = badOff)
+    } else {
+      fit <- ${nb
+    ? 'lme4::glmer.nb(as.formula(' + rStr(formula) + '), data = d)'
+    : 'glmer(as.formula(' + rStr(formula) + '), data = d, family = poisson())'}
+      s <- summary(fit); co <- s$coefficients
+      vc <- as.data.frame(VarCorr(fit)); gvar <- vc$vcov[vc$grp != "Residual"][1]
+
+      # Overdispersion, by the Pearson statistic over residual degrees of freedom —
+      # the usual check for a GLMM, and the one 91% of the sports literature omits.
+      rp <- residuals(fit, type = "pearson")
+      rdf <- stats::df.residual(fit)
+      disp <- sum(rp^2) / rdf
+
+      # ICC on the LOG scale (Nakagawa): the distribution-specific variance for a
+      # Poisson with a log link is log(1 + 1/lambda), not the logistic pi^2/3. Using
+      # the logistic constant here is a common and silent error.
+      lam <- exp(mean(stats::predict(fit, type = "link")))
+      dvar <- log(1 + 1 / lam)
+      theta <- ${nb ? 'tryCatch(as.numeric(lme4::getME(fit, "glmer.nb.theta")), error = function(e) NA_real_)' : 'NA_real_'}
+
+      reLab <- character(0); reEst <- numeric(0); reSe <- numeric(0)
+      if (${wantRE ? 'TRUE' : 'FALSE'}) {
+        rr <- lme4::ranef(fit, condVar = TRUE)$.g
+        pv <- attr(rr, "postVar")
+        reLab <- rownames(rr); reEst <- rr[, 1]
+        reSe <- sqrt(as.numeric(pv[1, 1, ]))
+      }
+      list(err = 0, reLab = reLab, reEst = reEst, reSe = reSe,
+           terms = rownames(co), est = co[, "Estimate"], se = co[, "Std. Error"],
+           z = co[, "z value"], p = co[, "Pr(>|z|)"],
+           gvar = gvar, icc = gvar / (gvar + dvar), disp = disp, rdf = rdf, theta = theta,
+           nobs = nobs(fit), ngrp = as.numeric(ngrps(fit)), meanY = mean(d$.y))
+    }`;
+  const r = flat(await app.webr.runOrThrow(rCode));
+  if (r.num1('err') === 1) {
+    const bits = [];
+    if (r.num1('bad') > 0) bits.push(`${r.num1('bad')} value${r.num1('bad') === 1 ? ' is' : 's are'} negative or fractional`);
+    if (r.num1('badOff') > 0) bits.push(`${r.num1('badOff')} exposure value${r.num1('badOff') === 1 ? ' is' : 's are'} zero or negative`);
+    await app.results.appendError(
+      `Count mixed model: ${bits.join(', and ')}. A count is a whole number of things that happened, `
+      + 'and an exposure is how much opportunity there was — if the outcome is already a rate, model the '
+      + 'count and put the denominator in the exposure box instead.',
+    );
+    return;
+  }
+
+  const terms = r.strs('terms'); const est = r.nums('est');
+  const se = r.nums('se'); const z = r.nums('z'); const p = r.nums('p');
+  const unit = hasOffset ? 'rate ratio' : 'count ratio';
+
+  await app.results.appendTable(
+    {
+      columns: ['', 'B (log)', 'Std. Error', 'z', 'Sig.', `IRR (exp B)`, '95% CI (IRR)'],
+      rows: terms.map((t, i) => [
+        t === '(Intercept)' ? '(Constant)' : prettyTerm(t), f(est[i], 3), f(se[i], 3), f(z[i], 2), fmtP(p[i]),
+        f(Math.exp(est[i]), 3), ci(Math.exp(est[i] - 1.96 * se[i]), Math.exp(est[i] + 1.96 * se[i])),
+      ]),
+      rowHeaders: true,
+    },
+    {
+      caption: `${nb ? 'Negative-Binomial' : 'Poisson'} Mixed Model — outcome: ${labelOf(meta.get(yName), yName)}`
+        + (hasOffset ? `, per ${labelOf(meta.get(offsetName), offsetName)}` : '')
+        + ` (N = ${r.num1('nobs')}, groups = ${r.num1('ngrp')})`,
+    },
+  );
+
+  const rows = [
+    [`Random intercept variance (${labelOf(meta.get(groupName), groupName)})`, f(r.num1('gvar'), 4)],
+    ['ICC (log scale)', f(r.num1('icc'), 3)],
+    ['Dispersion (Pearson χ² / df)', f(r.num1('disp'), 3)],
+    ['Mean of the outcome', f(r.num1('meanY'), 3)],
+  ];
+  if (nb && Number.isFinite(r.num1('theta'))) rows.push(['θ (negative-binomial)', f(r.num1('theta'), 3)]);
+  await app.results.appendTable({ columns: ['', 'Value'], rows, rowHeaders: true }, { caption: 'Random Effects and Fit' });
+
+  await reportDispersion(app, { disp: r.num1('disp'), nb, where: 'count mixed model' });
+
+  if (!hasOffset) {
+    await app.results.appendText(
+      '_No **exposure** was given, so these are ratios of COUNTS rather than of rates. That is right '
+      + 'when every case had the same opportunity, and misleading when they did not — twelve tackles in '
+      + 'ninety minutes and twelve in twenty are the same count and a very different performance. If an '
+      + 'exposure exists (minutes, possessions, matches, person-years), put it in the exposure box and '
+      + 'every effect below becomes a rate ratio._',
+    );
+  }
+
+  if (wantPlots.has('coef')) {
+    const model = coefficientForest({
+      terms: terms.map((t) => prettyTerm(t)),
+      est: est.map(Math.exp),
+      lo: est.map((b, i) => Math.exp(b - 1.96 * se[i])),
+      hi: est.map((b, i) => Math.exp(b + 1.96 * se[i])),
+      title: `Fixed effects (${unit}s, 95% CI)`,
+      xTitle: 'Incidence rate ratio',
+      ratio: true,
+    });
+    if (model) await app.results.appendChart(model);
+  }
+  if (wantPlots.has('re')) {
+    const reLab = r.strs('reLab'); const reEst = r.nums('reEst'); const reSe = r.nums('reSe');
+    const order = reEst.map((v, i) => i).sort((a, b) => reEst[a] - reEst[b]);
+    const model = coefficientForest({
+      terms: order.map((i) => reLab[i]),
+      est: order.map((i) => reEst[i]),
+      lo: order.map((i) => reEst[i] - 1.96 * reSe[i]),
+      hi: order.map((i) => reEst[i] + 1.96 * reSe[i]),
+      title: `Random intercepts by ${labelOf(meta.get(groupName), groupName)}`,
+      xTitle: 'Deviation from the average (log scale)',
+      valueHeading: 'Deviation [95% CI]',
+      keepIntercept: true,
+    });
+    if (model) await app.results.appendChart(model);
+  }
+}
+
 const BIN01_R = `bin01 <- function(v, want = NULL){ ch <- as.character(v); u <- sort(unique(ch[!is.na(ch)]))
   if (length(u) != 2) stop("binary outcome must have exactly two values")
   pos <- if (!is.null(want) && want %in% u) want else if (identical(u, c("0","1"))) "1" else u[2]

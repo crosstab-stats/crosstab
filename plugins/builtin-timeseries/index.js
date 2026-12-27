@@ -32,7 +32,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Time Series',
   keywords: ['time series', 'acf', 'pacf', 'arima', 'forecast', 'stationarity', 'adf', 'kpss', 'stl', 'decomposition', 'autocorrelation'],
-  disciplines: ['Economics', 'Public Policy & Administration', 'Environmental Studies'],
+  disciplines: ['Sport Performance Analysis', 'Economics', 'Public Policy & Administration', 'Environmental Studies'],
+
   howto:
     'GUI: Time Series ▸ Correlogram… / Stationarity tests… / Decomposition… / ARIMA forecast…, then pick a numeric series (taken in row order). You get ACF/PACF, ADF & KPSS tests, an STL split, or a forecast.\n' +
     'Syntax: run builtin-timeseries.correlogram {"series": "value", "maxlag": 0}\n' +

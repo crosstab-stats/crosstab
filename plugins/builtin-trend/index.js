@@ -29,7 +29,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Time Series',
   keywords: ['mann-kendall', 'mann kendall', 'sen slope', 'trend', 'monotonic', 'non-parametric trend', 'theil-sen'],
-  disciplines: ['Environmental Studies', 'Ecology'],
+  disciplines: ['Sport Performance Analysis', 'Environmental Studies', 'Ecology'],
+
   howto:
     "GUI: Time Series ▸ Mann-Kendall trend + Sen's slope…, then pick a numeric series in time order. You get Kendall's tau, the trend test, and Sen's slope (a robust per-step rate).\n" +
     'Syntax: run builtin-trend.run {"series": "value"}\n' +

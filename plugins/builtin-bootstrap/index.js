@@ -29,7 +29,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Resampling',
   keywords: ['resample', 'bootstrap', 'ci', 'confidence'],
-  disciplines: ['Psychology', 'Social Science', 'Public Health'],
+  disciplines: ['Sport Performance Analysis', 'Psychology', 'Social Science', 'Public Health'],
+
   howto:
     'GUI: Resampling ▸ pick a method (Bootstrap the mean / a statistic / a correlation, Permutation test, or Power by simulation). You get the estimate, bootstrap SE, and a 95% percentile CI (the mean bootstrap also emits the resample means as a new dataset).\n' +
     'Syntax: run builtin-bootstrap.run {"x": "income", "reps": 2000}\n' +

@@ -48,11 +48,10 @@ export const manifest = {
     'inter-coder', 'intercoder', 'agreement', 'reliability', 'coding', 'qualitative',
     'content analysis', 'raters', 'coders',
   ],
-  disciplines: [
-    'Psychology', 'Sociology', 'Communication', 'Education', 'Anthropology',
+  disciplines: ['Sport Performance Analysis', 'Psychology', 'Sociology', 'Communication', 'Education', 'Anthropology',
     'Public Policy & Administration', "Women's & Gender Studies", 'Ethnic Studies',
-    'Nursing, Food & Dietetics', 'Family & Consumer Sciences',
-  ],
+    'Nursing, Food & Dietetics', 'Family & Consumer Sciences'],
+
   howto:
     'GUI: Scale ▸ Inter-rater agreement…, then pick one column per rater (2+). You get '
     + "percent agreement, Cohen's κ (2 raters) or Fleiss' κ (3+), and Krippendorff's α "

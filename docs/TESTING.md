@@ -3230,6 +3230,29 @@ right, this is the first place to check.
       `test/chart-sanitiser-contract.test.mjs` derives this from both sources and should
       catch it, but the failure mode is visual and silent, so look at the chart too.
 
+### The new mixed models (#224, #225)
+
+- [x] **Against desktop R** — verified 2026-12-27 via `spike/validate-glmm-R.R` and the
+      same R through `app.webr.run`. `ordinal::clmm` and `mclogit::mblogit` match
+      **exactly** despite version gaps. `lmer` matches exactly.
+- [x] **`lme4` Poisson standard errors do NOT match current desktop R**, and this is
+      expected rather than a defect. WebR pins lme4 1.1-37; desktop is 2.1.0. Estimates
+      and variance components agree to six decimals; SEs differ by **0.43%**, enough to
+      move the third decimal of the SE and the second of z. Checked: not the optimizer,
+      not the offset, and binomial `glmer` differs by only 0.0014% — so it is specific
+      to the Poisson family. Full numbers in `test/glmm-reference.test.mjs`.
+      **If a user reports CrossTab disagreeing with their desktop GLMM, check the
+      family and the lme4 version before looking for a bug.**
+- [ ] **The category order an ordinal model used.** Both ordinal models now print it.
+      Run one on a TEXT outcome like poor/fair/good and expect *"Categories were
+      ordered fair < good < poor"* — alphabetical, which is almost never the scale.
+      That is the long-standing convention, not a regression; the disclosure is the
+      fix. Re-run with a numeric coding and expect "1 < 2 < 3".
+- [ ] **Overdispersion fires, and stays quiet when it should.** The dispersion row is
+      always printed; the warning is gated at 1.5. A well-specified Poisson fit on the
+      validation fixture gives 0.81 and must NOT warn; negative-binomial data through
+      the same Poisson fit gives 4.73 and must. A checker that never fires is not one.
+
 ## 39. Known-legitimate differences from SPSS
 
 Check this list before filing an arithmetic finding. Every row is a case where CrossTab

@@ -26,7 +26,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Regression',
   keywords: ['poisson', 'negative binomial', 'count', 'glm', 'rate', 'incidence', 'overdispersion', 'irr'],
-  disciplines: ['Public Health', 'Criminology', 'Political Science'],
+  disciplines: ['Sport Performance Analysis', 'Public Health', 'Criminology', 'Political Science'],
+
   howto:
     'GUI: Regression ▸ Poisson regression… (or Negative binomial regression…), pick a count outcome and predictors. You get coefficients with incidence-rate ratios (exp B) plus an overdispersion check.\n' +
     'Syntax: run builtin-countmodels.poisson {"dv": "events", "ivs": ["age", "treatment"]}\n' +

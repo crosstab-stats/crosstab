@@ -603,6 +603,69 @@ export function unpackR(result) {
  * breaks fell. Nothing had drifted — it is lifted because the next plot-producing plugin
  * should not have to know the trick.
  */
+/**
+ * The overdispersion check, in one place, for every model that fits counts (#229).
+ *
+ * ## Why this is shared rather than per-plugin
+ *
+ * Tabulating the extraction data of a 2025 scoping review of GLMM reporting in sports
+ * sciences, **50 of 55 studies (91%) never evaluated overdispersion**. It is not an
+ * exotic diagnostic: it is the assumption Poisson makes that real counts routinely
+ * break, and it breaks in the direction that *narrows* intervals and *shrinks*
+ * p-values. A literature that skips it is a literature reporting effects more
+ * confidently than its data supports.
+ *
+ * So CrossTab reports it wherever it fits a count, and that is enforced rather than
+ * left to each plugin author — `test/overdispersion-everywhere.test.mjs` checks every
+ * count-fitting plugin calls this. Four plugins writing four thresholds and four
+ * wordings is how the next one ends up with none.
+ *
+ * ## The number
+ *
+ * Pearson chi-square over residual degrees of freedom. Around 1 is what Poisson
+ * assumes. The 1.5 threshold is a convention rather than a test — there IS a formal
+ * test, and it needs its own assumptions — so this warns rather than concluding, and
+ * says what to do instead of only that something is wrong.
+ *
+ * Underdispersion is mentioned and not warned about: it makes intervals conservative,
+ * which is the harmless direction, and chasing it is usually a mistake.
+ *
+ * @param {object} app the plugin app handle
+ * @param {{disp: number, nb?: boolean, threshold?: number, where?: string}} opts
+ *   `nb` when the fit is already negative-binomial, which changes the advice: the
+ *   remedy has been applied and a dispersion still far from 1 means something else.
+ * @returns {Promise<boolean>} whether a warning was emitted
+ */
+export async function reportDispersion(app, { disp, nb = false, threshold = 1.5, where = 'this model' } = {}) {
+  if (!Number.isFinite(disp)) return false;
+  if (disp > threshold) {
+    await app.results.appendText(
+      `⚠️ _The counts are **overdispersed** (Pearson χ²/df = ${fixed(disp, 2)}, where ~1 is what a `
+      + 'Poisson model assumes). There is more variation between cases than a constant underlying rate '
+      + 'can produce, so the standard errors above are too small and the p-values too generous.'
+      + (nb
+        ? ' This fit is **already negative-binomial**, so the usual remedy is in place — a dispersion '
+          + 'still this far from 1 points at something structural: an omitted predictor that separates '
+          + 'high from low cases, zero-inflation, or clustering the random effect does not capture.'
+        : ' The usual remedy is to refit as **negative binomial**, which adds a parameter for exactly '
+          + 'this and is one control away. If the excess comes from an excess of zeros rather than a '
+          + 'long tail, that is a different problem and needs a zero-inflated model.')
+      + '_',
+    );
+    return true;
+  }
+  if (disp < 0.5) {
+    await app.results.appendText(
+      `_The counts are **underdispersed** (Pearson χ²/df = ${fixed(disp, 2)}): less variable than Poisson `
+      + 'assumes. This makes the intervals above conservative rather than optimistic, so nothing here is '
+      + 'overstated. It usually means the outcome is bounded or the cases are more alike than independent '
+      + 'draws would be._',
+    );
+    return true;
+  }
+  return false;
+}
+
 export function cleanSvg(svg) {
   return String(svg)
     .replace(/(<svg\b[^>]*?)\s+width='[^']*'/i, '$1')

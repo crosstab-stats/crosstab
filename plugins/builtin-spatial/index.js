@@ -68,7 +68,8 @@ export const manifest = {
     + 'columns, every case is matched to the region whose shape contains it, and a new dataset is created with a region-id '
     + 'column added. That is the column the choropleth and “Analyse selection” need, and survey data rarely arrives with it. '
     + 'Point-in-polygon, on device, no service and no API key.',
-  disciplines: ['Environmental Studies', 'Public Policy & Administration', 'Sociology', 'Economics', 'Public Health', 'Ethnic Studies'],
+  disciplines: ['Sport Performance Analysis', 'Environmental Studies', 'Public Policy & Administration', 'Sociology', 'Economics', 'Public Health', 'Ethnic Studies'],
+
   // How-to topics (#192). The index is small and always-resident; the prose lives
   // in howto.md, which ships with the plugin and is read when a topic is opened.
   howtoFile: 'howto.md',

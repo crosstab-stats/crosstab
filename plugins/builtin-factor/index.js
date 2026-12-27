@@ -26,7 +26,8 @@ export const manifest = {
   apiVersion: '0.1.0',
   category: 'Multivariate',
   keywords: ['factor', 'efa', 'pca', 'principal components', 'dimension reduction', 'loadings'],
-  disciplines: ['Psychology', 'Sociology', 'Political Science', 'Communication', "Women's & Gender Studies", 'Education', 'Liberal Studies'],
+  disciplines: ['Sport Performance Analysis', 'Psychology', 'Sociology', 'Political Science', 'Communication', "Women's & Gender Studies", 'Education', 'Liberal Studies'],
+
   howto:
     'GUI: Multivariate ▸ Factor analysis…, then pick the scale items and (optionally) the number of factors, extraction and rotation. You get KMO/Bartlett, variance explained, a scree plot and the rotated loadings.\n' +
     'Syntax: run builtin-factor.run {"vars": ["q1", "q2", "q3"], "nfactors": 0, "method": "principal", "rotation": "varimax"}\n' +
