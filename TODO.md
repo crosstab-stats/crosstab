@@ -3273,6 +3273,106 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#215 — statistics for performance analysis: export shapes, ICC, and Rubric health.
+      BUILT + VALIDATED AGAINST DESKTOP R + BROWSER-VERIFIED 2026-12-26.** Three pieces, of
+      which only one is new statistics — the other two are reuse, which is the point.
+
+      **The blocker was SHAPE, not the calling mechanism.** `app.run.analysis` works and
+      records the delegated run as its own logged analysis. But every consumer takes
+      `kind: 'variables'` inputs against the active dataset and they all want the table
+      WIDE, along two different axes — and `exportRatings` emitted long. There is **no
+      long→wide reshape anywhere in the app** (`builtin-aggregate` only collapses by group;
+      "pivot" is a keyword in its manifest and nothing else). The fix is not a reshape
+      transform: the plugin holds the records, so it builds each shape directly.
+
+      - **Long** (default, unchanged) — one row per player × criterion × source.
+      - **By criterion** — one row per player, one column per criterion. What
+        `builtin-reliability` and `builtin-cluster` want.
+      - **By rater** — one row per player × criterion CELL, one column per rater. What
+        agreement and ICC want. The unit is the cell, not the player, because two coaches
+        can agree on who is best overall while disagreeing about every criterion, and a
+        player-level table hides exactly that. Cells not scored by everyone are dropped and
+        the count is reported, since "κ on the four cells we both filled in" is a different
+        claim from "κ".
+
+      Criterion names become variable LABELS; the column names are slugged, because a
+      column name cannot contain a space (`/^[A-Za-z][A-Za-z0-9_.]*$/`).
+
+      **ICC is the one genuinely new function, and it went into `builtin-agreement`** where
+      its siblings live, not into performance. κ and α model agreement between CATEGORIES —
+      every disagreement equally wrong, because "cat" and "dog" are not two units apart. A
+      0–4 rating is not like that, and ICC is what sport science, physiotherapy and clinical
+      assessment report. `irr::icc` was already available: `irr` is in that plugin's
+      `rPackages` and was being used for everything except this.
+
+      The reason it is worth having is **SEM and MDC₉₅**, which an ICC alone does not give:
+
+          SEM   = SD × √(1 − ICC)        typical error of one measurement
+          MDC₉₅ = 1.96 × √2 × SEM        smallest change that is not measurement noise
+
+      MDC answers "this player went from 2.5 to 3.0 — is that real?", which is the question
+      a coach actually has. Reported with the ICC rather than left as an exercise, and the
+      SD convention is named in the output because the other one (√within-subject MS) gives
+      a different number and a reader cannot tell which they are looking at.
+
+      **Validated against desktop R**, per the wrapper rule. `spike/validate-icc-R.R` prints
+      reference values from R 4.6.0 + `irr` for a fixed 6×3 fixture, deliberately built so
+      rater C sits a point high — which makes absolute agreement (0.9095) and consistency
+      (0.9617) part company, so the `type` argument is actually under test. WebR matched at
+      display precision on all four combinations run, including the ICC names R assigns:
+
+      | model / type / unit | desktop R | WebR | name |
+      |---|---|---|---|
+      | twoway / agreement / average | 0.910 | 0.910 | ICC(A,3) |
+      | twoway / consistency / average | 0.962 | 0.962 | ICC(C,3) |
+      | twoway / agreement / single | 0.770 | 0.770 | ICC(A,1) |
+      | oneway / agreement / average | 0.904 | 0.904 | ICC(3) |
+
+      CI, SEM and MDC matched too ([0.461, 0.987], 0.276, 0.764). SEM/MDC are hand-rolled —
+      no authority package — so they are checked against the analytic formulae, including
+      the two ends (ICC = 1 → SEM = 0; ICC = 0 → SEM is the whole SD) and the clamp that
+      stops a negative ICC producing NaN.
+
+      **Rubric health computes nothing.** It builds the by-criterion shape and calls
+      `builtin-reliability.run` through `app.run.analysis`. Cronbach's α plus corrected
+      item-total correlation plus α-if-deleted IS rubric development under psychometric
+      names — a criterion with a near-zero item-total correlation is not measuring what the
+      others measure, and one whose α-if-deleted exceeds α is making the profile worse.
+      Re-implementing α here would have produced a second drifting copy; delegating means
+      the reliability run is recorded as its own logged analysis, with its own provenance.
+      What this adds is the framing: what those numbers mean for a ROLE PROFILE, that a low
+      α may mean the role is genuinely two-sided rather than the rubric being bad, and that
+      at squad-sized N these are indications and not findings.
+
+      **A bug in #213, found by checking a shape rather than trusting a fixture.** An author
+      stamp is an OBJECT (`{authorId, initials, name, color}`), so `rater: o.author ?? ''`
+      wrote **"[object Object]"** into the export's rater column. The test passed because
+      its fixture used `author: 'coach-a'`, a string — a double less faithful than the real
+      thing, which is the identical mechanism that hid the two-year-old bug in
+      `test/plugin-data-api-parity.test.mjs` earlier the same day. Now uses `coderName`,
+      shared with `builtin-agreement` so both name the same rater the same way, with the
+      fixture corrected and a negative control pinning it.
+
+      Three smaller things fixed on the way: `uniqueName` picks a free name but does not
+      reserve it, so two criteria slugging to the same column would have silently
+      overwritten each other; the keyword-honesty guard caught `cronbach` as a keyword for
+      a plugin that never named Cronbach in its output (fixed by naming it, since a coach
+      searching that term should land here); and the framing text was landing under a
+      generic "Plugin output" heading until it got its own analysis bracket.
+
+      **Verified end to end in the browser** with six players, five criteria and two real
+      author stamps: by-criterion export gives 6 rows × 5 slugged-but-labelled columns, all
+      valid variable names; by-rater gives 30 cells × Coach_A/Coach_B; ICC on that export
+      reports 0.781 [0.592, 0.889] with SEM 0.351 and MDC 0.973; Rubric health produces
+      Reliability Statistics, Item-Total Statistics and both charts, with
+      `builtin-reliability.run` recorded in the analysis log as its own entry.
+
+      **Deliberately NOT offered, and worth keeping that way:** factor analysis on the
+      criteria (eight criteria want 40–80 cases; a squad is eighteen — it would produce
+      confident nonsense) and significance tests between players (one rating per cell is no
+      sampling model, so a t-test between two profiles means nothing). The second is the one
+      a coach will ask for most.
+
 - [x] **#214 — `kind: 'item'`: a dialog that lists one of the plugin's own records. BUILT
       + BROWSER-VERIFIED 2026-12-26.** Closes the follow-up #213 left open, and closes it as
       wiring rather than machinery — which is what the owner's question established.

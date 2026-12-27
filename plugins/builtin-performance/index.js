@@ -49,7 +49,10 @@
 
 /** The host's shared helpers (core/plugin-stdlib.js). Read from the sandbox global
  * because module scope cannot see `app`, which exists only inside an invoked function. */
-const { fixed: f, cleanName } = globalThis.ctStd;
+// `coderName` is shared with builtin-agreement deliberately: both name the same raters
+// from the same author stamps, and the one thing worse than an ugly rater label is two
+// plugins disagreeing about what to call the same person.
+const { fixed: f, cleanName, uniqueName, coderName: coderOf } = globalThis.ctStd;
 
 /** A record id. Same shape as the CAQDAS one — time-ordered enough to read in a log,
  * random enough not to collide between two offline peers. */
@@ -102,7 +105,16 @@ export const manifest = {
       category: 'Performance',
       keywords: ['player profile', 'radar', 'spider', 'profile', 'squad average', 'compare players'],
       needs: ['builtin-performance'],
-      seeAlso: ['performance-rating'],
+      seeAlso: ['performance-rating', 'performance-rubric-health'],
+    },
+    {
+      id: 'performance-rubric-health',
+      title: 'Is my role profile any good?',
+      category: 'Performance',
+      keywords: ['rubric', 'role profile', 'reliability', 'cronbach', 'alpha', 'item-total',
+        'consistency', 'criteria', 'revise', 'which criteria', 'drop a criterion'],
+      needs: ['builtin-performance'],
+      seeAlso: ['performance-rating', 'reliability-alpha', 'agreement-icc'],
     },
   ],
   rPackages: [],
@@ -203,7 +215,31 @@ export const manifest = {
       inputs: [
         {
           name: 'rubric', kind: 'item', collection: 'rubrics', label: 'Role profile', optional: true,
-          hint: 'One row per player per criterion per source, so the rest of CrossTab can reach it.',
+          hint: 'Which profile to export.',
+        },
+        {
+          name: 'shape', kind: 'choice', label: 'Shape', optional: true,
+          hint: 'Pick the shape the analysis you are heading for needs — each one wants the '
+            + 'table a different way round, and getting it wrong is the usual reason an '
+            + 'analysis refuses the data.',
+          options: [
+            { value: 'long', label: 'Long — one row per player × criterion × source' },
+            { value: 'wide-criteria', label: 'By criterion — for reliability and clustering' },
+            { value: 'wide-raters', label: 'By rater — for agreement and ICC' },
+          ],
+          default: 'long',
+        },
+      ],
+    },
+    {
+      howto: 'performance-rubric-health',
+      label: 'Rubric health…',
+      run: 'rubricHealth',
+      order: 15,
+      inputs: [
+        {
+          name: 'rubric', kind: 'item', collection: 'rubrics', label: 'Role profile', optional: true,
+          hint: 'Is this profile measuring one thing, and is every criterion earning its place?',
         },
       ],
     },
@@ -322,7 +358,10 @@ async function gather(app, wantedName, source = 'all') {
     .filter((p) => p.n > 0)
     .sort((a, b) => b.avg - a.avg);
 
-  return { rubric, crits, squad, rated, valueAt, countAt, squadMean };
+  // `rows` is the filtered raw observations, so a caller building a dataset shape does
+  // not have to re-read and re-filter what this already has in hand.
+  const rows = observations.filter((o) => o.rubricId === rubricId && want(o) && Number.isFinite(Number(o.value)));
+  return { rubric, crits, squad, rated, rows, valueAt, countAt, squadMean };
 }
 
 // =============================================================================
@@ -408,48 +447,86 @@ export async function profiles(app, { rubric: wanted, source = 'all', plots } = 
 }
 
 /**
- * Ratings as a dataset — the bridge to the rest of CrossTab.
+ * A criterion or rater name as a valid VARIABLE name.
  *
- * LONG, one row per player per criterion per source, because that is the shape the things
- * worth doing next want: inter-rater agreement needs a row per rater, a mixed model needs
- * criteria nested in players, and reshaping long→wide is a transform the host already has
- * while the reverse loses the source column.
+ * Dataset columns must match `/^[A-Za-z][A-Za-z0-9_.]*$/` (`varNameError` in data-store),
+ * and a criterion is free text a coach typed — "Spatial Awareness", "1v1 (defending)".
+ * The readable original is not lost: it goes on the variable's `label`, which is what
+ * every picker and every table caption shows, so the slug is an implementation detail
+ * the user never has to see.
  */
-export async function exportRatings(app, { rubric: wanted } = {}) {
+function varName(raw, taken) {
+  const base = String(raw ?? '').trim().replace(/[^A-Za-z0-9_.]+/g, '_').replace(/^[^A-Za-z]+/, '');
+  const name = uniqueName(base || 'v', taken, { start: 2 });
+  // `uniqueName` only PICKS a free name; it does not reserve it. Two criteria called
+  // "1v1 (attacking)" and "1v1 (defending)" both slug to `1v1`, and without this the
+  // second silently overwrites the first's column.
+  taken.add(name);
+  return name;
+}
+
+/**
+ * The ratings as a dataset, in the shape the analysis you are heading for needs (#215).
+ *
+ * ## Why shape is a question at all
+ *
+ * The plugins worth reaching for next all want the data WIDE, and they want it wide along
+ * different axes:
+ *
+ *  - `builtin-reliability` (Cronbach's α, item-total correlations) wants one column per
+ *    CRITERION, one row per player — each criterion is a scale item.
+ *  - `builtin-agreement` and its ICC want one column per RATER, one row per thing rated —
+ *    here a player × criterion cell.
+ *  - `builtin-cluster` wants the same shape as reliability: players as cases, criteria as
+ *    the traits they are grouped on.
+ *
+ * Long is still the default, because it is the only shape that loses nothing (every
+ * source and rater of every cell is its own row) and the only one a human can read
+ * straight down. The two wide shapes are derived FROM the records rather than reshaped
+ * from the long table — the plugin holds the records, so it can build any shape directly,
+ * and there is no long→wide transform in the app to lean on anyway.
+ */
+export async function exportRatings(app, { rubric: wanted, shape = 'long' } = {}) {
   const data = await gather(app, wanted, 'all');
   if (data.error) { await app.results.appendError(`Export ratings: ${data.error}`); return; }
-  const { rubric, crits } = data;
+  const { rubric, crits, squad } = data;
   const rubricId = rubric.id;
   const [players, observations] = await Promise.all([all(app, 'players'), all(app, 'observations')]);
+  const mine = observations.filter((o) => o.rubricId === rubricId && Number.isFinite(Number(o.value)));
+  if (!mine.length) { await app.results.appendError(`No ratings recorded against “${rubric.name}” yet.`); return; }
+
   const byPlayer = new Map(players.map((p) => [p.id, p]));
   const byCrit = new Map(crits.map((c) => [c.id, c]));
+  const made = shape === 'wide-criteria' ? (await wideByCriterion(app, { rubric, crits, squad, mine }))?.id
+    : shape === 'wide-raters' ? await wideByRater(app, { rubric, crits, byPlayer, byCrit, mine })
+      : await longTable(app, { rubric, byPlayer, byCrit, mine });
+  return made;
+}
 
-  const rows = observations
-    .filter((o) => o.rubricId === rubricId && Number.isFinite(Number(o.value)))
-    .map((o) => ({
-      player: byPlayer.get(o.playerId)?.name ?? '(removed)',
-      number: byPlayer.get(o.playerId)?.number ?? null,
-      position: byPlayer.get(o.playerId)?.position ?? '',
-      criterion: byCrit.get(o.criterionId)?.name ?? '(removed)',
-      source: SOURCE_LABEL.get(o.source) ?? String(o.source ?? ''),
-      rating: Number(o.value),
-      // The author stamp the log already keeps (#148). It is what makes rater agreement
-      // computable later without anyone reshaping anything by hand.
-      rater: o.author ?? '',
-    }));
-
-  if (!rows.length) { await app.results.appendError(`No ratings recorded against “${rubric.name}” yet.`); return; }
-
+/** One row per player × criterion × source — loses nothing, reads straight down. */
+async function longTable(app, { rubric, byPlayer, byCrit, mine }) {
+  const rows = mine.map((o) => ({
+    player: byPlayer.get(o.playerId)?.name ?? '(removed)',
+    number: byPlayer.get(o.playerId)?.number ?? null,
+    position: byPlayer.get(o.playerId)?.position ?? '',
+    criterion: byCrit.get(o.criterionId)?.name ?? '(removed)',
+    source: SOURCE_LABEL.get(o.source) ?? String(o.source ?? ''),
+    rating: Number(o.value),
+    // The author stamp the log already keeps (#148) — what makes rater agreement
+    // computable later without anyone reshaping by hand.
+    // `coderName`, not the raw stamp: an author is {authorId, initials, name, color},
+    // so writing it straight into a string column yields "[object Object]" — which is
+    // what this did until the real shape was checked. The shared namer is also what
+    // builtin-agreement uses, so the same rater is called the same thing in both.
+    rater: coderOf(o) ?? '',
+  }));
   const col = (k) => rows.map((r) => r[k]);
   const id = await app.data.create({
     name: `${rubric.name} ratings`,
     variables: [
-      { name: 'player', type: 'string' },
-      { name: 'number', type: 'number' },
-      { name: 'position', type: 'string' },
-      { name: 'criterion', type: 'string' },
-      { name: 'source', type: 'string' },
-      { name: 'rating', type: 'number' },
+      { name: 'player', type: 'string' }, { name: 'number', type: 'number' },
+      { name: 'position', type: 'string' }, { name: 'criterion', type: 'string' },
+      { name: 'source', type: 'string' }, { name: 'rating', type: 'number' },
       { name: 'rater', type: 'string' },
     ],
     columns: {
@@ -458,10 +535,226 @@ export async function exportRatings(app, { rubric: wanted } = {}) {
     },
   });
   await app.results.appendText(
-    `**${rows.length} rating${rows.length === 1 ? '' : 's'}** from “${rubric.name}” are now a dataset `
-    + `(“${rubric.name} ratings”), one row per player × criterion × source. It is the active dataset.`,
+    `**${rows.length} rating${rows.length === 1 ? '' : 's'}** from “${rubric.name}”, one row per `
+    + 'player × criterion × source. It is the active dataset.',
   );
   return id;
+}
+
+/**
+ * One row per PLAYER, one column per criterion — the scale-items shape.
+ *
+ * Cells are the mean across sources and raters, which is the number the report already
+ * shows; a cell nobody has rated is left empty rather than zero, so a listwise analysis
+ * drops that player instead of scoring them at the floor.
+ */
+async function wideByCriterion(app, { rubric, crits, squad, mine }) {
+  const taken = new Set(['player', 'number', 'position']);
+  const cols = crits.map((c) => ({ crit: c, name: varName(c.name, taken) }));
+  const cell = new Map();
+  for (const o of mine) {
+    const k = `${o.playerId}|${o.criterionId}`;
+    const e = cell.get(k) || { sum: 0, n: 0 };
+    e.sum += Number(o.value); e.n += 1;
+    cell.set(k, e);
+  }
+  const rated = squad.filter((p) => cols.some((c) => cell.has(`${p.id}|${c.crit.id}`)));
+  if (!rated.length) { await app.results.appendError('Nobody has been rated yet.'); return null; }
+  const columns = {
+    player: rated.map((p) => p.name),
+    number: rated.map((p) => (p.number ?? null)),
+    position: rated.map((p) => (p.position ?? '')),
+  };
+  for (const { crit, name } of cols) {
+    columns[name] = rated.map((p) => {
+      const e = cell.get(`${p.id}|${crit.id}`);
+      return e && e.n ? e.sum / e.n : null;
+    });
+  }
+  const name = `${rubric.name} by criterion`;
+  const id = await app.data.create({
+    name,
+    variables: [
+      { name: 'player', type: 'string', label: 'Player' },
+      { name: 'number', type: 'number', label: 'Squad number' },
+      { name: 'position', type: 'string', label: 'Position' },
+      // The coach's own wording rides along as the LABEL; the slug is only there because
+      // a column name cannot contain a space.
+      ...cols.map(({ crit, name }) => ({ name, type: 'number', label: crit.name })),
+    ],
+    columns,
+  });
+  await app.results.appendText(
+    `**${rated.length} player${rated.length === 1 ? '' : 's'} × ${cols.length} criteria** from `
+    + `“${rubric.name}”, one row per player. This is the shape Scale ▸ Reliability analysis and `
+    + 'Multivariate ▸ k-means want. It is the active dataset.',
+  );
+  // The COLUMN NAMES travel back, not just the id: a caller chaining into another
+  // plugin needs to name the variables it wants analysed, and re-deriving the slugs at
+  // the call site would be a second copy of the slugging rule.
+  return { id, name, columns: cols.map((c) => c.name) };
+}
+
+/**
+ * One row per player × criterion, one column per RATER — the agreement shape.
+ *
+ * The unit being rated is a CELL, not a player: two coaches agreeing about who is best
+ * overall while disagreeing about every individual criterion is a real and interesting
+ * state, and a player-level table would hide it.
+ *
+ * Only cells every rater scored survive, which is what the coefficients need — but the
+ * count that got dropped is reported, because "κ = 0.9 on the four cells we both filled
+ * in" is a different claim from "κ = 0.9".
+ */
+async function wideByRater(app, { rubric, byPlayer, byCrit, mine }) {
+  const raters = [...new Set(mine.map((o) => coderOf(o) ?? '(unattributed)'))].sort();
+  if (raters.length < 2) {
+    await app.results.appendError(
+      'Agreement needs at least two raters, and every rating here carries the same author '
+      + 'stamp. Ratings are stamped per device, so a second coach rating on their own machine '
+      + '(or a shared project synced between you) is what produces a second column.',
+    );
+    return null;
+  }
+  const taken = new Set(['player', 'criterion']);
+  const cols = raters.map((who) => ({ who, name: varName(who, taken) }));
+  const cell = new Map(); // `${playerId}|${criterionId}` -> Map(rater -> mean)
+  for (const o of mine) {
+    const k = `${o.playerId}|${o.criterionId}`;
+    if (!cell.has(k)) cell.set(k, new Map());
+    const per = cell.get(k);
+    const who = coderOf(o) ?? '(unattributed)';
+    const e = per.get(who) || { sum: 0, n: 0 };
+    e.sum += Number(o.value); e.n += 1;
+    per.set(who, e);
+  }
+  const units = [...cell.entries()].filter(([, per]) => raters.every((w) => per.has(w)));
+  const dropped = cell.size - units.length;
+  if (!units.length) {
+    await app.results.appendError(
+      `No player × criterion cell has been rated by all ${raters.length} raters, so there is `
+      + 'nothing to compare. Agreement needs the same things scored by each of them.',
+    );
+    return null;
+  }
+  const columns = {
+    player: units.map(([k]) => byPlayer.get(k.split('|')[0])?.name ?? '(removed)'),
+    criterion: units.map(([k]) => byCrit.get(k.split('|')[1])?.name ?? '(removed)'),
+  };
+  for (const { who, name } of cols) {
+    columns[name] = units.map(([, per]) => { const e = per.get(who); return e.sum / e.n; });
+  }
+  const id = await app.data.create({
+    name: `${rubric.name} by rater`,
+    variables: [
+      { name: 'player', type: 'string', label: 'Player' },
+      { name: 'criterion', type: 'string', label: 'Criterion' },
+      ...cols.map(({ who, name }) => ({ name, type: 'number', label: who })),
+    ],
+    columns,
+  });
+  await app.results.appendText(
+    `**${units.length} player × criterion cells × ${raters.length} raters** from “${rubric.name}”, `
+    + 'one column per rater. This is the shape Scale ▸ Inter-rater agreement and '
+    + 'Scale ▸ Intraclass correlation want — ICC is the one for ratings on a scale.'
+    + (dropped
+      ? ` ${dropped} cell${dropped === 1 ? ' was' : 's were'} left out because not every rater `
+        + 'scored them.'
+      : '')
+    + ' It is the active dataset.',
+  );
+  return id;
+}
+
+
+/**
+ * Rubric health — is this profile measuring one thing, and is every criterion earning
+ * its place? (#215)
+ *
+ * ## It computes nothing itself, on purpose
+ *
+ * The statistics here already exist: `builtin-reliability` reports Cronbach's α, the
+ * corrected item-total correlation per item, and α-if-item-deleted. Those three ARE
+ * rubric development, under psychometric names — a criterion whose item-total
+ * correlation is near zero is not measuring what the others measure, and one whose
+ * α-if-deleted is higher than α is actively making the profile worse.
+ *
+ * So this builds the shape that analysis needs and calls it through `app.run.analysis`,
+ * host-mediated. Re-implementing α here would have produced a second, drifting copy of a
+ * number the app already knows how to compute, and the host records the reliability run
+ * as its own logged analysis — so it replays, exports and carries its own provenance,
+ * none of which a private copy would.
+ *
+ * ## What this adds is the framing
+ *
+ * A coach is not reading a psychometrics table. The note under the output says what α and
+ * the item statistics mean for a ROLE PROFILE, and says the two things the numbers cannot:
+ * that a low α may mean the role is genuinely multi-dimensional rather than that the
+ * rubric is bad, and that with a squad-sized N these are indications and not findings.
+ */
+export async function rubricHealth(app, { rubric: wanted } = {}) {
+  const data = await gather(app, wanted, 'all');
+  if (data.error) { await app.results.appendError(`Rubric health: ${data.error}`); return; }
+  const { rubric, crits, rated } = data;
+
+  if (crits.length < 3) {
+    await app.results.appendError(
+      `“${rubric.name}” has ${crits.length} criteri${crits.length === 1 ? 'on' : 'a'}. `
+      + 'Internal consistency needs at least three — with two there is one correlation and '
+      + 'nothing to be consistent about.',
+    );
+    return;
+  }
+  if (rated.length < 3) {
+    await app.results.appendError(
+      `Only ${rated.length} player${rated.length === 1 ? ' has' : 's have'} been rated against `
+      + `“${rubric.name}”. Rate more of the squad first — α computed on a handful of players is `
+      + 'noise with a decimal point.',
+    );
+    return;
+  }
+
+  // Build the shape reliability wants, which also leaves it as the active dataset — the
+  // host resolves `vars` against whatever is active, so the order matters.
+  const built = await wideByCriterion(app, { rubric, crits, squad: data.squad, mine: data.rows });
+  if (!built) return;
+
+  const res = await app.run.analysis('builtin-reliability.run', {
+    inputs: { vars: built.columns, plots: ['items', 'drop'] },
+  });
+  if (!res || res.ok === false) {
+    await app.results.appendError(
+      'Rubric health needs the Reliability analysis plugin, which is not active. '
+      + 'Turn it on in Edit ▸ Plugins and run this again. '
+      + `(The data is ready either way — “${built.name}” is the active dataset, one row per `
+      + 'player and one column per criterion.)',
+    );
+    return;
+  }
+
+  // Its own titled section. Without this the framing lands in the host's fallback
+  // bracket and is headed "Plugin output", which tells a reader nothing about what they
+  // are looking at — and this text is the half of the analysis that is actually ours.
+  await app.results.beginAnalysis(`Rubric health — ${rubric.name}`);
+  await app.results.appendText(
+    `**Reading this for “${rubric.name}”.** Cronbach's α is how consistently the criteria rank `
+    + 'the same players — it is the question *is this one role, or several?* A high α means the '
+    + 'criteria agree with each other, which is what you want if the profile is meant to '
+    + 'describe a single role.\n\n'
+    + '**A low α is not automatically a bad rubric.** A role that genuinely has two sides — '
+    + 'a defensive half and a creative half — *should* split, and the honest response is two '
+    + 'profiles rather than one patched-up profile. The number tells you the criteria '
+    + 'disagree; only you can say whether they are right to.\n\n'
+    + '**The per-item table is the part to act on.** A criterion with a near-zero '
+    + 'item-total correlation is not measuring what the rest measure — either it is the '
+    + 'wrong criterion or it is the only one capturing something real. A criterion whose '
+    + '“α if deleted” is *higher* than α overall is making the profile less consistent, and '
+    + 'is the first candidate to cut or rewrite.\n\n'
+    + `_Computed on ${rated.length} rated player${rated.length === 1 ? '' : 's'}. At squad `
+    + 'sizes these are indications for revising a rubric, not findings to report — α is '
+    + 'unstable with few cases, and no amount of it substitutes for watching players._',
+  );
+  await app.results.endAnalysis();
 }
 
 // =============================================================================

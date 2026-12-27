@@ -136,7 +136,8 @@ const PLUGIN = readFileSync('plugins/builtin-performance/index.js', 'utf8');
 
 test('builtin-performance asks for a picker over its own rubrics', () => {
   const items = [...PLUGIN.matchAll(/kind: 'item', collection: '(\w+)'/g)].map((m) => m[1]);
-  assert.deepEqual(items, ['rubrics', 'rubrics'], 'both menu items pick a role profile');
+  assert.ok(items.length >= 2, 'the picker is used, not the old text box');
+  assert.deepEqual([...new Set(items)], ['rubrics'], 'every one picks a role profile');
   assert.ok(!/name: 'rubric', kind: 'text'/.test(PLUGIN), 'the free-text box is gone');
 });
 

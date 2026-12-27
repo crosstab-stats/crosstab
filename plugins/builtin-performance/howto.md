@@ -35,14 +35,42 @@ Two things the chart does on purpose:
 
 ### Getting to the statistics
 
-**Performance ▸ Export ratings to a dataset…** turns the ratings into rows: one per player, per criterion, per source, with the rater's identity attached. That is the shape the rest of CrossTab wants —
+**Performance ▸ Export ratings to a dataset…** turns the ratings into rows. It asks what **shape** you want, and the answer is "whichever the analysis you are heading for needs" — each one wants the table a different way round, and getting it wrong is the usual reason an analysis refuses the data.
 
-- *Do two coaches agree?* Scale ▸ Inter-rater agreement, with the raters as columns.
-- *Which players group together?* Multivariate ▸ k-means on the criteria.
-- *Has anyone improved?* Export after each assessment and compare, or keep the date in the profile name.
+- **Long** — one row per player × criterion × source, with the rater attached. Loses nothing, reads straight down, and is the right default when you just want the numbers out.
+- **By criterion** — one row per player, one column per criterion. The shape for *Scale ▸ Reliability analysis* (is this one role?) and *Multivariate ▸ k-means* (which players group together?).
+- **By rater** — one row per player × criterion cell, one column per rater. The shape for *Scale ▸ Inter-rater agreement* and *Scale ▸ Intraclass correlation*. Note the unit is the **cell**, not the player: two coaches can agree about who is best overall while disagreeing about every individual criterion, and a player-level table would hide that.
 
-It is a long table rather than a wide one because every one of those needs it that way, and going long → wide is a transform the app already has while the reverse would lose the source and rater columns.
+Your criterion names become column *labels*; the column names themselves are stripped-down versions, because a column name cannot contain a space.
+
+For the by-rater shape you need ratings from more than one person. Author stamps are per device, so a second coach rating on their own machine — or a shared project synced between you — is what produces a second column.
+
+If you want to compare assessments over a season, export after each one and keep the date in the profile name.
 
 ### What this is not
 
 It records judgements and reports them back. It does not tell you whether your criteria are the right criteria — that is the coaching, and it is the part no tool does for you. What it can do is make a rubric cheap to revise: change a criterion, re-run the report, and see whether the squad still sorts the way your eye does.
+
+--- id: performance-rubric-health
+**Performance ▸ Rubric health…** asks two questions about a role profile: *is it measuring one thing?* and *is every criterion earning its place?*
+
+It computes nothing itself. It builds the one-row-per-player table and hands it to **Scale ▸ Reliability analysis**, which already reports exactly what rubric development needs — so you get the same numbers, recorded as their own analysis, rather than a second private copy that could drift. (That plugin has to be switched on in Edit ▸ Plugins; if it is not, the data is still prepared for you.)
+
+### Cronbach's α — one role, or several?
+
+α is how consistently your criteria rank the same players. High α means they agree with each other, which is what you want if the profile is meant to describe a single role.
+
+**A low α is not automatically a bad rubric.** A role that genuinely has two sides — a defensive half and a creative half — *should* split, and the honest response is two profiles rather than one patched-up profile. The number tells you the criteria disagree; only you can say whether they are right to.
+
+### The per-item table is the part to act on
+
+For each criterion you get a **corrected item-total correlation** and **α if this item were deleted**.
+
+- A criterion with a **near-zero item-total correlation** is not measuring what the rest measure. Either it is the wrong criterion, or it is the only one capturing something real that the others miss — and those two cases look identical in the number. Watching the players is what tells them apart.
+- A criterion whose **α-if-deleted is higher than α overall** is making the profile *less* consistent. It is the first candidate to cut or rewrite.
+
+### Two honest limits
+
+**Squad-sized N.** α is unstable with few cases. At eighteen players these are indications for revising a rubric, not findings to report in anything.
+
+**It says nothing about whether you picked the right behaviours.** A perfectly consistent profile of eight criteria that all miss what the role actually demands will score beautifully. The statistics check internal agreement; the coaching judgement is still yours, and no coefficient substitutes for watching players.

@@ -32,7 +32,7 @@
  * helpers and `app` exists only inside an invoked function. One implementation, because
  * the local copies had drifted: 32 of `fmtP` in three different spellings of "p < .001".
  */
-const { fixed: f, rounded: int, unpackR: flat, fmtP: fp, coderName: coderOf } = globalThis.ctStd;
+const { fixed: f, rounded: int, unpackR: flat, fmtP: fp, ci, coderName: coderOf } = globalThis.ctStd;
 
 /** @type {import('../../core/loader.js').PluginManifest} */
 export const manifest = {
@@ -43,6 +43,8 @@ export const manifest = {
   category: 'Scale',
   keywords: [
     'kappa', 'cohen', 'fleiss', 'krippendorff', 'alpha', 'inter-rater', 'interrater',
+    'icc', 'intraclass correlation', 'sem', 'standard error of measurement', 'mdc',
+    'minimal detectable change', 'measurement error', 'test-retest',
     'inter-coder', 'intercoder', 'agreement', 'reliability', 'coding', 'qualitative',
     'content analysis', 'raters', 'coders',
   ],
@@ -89,6 +91,16 @@ export const manifest = {
       needs: ['builtin-agreement'],
       seeAlso: ['agreement-raters'],
     },
+    {
+      id: 'agreement-icc',
+      title: 'Intraclass correlation (ICC), SEM and smallest real change',
+      category: 'Scale',
+      keywords: ['icc', 'intraclass correlation', 'sem', 'standard error of measurement',
+        'mdc', 'minimal detectable change', 'smallest real change', 'test-retest',
+        'rater reliability', 'ratings', 'scale', 'measurement error', 'koo'],
+      needs: ['builtin-agreement'],
+      seeAlso: ['agreement-raters', 'reliability-alpha'],
+    },
   ],
   rPackages: ['irr'],
   menu: [
@@ -130,6 +142,60 @@ export const manifest = {
             { value: 'ba', label: 'Bland-Altman (agreement) plot' },
           ],
           default: [],
+        },
+      ],
+    },
+    {
+      howto: 'agreement-icc',
+      label: 'Intraclass correlation (ICC)…',
+      run: 'icc',
+      order: 22,
+      inputs: [
+        {
+          name: 'vars',
+          kind: 'variables',
+          label: 'Rater columns',
+          hint: 'One column per rater; each row is a subject they all scored. Numeric — ICC is '
+            + 'for ratings on a scale, where 3-vs-4 is a near miss and 0-vs-4 is not.',
+          multiple: true,
+          types: ['numeric'],
+        },
+        {
+          name: 'model',
+          kind: 'choice',
+          label: 'Model',
+          hint: 'Two-way when the SAME raters scored every subject, which is the usual case. '
+            + 'One-way when each subject was scored by a different set of raters.',
+          options: [
+            { value: 'twoway', label: 'Two-way — the same raters scored everyone' },
+            { value: 'oneway', label: 'One-way — different raters per subject' },
+          ],
+          default: 'twoway',
+        },
+        {
+          name: 'type',
+          kind: 'choice',
+          label: 'Agreement or consistency',
+          hint: 'Absolute agreement counts a rater who is systematically a point high as '
+            + 'disagreeing. Consistency forgives that offset and asks only whether they rank alike.',
+          options: [
+            { value: 'agreement', label: 'Absolute agreement' },
+            { value: 'consistency', label: 'Consistency' },
+          ],
+          default: 'agreement',
+        },
+        {
+          name: 'unit',
+          kind: 'choice',
+          label: 'Score being used',
+          hint: 'The mean of all raters, or one rater alone. Pick what you will ACTUALLY use: '
+            + 'the average is always the higher number, and reporting it when one person does '
+            + 'the rating overstates your reliability.',
+          options: [
+            { value: 'average', label: 'Average of the raters' },
+            { value: 'single', label: 'A single rater' },
+          ],
+          default: 'average',
         },
       ],
     },
@@ -520,6 +586,127 @@ function matrixSource(rows, nRaters) {
   for (let c = 0; c < nRaters; c++) for (const r of rows) flatVals.push(r[c]);
   return `vars <- as.data.frame(matrix(c(${flatVals.join(',')}), nrow = ${rows.length}, ncol = ${nRaters}), `
     + 'stringsAsFactors = FALSE)\n';
+}
+
+/**
+ * Intraclass correlation — the reliability coefficient for ratings on a SCALE (#215).
+ *
+ * ## Why this is not κ
+ *
+ * κ and α above model agreement between categories: every disagreement is equally wrong,
+ * because "cat" and "dog" are not two units apart. A 0–4 performance rating, a clinical
+ * score, a graded rubric are not like that — 3 vs 4 is a near miss and 0 vs 4 is not, and
+ * a coefficient that cannot see the difference is answering a question nobody asked.
+ * ICC is what the measurement literature reports for these, and what sport science,
+ * physiotherapy and clinical assessment cite by default.
+ *
+ * ## SEM and MDC, which are the reason this is worth having
+ *
+ * An ICC on its own is a number between 0 and 1 that nobody can act on. The two
+ * quantities derived from it are the ones a practitioner actually needs:
+ *
+ *   SEM  = SD × √(1 − ICC)          the typical error of one measurement
+ *   MDC95 = 1.96 × √2 × SEM          the smallest change that is not measurement noise
+ *
+ * MDC is the answer to "this player improved from 2.5 to 3 — is that real?", and without
+ * it a reliability study stops one step short of being usable. Reported here with the
+ * ICC rather than left as an exercise.
+ *
+ * The SD is the **pooled SD of all ratings**, which is the common convention and is said
+ * out loud in the output, because the other convention (√within-subject MS from the
+ * ANOVA) gives a different number and a reader cannot tell which they are looking at.
+ *
+ * ## The model choice is the user's, because it is not a detail
+ *
+ * `irr::icc` takes model (one-way / two-way), type (consistency / agreement) and unit
+ * (single / average), and the combination changes the answer. Defaults are two-way +
+ * agreement + average = **ICC(2,k)**: the same raters score every subject (two-way), a
+ * systematic offset between raters counts against reliability (agreement), and the score
+ * being used is their mean (average). That is the ordinary case for a rating panel. A
+ * single rater's reliability wants `unit: 'single'` — ICC(2,1) — and choosing average
+ * when one rater will do the rating in practice overstates it, which is the standard
+ * mistake this control exists to let people avoid.
+ */
+export async function icc(app, { vars, model = 'twoway', type = 'agreement', unit = 'average' } = {}) {
+  if (!vars || vars.length < 2) {
+    await app.results.appendError('ICC needs at least 2 rater columns — one per rater, one row per subject.');
+    return;
+  }
+  const meta = new Map((await app.data.getVariableMeta()).map((m) => [m.name, m]));
+  const rCode = `
+    d <- as.data.frame(lapply(vars, function(c) suppressWarnings(as.numeric(c))), check.names = FALSE)
+    d <- d[stats::complete.cases(d), , drop = FALSE]   # listwise: a subject needs every rater
+    n <- nrow(d); k <- ncol(d)
+    if (n < 2 || k < 2) stop("need at least 2 subjects rated by at least 2 raters")
+    fit <- irr::icc(d, model = ${JSON.stringify(model)}, type = ${JSON.stringify(type)},
+                    unit = ${JSON.stringify(unit)})
+    # Pooled SD of every rating in the table — the SEM convention named in the output.
+    sdAll <- stats::sd(as.numeric(as.matrix(d)))
+    sem <- sdAll * sqrt(max(0, 1 - fit$value))
+    list(
+      n = n, k = k, value = as.numeric(fit$value), lbound = as.numeric(fit$lbound),
+      ubound = as.numeric(fit$ubound), conf = as.numeric(fit$conf.level),
+      fval = as.numeric(fit$Fvalue), df1 = as.numeric(fit$df1), df2 = as.numeric(fit$df2),
+      p = as.numeric(fit$p.value), name = as.character(fit$icc.name),
+      sdAll = sdAll, sem = sem, mdc = 1.96 * sqrt(2) * sem
+    )`;
+  const { result } = await app.webr.run(rCode);
+  if (!result) throw new Error('R returned no result');
+  const r = flat(result);
+
+  const v = r.num1('value');
+  const sem = r.num1('sem');
+  const names = vars.map((x) => meta.get(x)?.label || x);
+  await app.results.appendTable(
+    {
+      columns: ['Statistic', 'Value', 'Interpretation'],
+      rows: [
+        [`ICC — ${r.str1('name')}`, f(v, 3), benchmarkIcc(v)],
+        [`${int(100 * r.num1('conf'))}% CI`, ci(r.num1('lbound'), r.num1('ubound')),
+          'The interpretation above belongs to the whole interval, not the point estimate'],
+        ['F test', `F(${int(r.num1('df1'))}, ${int(r.num1('df2'))}) = ${f(r.num1('fval'), 2)}`, fp(r.num1('p'))],
+        ['SEM', f(sem, 3), 'Typical error of a single measurement, in rating points'],
+        ['MDC₉₅', f(r.num1('mdc'), 3),
+          'A change smaller than this is not distinguishable from measurement error'],
+      ],
+      rowHeaders: true,
+    },
+    { caption: `Intraclass Correlation — ${int(r.num1('n'))} subjects × ${int(r.num1('k'))} raters` },
+  );
+
+  await app.results.appendTable(
+    {
+      columns: ['Raters', 'Model', 'Agreement', 'Unit'],
+      rows: [[names.join(', '), model === 'twoway' ? 'Two-way' : 'One-way',
+        type === 'agreement' ? 'Absolute agreement' : 'Consistency',
+        unit === 'average' ? `Average of ${int(r.num1('k'))} raters` : 'Single rater']],
+    },
+    { caption: 'What was compared' },
+  );
+
+  await app.results.appendText(
+    `_SEM is **SD × √(1 − ICC)** with SD the pooled standard deviation of all ratings `
+    + `(${f(r.num1('sdAll'), 3)}); the other common convention, √(within-subject mean square), `
+    + 'gives a different number, so compare like with like. MDC₉₅ is 1.96 × √2 × SEM — the '
+    + 'change one subject must show before it can be told apart from the error of measuring '
+    + 'them twice._',
+  );
+  if (unit === 'average') {
+    await app.results.appendText(
+      '_This is the reliability of the **mean of all the raters**. If one rater will be '
+      + 'doing the rating in practice, re-run with Unit = single rater: it is always lower, '
+      + 'and it is the number that describes what you will actually be doing._',
+    );
+  }
+}
+
+/** Koo & Li (2016), the benchmark this literature cites. Bands, not a verdict. */
+function benchmarkIcc(v) {
+  if (!Number.isFinite(v)) return '—';
+  if (v < 0.5) return 'Poor';
+  if (v < 0.75) return 'Moderate';
+  if (v < 0.9) return 'Good';
+  return 'Excellent';
 }
 
 // --- shared computation + rendering -------------------------------------------

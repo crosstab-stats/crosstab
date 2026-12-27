@@ -299,12 +299,33 @@ test('export is LONG — one row per player per criterion per source', async () 
 });
 
 test('export carries the rater, which is what makes agreement computable later', async () => {
+  // An author stamp is an OBJECT — `{authorId, initials, name, color}` from
+  // `currentAuthor()` — not a string. This fixture said `author: 'coach-a'` when it was
+  // written, which made the test pass while the shipped code wrote "[object Object]"
+  // into the column: a double less faithful than the real thing, which is the same way a
+  // two-year-old bug survived in test/plugin-data-api-parity.test.mjs. Named here so the
+  // next person copying this fixture copies the real shape.
   const h = fakeApp({
     ...BASE,
-    observations: [obs('p1', 'c1', 4, 'observed', { author: 'coach-a' }), obs('p1', 'c2', 3, 'observed', { author: 'coach-b' })],
+    observations: [
+      obs('p1', 'c1', 4, 'observed', { author: { authorId: 'u1', initials: 'CA', name: 'Coach A' } }),
+      obs('p1', 'c2', 3, 'observed', { author: { authorId: 'u2', initials: 'CB', name: 'Coach B' } }),
+    ],
   });
   await exportRatings(h.app, { rubric: '#6/8 hybrid midfielder' });
-  assert.deepEqual([...h.datasets[0].columns.rater].sort(), ['coach-a', 'coach-b']);
+  assert.deepEqual([...h.datasets[0].columns.rater].sort(), ['Coach A', 'Coach B'],
+    'the readable name, never the object');
+});
+
+test('NEGATIVE CONTROL: an author object must not stringify into the column', async () => {
+  // The exact defect, pinned: if `rater` ever goes back to the raw stamp this fails,
+  // where the old fixture would have gone on passing.
+  const h = fakeApp({
+    ...BASE,
+    observations: [obs('p1', 'c1', 4, 'observed', { author: { authorId: 'u1', name: 'Coach A' } })],
+  });
+  await exportRatings(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.ok(!h.datasets[0].columns.rater.some((v) => /object Object/.test(String(v))));
 });
 
 test('export refuses an empty profile rather than making an empty dataset', async () => {
