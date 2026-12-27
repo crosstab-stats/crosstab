@@ -27,6 +27,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { profiles, exportRatings, manifest } = await import('../plugins/builtin-performance/index.js');
 
@@ -595,4 +596,48 @@ test('NEGATIVE CONTROL: with nothing selected and several profiles, it still ref
   const out = await exportRubricCsv(h.app, {});
   assert.equal(out.ok, false);
   assert.match(out.message, /Midfielder/);
+});
+
+// =============================================================================
+// Workspace layout — the order the panel builds things in
+// =============================================================================
+
+test('criteria come before the anchors block, and the add box between them', async () => {
+  // Reported from a phone on the first real use: scale labels were typed into the
+  // anchors rows and the plugin said the profile had no criteria — true, and useless.
+  // The cause was order. Anchors rendered BEFORE the criteria list, so with no criteria
+  // yet the numbered anchor rows sat directly above "New criterion" and read as the
+  // criteria already added; on a narrow screen the heading above them scrolls away and
+  // nothing distinguishes the two.
+  //
+  // Required first, optional last. Asserted on the source because the ordering lives in
+  // DOM construction, which node cannot run — a weaker check than driving it, and the
+  // reason the real fix was also eyeballed in the browser.
+  const src = readFileSync('plugins/builtin-performance/index.js', 'utf8');
+  const wiring = src.indexOf('critBox.append(');
+  assert.ok(wiring > 0, 'the criteria panel wiring moved; this guard needs re-pointing');
+  assert.match(src.slice(wiring, wiring + 80), /critBox\.append\(critList, critAdd, anchorBox\)/,
+    'the add box must sit between the required list and the optional block');
+
+  const body = src.slice(src.indexOf('function renderCriteria'), src.indexOf('// ── squad'));
+  const emptyState = body.indexOf('No criteria yet');
+  const criteriaRows = body.indexOf('for (let i = 0; i < crits.length');
+  const anchorsHead = body.indexOf('What the ratings mean');
+  assert.ok(emptyState > 0 && criteriaRows > 0 && anchorsHead > 0, 'all three parts present');
+  assert.ok(criteriaRows < anchorsHead, 'criteria render before anchors');
+  assert.ok(emptyState < anchorsHead, 'and so does the empty-state prompt');
+});
+
+test('an empty criteria list says so, rather than rendering nothing', () => {
+  // An invisible empty list is what left a gap for the anchors to appear to fill.
+  const src = readFileSync('plugins/builtin-performance/index.js', 'utf8');
+  assert.match(src, /No criteria yet\. Add the behaviours you want to rate/);
+});
+
+test('the anchors block says it is optional, in its own heading', () => {
+  const src = readFileSync('plugins/builtin-performance/index.js', 'utf8');
+  assert.match(src, /What the ratings mean . optional/);
+  // Definition-style rows ("3 ="), so they cannot be read as a numbered list of
+  // criteria — which is exactly how they were read.
+  assert.match(src, /text: \`\$\{at\} =\`/);
 });

@@ -3273,6 +3273,36 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#217 — the criteria panel put the OPTIONAL thing above the REQUIRED one. FIXED
+      2026-12-26, reported from a phone on first real use.** The first person to open the
+      plugin on a phone typed their scale labels into the anchors rows, then was told
+      “Foo has no criteria yet” — which was true, and useless.
+
+      **Order was the whole bug.**  drew the anchors block BEFORE the
+      criteria list, and an empty criteria list rendered nothing at all. So a profile with
+      no criteria read: heading, scale, “what the numbers mean”, five numbered text boxes,
+      “New criterion”. The numbered boxes sat directly above the add box, in exactly the
+      place criteria would occupy, and on a narrow screen the heading that distinguished
+      them had scrolled off the top. Nothing about that is the user mis-reading it.
+
+      Three changes, all of them about which thing looks required:
+
+      - **Criteria list and its add box first; anchors last**, under a rule. A third stable
+        container () keeps the add box
+        between them while staying the never-rebuilt element the focus fix depends on.
+      - **An empty criteria list now says so** — “No criteria yet. Add the behaviours you
+        want to rate…”. An invisible empty list is what left a gap for the anchors to
+        appear to fill.
+      - **The anchors block says  in its own heading** and its rows read as
+        definitions () rather than as a numbered list, because a numbered list is
+        precisely what the criteria above are.
+
+      Pinned by three guards including a reversal control. Worth noting what the automated
+      checks could not have caught: every one of them passed before this, because they test
+      what the panel CONTAINS and the bug was what it looked like. The manual checklist
+      (docs/TESTING.md §38) asked about touch targets and label collisions — not about
+      whether the first-run path reads correctly, which is the thing that actually failed.
+
 - [x] **#216 — assessments, scale anchors, role-profile CSV, and the two error paths.
       BUILT + BROWSER-VERIFIED 2026-12-26.** The four gaps named at the end of #215, closed.
 

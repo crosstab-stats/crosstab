@@ -1387,7 +1387,19 @@ export const workspace = {
       await put('criteria', uid('crit'), { rubricId: r.id, name, order });
       await reload(); renderAll();
     });
-    critBox.append(critList, critAdd);
+    // Order is load-bearing, and getting it wrong cost a tester their first attempt.
+    // The criteria list and its add box come FIRST because criteria are required — you
+    // cannot rate anybody without them — and the anchors block comes last because it is
+    // optional. Reversed, the numbered anchor rows sat directly above "New criterion"
+    // and read as the criteria already added; on a phone, where the "what the numbers
+    // mean" heading scrolls off, they are indistinguishable. The first person to open
+    // this on a phone typed their scale labels in and was told the profile had no
+    // criteria, which was true and useless.
+    //
+    // Three containers rather than two so the add box can stay BETWEEN them and still be
+    // the stable never-rebuilt element the focus fix depends on.
+    const anchorBox = el('div');
+    critBox.append(critList, critAdd, anchorBox);
 
     const squadList = el('div');
     const squadAdd = addBox('Player name', async (name) => {
@@ -1467,36 +1479,15 @@ export const workspace = {
       // coaches meaning four different things by a 3, and this is the cheapest thing in
       // the whole plugin that improves the RATINGS rather than the analysis of them.
       // Whole numbers only — see `anchorPoints` for why the halves are left to inherit.
-      const anchors = anchorMap(r);
-      const points = anchorPoints(r);
-      if (points.length) {
-        const head = el('div', {
-          text: 'What the numbers mean (optional)',
-          style: { fontSize: '12px', color: 'var(--ct-muted)', margin: '6px 0 4px' },
-        });
-        critList.append(head);
-        for (const at of points) {
-          const row = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '4px' } });
-          row.append(el('span', {
-            text: String(at),
-            style: { fontSize: '12px', color: 'var(--ct-muted)', minWidth: '18px', textAlign: 'right' },
-          }));
-          const inp = fieldInput(anchors.get(at) ?? '', (v) => serialise(async () => {
-            const next = new Map(anchorMap(r));
-            const label = String(v || '').trim();
-            if (label) next.set(at, label); else next.delete(at);
-            await put('rubrics', r.id, {
-              anchors: [...next.entries()].sort((x, y) => x[0] - y[0]).map(([a, l]) => ({ at: a, label: l })),
-            });
-            await reload(); renderAll();
-          }), { width: 'auto', placeholder: at === points[0] ? 'e.g. never' : '' });
-          css(inp, { flex: '1 1 auto' });
-          row.append(inp);
-          critList.append(row);
-        }
-      }
-
       const crits = criteria.filter((c) => c.rubricId === r.id).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      if (!crits.length) {
+        // An empty list that renders nothing is an empty list nobody can see — and the
+        // space it leaves is what the anchors used to fill.
+        critList.append(el('p', {
+          text: 'No criteria yet. Add the behaviours you want to rate — each one becomes a column in the grid and a spoke on the radar.',
+          style: { margin: '0 0 6px', fontSize: '12px', color: 'var(--ct-muted)', lineHeight: '1.45' },
+        }));
+      }
       for (let i = 0; i < crits.length; i++) {
         const c = crits[i];
         const row = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '4px' } });
@@ -1524,6 +1515,52 @@ export const workspace = {
         }));
         row.append(nm, up, del);
         critList.append(row);
+      }
+
+      // ── what the numbers mean, AFTER the criteria and their add box ────────
+      //
+      // Optional, and placed where optional things go. A 0-4 scale with nothing written
+      // against it is four coaches meaning four different things by a 3, so this is
+      // worth having — but it is not what you must do first, and when it rendered first
+      // it was mistaken for the criteria list by the first person to try the plugin.
+      //
+      // Whole numbers only; see `anchorPoints`. Rows read as definitions ("3 =") rather
+      // than as a numbered list, because a numbered list is exactly what the criteria
+      // above are and the two must not look alike.
+      anchorBox.textContent = '';
+      const anchors = anchorMap(r);
+      const points = anchorPoints(r);
+      if (points.length) {
+        anchorBox.append(el('div', {
+          text: `What the ratings mean · optional`,
+          style: {
+            fontSize: '12px', color: 'var(--ct-muted)', fontWeight: '600',
+            margin: '14px 0 2px', paddingTop: '10px', borderTop: '1px solid var(--ct-line)',
+          },
+        }));
+        anchorBox.append(el('div', {
+          text: `Label the points of the ${f(Number(r.scaleMin) || 0, 0)}–${f(Number(r.scaleMax ?? 4), 0)} scale, so a 3 means the same thing to everyone rating.`,
+          style: { fontSize: '12px', color: 'var(--ct-muted)', margin: '0 0 8px', lineHeight: '1.45' },
+        }));
+        for (const at of points) {
+          const row = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '4px' } });
+          row.append(el('span', {
+            text: `${at} =`,
+            style: { fontSize: '12px', color: 'var(--ct-muted)', minWidth: '28px', textAlign: 'right' },
+          }));
+          const inp = fieldInput(anchors.get(at) ?? '', (v) => serialise(async () => {
+            const next = new Map(anchorMap(r));
+            const label = String(v || '').trim();
+            if (label) next.set(at, label); else next.delete(at);
+            await put('rubrics', r.id, {
+              anchors: [...next.entries()].sort((x, y) => x[0] - y[0]).map(([a, l]) => ({ at: a, label: l })),
+            });
+            await reload(); renderAll();
+          }), { width: 'auto', placeholder: at === points[0] ? 'e.g. never' : '' });
+          css(inp, { flex: '1 1 auto' });
+          row.append(inp);
+          anchorBox.append(row);
+        }
       }
     }
 
