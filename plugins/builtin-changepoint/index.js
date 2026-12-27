@@ -102,6 +102,17 @@ export const manifest = {
         { name: 'x', kind: 'variables', label: 'Time or position (optional)', hint: 'Minute, year, session. Leave blank to use the order of the rows.', multiple: false, types: ['numeric'], optional: true, unique: true },
         { name: 'breaks', kind: 'number', label: 'Number of changes to fit', hint: 'How many kinks to allow. One unless you have a reason.', default: 1, min: 1, max: 5 },
         {
+          name: 'family',
+          kind: 'choice',
+          label: 'What kind of measure is it?',
+          hint: 'A count per interval is not normally distributed, and treating it as one gives intervals that are too narrow where counts are small.',
+          options: [
+            { value: 'gaussian', label: 'A measurement — temperature, score, price' },
+            { value: 'poisson', label: 'A COUNT per interval — events per minute, cases per week' },
+          ],
+          default: 'gaussian',
+        },
+        {
           name: 'plots',
           kind: 'choice',
           label: 'Plots',
@@ -177,7 +188,7 @@ function droppedNote(dropped, total) {
 // Segmented regression — lines that JOIN
 // =============================================================================
 
-export async function segmented(app, { y: yName, x: xName, breaks = 1, plots }) {
+export async function segmented(app, { y: yName, x: xName, breaks = 1, family = 'gaussian', plots }) {
   if (!yName) { await app.results.appendError('Change in slope: choose a numeric series.'); return; }
   const nBreaks = Math.max(1, Math.min(5, Math.round(Number(breaks) || 1)));
   const { x, y, dropped } = await seriesFor(app, yName, xName);
@@ -188,6 +199,15 @@ export async function segmented(app, { y: yName, x: xName, breaks = 1, plots }) 
     await app.results.appendError(
       `Change in slope: ${y.length} usable points is too few for ${nBreaks} ${nBreaks === 1 ? 'change' : 'changes'} `
       + `— ${3 * (nBreaks + 1)} is the minimum, and far more is wanted for the answer to mean anything.`,
+    );
+    return;
+  }
+  const poisson = String(family) === 'poisson';
+  if (poisson && y.some((v) => v < 0 || !Number.isInteger(v))) {
+    await app.results.appendError(
+      'Change in slope: a count cannot be negative or fractional. Either the series is not '
+      + 'counts — choose "a measurement" instead — or it is a RATE that has already been '
+      + 'divided by something, in which case count the events and model the exposure.',
     );
     return;
   }
@@ -203,7 +223,11 @@ export async function segmented(app, { y: yName, x: xName, breaks = 1, plots }) 
   const rCode = `
     suppressMessages(library(segmented))
     x <- c(${x.join(',')}); y <- c(${y.join(',')})
-    lin <- lm(y ~ x)
+    # A count per interval is Poisson, not Gaussian, and the difference is not academic
+    # where counts are small: an OLS fit to counts of 0-3 has intervals far too narrow
+    # and can predict a negative rate. On the log link the "slope" is a multiplicative
+    # rate change per unit of x, which is reported as such below.
+    lin <- ${poisson ? 'glm(y ~ x, family = poisson())' : 'lm(y ~ x)'}
     psi0 <- as.numeric(quantile(x, probs = seq(0, 1, length.out = ${nBreaks} + 2)[-c(1, ${nBreaks} + 2)]))
     # Davies' test FIRST, and on the straight-line model: it asks whether the
     # difference in slopes is non-zero while allowing for the breakpoint having been
@@ -244,9 +268,13 @@ export async function segmented(app, { y: yName, x: xName, breaks = 1, plots }) 
            psi = colOf(ps, "Est."), psiSE = colOf(ps, "St.Err"),
            slope = colOf(sl, "Est."), slopeSE = colOf(sl, "St.Err"),
            slopeLo = ciOf(sl, "l"), slopeHi = ciOf(sl, "u"),
-           r2 = as.numeric(sm$r.squared), adj = as.numeric(sm$adj.r.squared),
-           sigma = as.numeric(sm$sigma), n = length(y),
-           linSlope = as.numeric(coef(lin)[2]), linR2 = as.numeric(summary(lin)$r.squared),
+           # A glm has no R-squared or sigma. Deviance explained is the nearest honest
+           # equivalent and is labelled as itself rather than dressed up as R-squared.
+           r2 = ${poisson ? 'as.numeric(1 - sg$deviance / sg$null.deviance)' : 'as.numeric(sm$r.squared)'},
+           sigma = ${poisson ? 'as.numeric(sg$deviance / sg$df.residual)' : 'as.numeric(sm$sigma)'},
+           n = length(y),
+           linSlope = as.numeric(coef(lin)[2]),
+           linR2 = ${poisson ? 'as.numeric(1 - lin$deviance / lin$null.deviance)' : 'as.numeric(summary(lin)$r.squared)'},
            # Durbin-Watson by hand rather than pulling in lmtest for one number. The
            # residuals of a cumulative series are a random walk and this is what shows
            # it: near 0 means heavily positively autocorrelated.
@@ -281,21 +309,46 @@ export async function segmented(app, { y: yName, x: xName, breaks = 1, plots }) 
 
   // The TEST before the location. A reader who sees a breakpoint with a tight interval
   // will believe it, so whether there is anything there goes first and in its own table.
+  // A Poisson fit is reported in its own units. Calling a log-link coefficient a
+  // "slope" and an R-squared-shaped number "R squared" would be two quiet lies in the
+  // same table — the first is a rate MULTIPLIER per unit of x, the second is deviance
+  // explained, and a reader comparing either against an OLS run would be misled.
+  const fitLabel = poisson ? 'Deviance explained' : 'R²';
   await app.results.appendTable(
     {
       columns: ['', 'Value'],
       rows: [
-        ["Davies' test for a change in slope", Number.isFinite(daviesP) ? fmtP(daviesP) : '—'],
-        ['Straight-line slope (no break)', f(r.num1('linSlope'), 4)],
-        ['R² — straight line', f(r.num1('linR2'), 4)],
-        ['R² — with the change', f(r.num1('r2'), 4)],
-        ['Residual SD', f(r.num1('sigma'), 4)],
+        [`Davies' test for a change in ${poisson ? 'the rate' : 'slope'}`,
+          Number.isFinite(daviesP) ? fmtP(daviesP) : '—'],
+        [poisson ? 'Straight-line trend (no break), per unit' : 'Straight-line slope (no break)',
+          poisson ? `×${f(Math.exp(r.num1('linSlope')), 4)}` : f(r.num1('linSlope'), 4)],
+        [`${fitLabel} — straight line`, f(r.num1('linR2'), 4)],
+        [`${fitLabel} — with the change`, f(r.num1('r2'), 4)],
+        [poisson ? 'Dispersion (deviance / df)' : 'Residual SD', f(r.num1('sigma'), 4)],
         ['N', f(r.num1('n'), 0)],
       ],
       rowHeaders: true,
     },
-    { caption: `Is there a change in slope? — ${yLab} against ${xLab}` },
+    {
+      caption: `Is there a change in ${poisson ? 'the rate' : 'slope'}? — ${yLab} against ${xLab}`
+        + (poisson ? ' (Poisson)' : ''),
+    },
   );
+
+  // Overdispersion is the Poisson assumption that actually fails in practice, and it
+  // fails in the direction that flatters the result.
+  if (poisson) {
+    const disp = r.num1('sigma');
+    if (Number.isFinite(disp) && disp > 1.5) {
+      await app.results.appendText(
+        `⚠️ _The counts are **overdispersed** (deviance/df = ${f(disp, 2)}, where ~1 is what Poisson assumes). `
+        + 'There is more variation between intervals than a constant underlying rate can produce — clustering, '
+        + 'or a driver that is not in the model. The breakpoint is still informative; the p-value and the '
+        + 'intervals are too narrow. Widening the interval is harder than noticing this, so treat the change as '
+        + 'a size to describe rather than a result to test._',
+      );
+    }
+  }
   const dropNote = droppedNote(dropped, dropped + y.length);
   if (dropNote) await app.results.appendText(dropNote);
 
@@ -323,22 +376,40 @@ export async function segmented(app, { y: yName, x: xName, breaks = 1, plots }) 
         ci(p - 1.96 * psiSE[i], p + 1.96 * psiSE[i]),
       ]),
     },
-    { caption: 'Where the slope changes' },
+    { caption: poisson ? 'Where the rate changes' : 'Where the slope changes' },
   );
 
+  const segLabel = (i) => (i === 0 ? `Before ${f(psi[0], 3)}`
+    : i === slopes.length - 1 ? `After ${f(psi[psi.length - 1], 3)}`
+      : `${f(psi[i - 1], 3)} to ${f(psi[i], 3)}`);
   await app.results.appendTable(
+    poisson
+      ? {
+        // On the log link the useful numbers are multiplicative: the rate at each
+        // segment's start, how fast it compounds per unit, and the ratio between
+        // consecutive trends. "+0.34 per minute" would be meaningless here.
+        columns: ['Segment', 'Rate trend, per unit', '95% CI', 'Versus the previous trend'],
+        rows: slopes.map((sl, i) => [
+          segLabel(i),
+          `×${f(Math.exp(sl), 4)}`,
+          ci(Math.exp(slopeLo[i]), Math.exp(slopeHi[i])),
+          i === 0 ? '—' : `×${f(Math.exp(slopes[i] - slopes[i - 1]), 4)}`,
+        ]),
+      }
+      : {
+        columns: ['Segment', 'Slope', '95% CI', 'Change from the previous slope'],
+        rows: slopes.map((sl, i) => [
+          segLabel(i),
+          f(sl, 4),
+          ci(slopeLo[i], slopeHi[i]),
+          i === 0 ? '—' : `${slopes[i] - slopes[i - 1] >= 0 ? '+' : ''}${f(slopes[i] - slopes[i - 1], 4)}`,
+        ]),
+      },
     {
-      columns: ['Segment', 'Slope', '95% CI', 'Change from the previous slope'],
-      rows: slopes.map((s, i) => [
-        i === 0 ? `Before ${f(psi[0], 3)}`
-          : i === slopes.length - 1 ? `After ${f(psi[psi.length - 1], 3)}`
-            : `${f(psi[i - 1], 3)} to ${f(psi[i], 3)}`,
-        f(s, 4),
-        ci(slopeLo[i], slopeHi[i]),
-        i === 0 ? '—' : `${slopes[i] - slopes[i - 1] >= 0 ? '+' : ''}${f(slopes[i] - slopes[i - 1], 4)}`,
-      ]),
+      caption: poisson
+        ? 'The trend either side, as a rate multiplier — this is the size of the effect'
+        : 'The slope either side — this is the size of the effect',
     },
-    { caption: 'The slope either side — this is the size of the effect' },
   );
 
   // Autocorrelation, said plainly, because the single commonest way to misuse this is

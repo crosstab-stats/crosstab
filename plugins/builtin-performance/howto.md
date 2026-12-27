@@ -132,3 +132,32 @@ To join ratings to conditions, set the **match** on an assessment in the Perform
 **A season is about twenty rows.** That is enough to describe and to notice, and not enough to conclude. With twenty matches, an apparent effect of heat or travel is as likely to be the two or three unusual fixtures as a real pattern, and adding more conditions to the model makes that worse rather than better.
 
 Treat anything you find here as a question to carry into next season. The useful version of this is three seasons deep, and the way to get there is to record matches as they happen — which is what this tab is for.
+
+--- id: performance-eventrate
+**Performance ▸ Event rate over match time…** takes a match's event feed and finds where the rate of something changed.
+
+This is the analysis behind *"the defensive challenges accelerated twelve minutes in"*. Point it at the column holding the **match minute**, optionally at the column naming the **event type** and which event you want, and it counts them into intervals and looks for the moment the rate changed.
+
+### It does not use the cumulative curve, on purpose
+
+The natural way to ask this is to plot the running total and look for the bend. That picture is a fine thing to look at and the one thing you cannot do statistics on.
+
+A running total's errors accumulate by construction — minute 41 contains minute 40 — so its residuals are a random walk, every confidence interval computed from them is far too narrow, and the p-value means nothing. Differencing it gives the **rate per interval**, which asks the identical question of data that can answer it. It is also the easier picture: a change in a rate is a step, where the same change in a cumulative curve is a difference in curvature that the eye is poor at judging.
+
+### The interval width is the one real choice
+
+Narrower intervals locate a change more sharply and put fewer events in each one. Three minutes over a 90-minute match gives thirty intervals, which is about the fewest worth fitting a change to; below roughly one event per interval the rate is barely estimable and the output says so.
+
+Counts are counts, so this fits a **Poisson** model rather than a straight line. The trend comes back as a multiplier per minute — *the rate went up by a factor of 1.4 per minute from the twelfth* — which is both the correct model for small counts and the more useful sentence.
+
+### Half-time is the clock
+
+A 90-minute match has a scheduled discontinuity in the middle. A change detected near half-time is the fixture's structure — the clock stops, players rest, the second half starts differently — and not something about how the match was being played. Set the half-time minute and it is marked, so you can tell the two apart. **The changes worth acting on are the ones the schedule does not predict.**
+
+### One match is one match
+
+A change found here describes *this* fixture. Whether it is how the side plays is a question about twenty of them, and the way to ask it is to run this per match and see where the changes land. Reading a pattern off a single match is the commonest way to be confidently wrong about a squad.
+
+### What you need from your provider
+
+One row per event, with a minute on it. Most feeds export that directly; what you do **not** want is their pre-summarised "per 15 minutes" table, which has already thrown away the resolution this needs. If the export has a clock time rather than a match minute, make a minute column first with Transform.

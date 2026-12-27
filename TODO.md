@@ -3300,6 +3300,42 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#223 — Performance ▸ Event rate over match time. The sports half of [[#220]].**
+      Takes a match event feed (one row per event, the shape a provider exports), bins
+      it into intervals, and hands the counts to Change detection. The analysis behind
+      "defensive challenges accelerated twelve minutes in".
+
+      **It deliberately does NOT analyse the cumulative curve the question was asked
+      about.** A running total's errors accumulate by construction — minute 41 contains
+      minute 40 — so its residuals are a random walk and every interval computed from
+      them is far too narrow. Differencing to a rate per interval asks the identical
+      question of data that can answer it, and a change in a rate is a step rather than
+      a bend the eye has to judge. The output says this where the reader meets it, not
+      only in the how-to.
+
+      **Counts go to a Poisson fit**, which is why `builtin-changepoint` gained a family
+      option (general: epidemiology wants it too). On the log link the "slope" comes
+      back as a rate multiplier per minute, which is also the more useful sentence.
+      Reported in its own units throughout — deviance explained rather than a
+      relabelled R², a multiplier rather than a slope — because two quiet lies in one
+      table is how a reader ends up comparing a log coefficient against an OLS one.
+
+      **A hypothesis that measuring killed.** Having argued in [[#220]] that a
+      cumulative count cannot jump and so wants a continuous fit, the obvious next
+      thought was that a RATE *can* jump — a substitution, a sending-off — and so wants
+      Bai–Perron. Checked it on a feed whose rate steps from 0.35 to 1.10/min at minute
+      12: Poisson segmented gives 15.4 with an interval of [7.7, 23.2], which contains
+      12; Bai–Perron, the one that allows a step, gives 19.5 with [16.5, 34.5], which
+      does not. With thirty intervals of small counts the LIKELIHOOD matters more than
+      the shape. So the analysis forces the Poisson fit rather than offering a choice
+      that would mostly let people pick the worse model — and the ramp model's late
+      bias is disclosed in the output rather than hidden, with that measurement as the
+      reason.
+
+      Half-time is marked and flagged as the clock: a change found there is the
+      fixture's structure, and the interesting ones are those the schedule does not
+      predict. Every run says that one match is one match.
+
 - [x] **#220 — change detection: "where did the slope kick up?" SHIPPED as
       `builtin-changepoint`.** The coach's headline question, and the same question
       sales, symptom diaries and river gauges ask, so it is a general Time Series

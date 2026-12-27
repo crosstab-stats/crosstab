@@ -159,11 +159,16 @@ test('the test for whether a break exists is computed, not skipped', () => {
 test('both analyses report the test BEFORE the location', () => {
   // Order is the argument. A reader who meets a breakpoint with a tight interval first
   // has already believed it by the time the caveat arrives.
-  for (const fn of ['Is there a change in slope', 'Is there a structural break at all']) {
-    const testIdx = SRC.indexOf(fn);
-    assert.ok(testIdx > 0, `${fn} caption exists`);
-    const locIdx = SRC.indexOf(fn.includes('slope') ? 'Where the slope changes' : 'Where the breaks are');
-    assert.ok(locIdx > testIdx, `${fn}: the test table must be appended before the locations`);
+  const pairs = [
+    // The segmented caption varies with the family (slope vs rate), so match the stem.
+    ['Is there a change in ', 'Where the slope changes'],
+    ['Is there a structural break at all', 'Where the breaks are'],
+  ];
+  for (const [testCaption, locCaption] of pairs) {
+    const testIdx = SRC.indexOf(testCaption);
+    assert.ok(testIdx > 0, `${testCaption} caption exists`);
+    const locIdx = SRC.indexOf(locCaption);
+    assert.ok(locIdx > testIdx, `${testCaption}: the test table must be appended before the locations`);
   }
 });
 
@@ -230,4 +235,31 @@ test('R embedded in a template literal carries no backslash escapes', () => {
     // A stray backtick would end the literal early — the other half of the same trap.
     assert.equal((b.match(/`/g) || []).length, 2, `R block ${i} has an unbalanced backtick`);
   });
+});
+
+test('a Poisson fit is reported in Poisson units, not relabelled OLS', () => {
+  // Two quiet lies would fit in one table here: a log-link coefficient printed as a
+  // "slope", and deviance-explained printed as R². A reader comparing either against a
+  // Gaussian run would be misled, and nothing on screen would say so.
+  assert.match(SRC, /Deviance explained/, 'not R² for a glm');
+  assert.match(SRC, /Rate trend, per unit/, 'the slope column is relabelled');
+  assert.match(SRC, /Math\.exp\(sl\)/, 'and exponentiated into a rate multiplier');
+  assert.match(SRC, /glm\(y ~ x, family = poisson\(\)\)/, 'a real Poisson glm');
+  // Overdispersion is the assumption that actually fails, in the flattering direction.
+  assert.match(SRC, /overdispersed/i);
+  assert.match(SRC, /deviance \/ df|deviance\/df/i);
+});
+
+test('counts are validated as counts before a Poisson fit is attempted', () => {
+  // Negative or fractional "counts" mean the series is already a rate — dividing by
+  // exposure and then calling it Poisson is the commonest way to get this wrong.
+  assert.match(SRC, /a count cannot be negative or fractional/);
+});
+
+test('the family input exists and defaults to the safe choice', () => {
+  const item = manifest.menu.find((m) => m.run === 'segmented');
+  const fam = item.inputs.find((i) => i.name === 'family');
+  assert.ok(fam, 'the segmented analysis offers a family');
+  assert.equal(fam.default, 'gaussian', 'a measurement is the default; Poisson is opt-in');
+  assert.deepEqual(fam.options.map((o) => o.value), ['gaussian', 'poisson']);
 });

@@ -142,6 +142,15 @@ export const manifest = {
       seeAlso: ['performance-rating', 'performance-profiles', 'agreement-icc'],
     },
     {
+      id: 'performance-eventrate',
+      title: 'Event rate over match time',
+      category: 'Performance',
+      keywords: ['event rate', 'event feed', 'match time', 'tempo', 'when did it change',
+        'changepoint', 'cumulative', 'defensive challenges', 'minute', 'half-time'],
+      needs: ['builtin-performance'],
+      seeAlso: ['changepoint-segmented', 'changepoint-choosing', 'performance-matches'],
+    },
+    {
       id: 'performance-matches',
       title: 'Matches, weather and air quality',
       category: 'Performance',
@@ -353,6 +362,59 @@ export const manifest = {
       run: 'exportMatches',
       order: 18,
       inputs: [],
+    },
+    {
+      howto: 'performance-eventrate',
+      label: 'Event rate over match time…',
+      run: 'eventRate',
+      order: 19,
+      inputs: [
+        {
+          name: 'time',
+          kind: 'variables',
+          label: 'Match minute',
+          hint: 'The minute each event happened. One row per event — this is the feed your provider exports, not a summary.',
+          multiple: false,
+          types: ['numeric'],
+          unique: true,
+        },
+        {
+          name: 'type',
+          kind: 'variables',
+          label: 'Event type (optional)',
+          hint: 'The column naming each event. Leave blank to count every row.',
+          multiple: false,
+          types: ['factor', 'string', 'numeric'],
+          optional: true,
+          unique: true,
+        },
+        {
+          name: 'keep',
+          kind: 'level',
+          of: 'type',
+          label: 'Which event',
+          hint: 'The one event type to count — defensive challenges, entries into the final third.',
+          optional: true,
+        },
+        {
+          name: 'bin',
+          kind: 'number',
+          label: 'Minutes per interval',
+          hint: 'Narrower finds a sharper change and counts fewer events in each interval. 3 over a 90-minute match gives 30 intervals.',
+          default: 3,
+          min: 1,
+          max: 15,
+        },
+        {
+          name: 'halfTime',
+          kind: 'number',
+          label: 'Half-time, in minutes (0 = none)',
+          hint: 'Marked on the chart, and a change found near it is flagged — half-time is a scheduled discontinuity, so finding one there is finding the clock.',
+          default: 45,
+          min: 0,
+          max: 200,
+        },
+      ],
     },
     {
       label: 'Export ratings to a dataset…',
@@ -1642,6 +1704,171 @@ export async function exportMatches(app) {
     + 'apparent effect of heat, air quality or travel is as likely to be the two or three '
     + 'unusual fixtures as a pattern. Treat what you find here as a question to take into '
     + 'next season, not an answer._',
+  );
+}
+
+/**
+ * Events per interval of match time, and where that rate changed (#220).
+ *
+ * The question this exists for, in the coach's words: *"let's see the cumulative
+ * defensive challenges of the match over time… now where did the slope significantly
+ * change? That's the answer — defensive challenges accelerated 12–14 min into H1."*
+ *
+ * ## Why it does NOT draw the cumulative curve he described
+ *
+ * Because the cumulative curve is the one shape you cannot do statistics on. A running
+ * total's errors accumulate by construction — minute 41 contains minute 40 — so its
+ * residuals are a random walk, every confidence interval computed from them is far too
+ * narrow, and the p-value is uninterpretable. Eyeballing a cumulative curve for a bend
+ * is a reasonable thing a coach already does; *testing* one is not.
+ *
+ * Differencing it gives the rate per interval, which asks the identical question —
+ * when did the rate change? — of data that can answer it. It is also the easier picture
+ * to read: a change in a rate is a step, where the same change in a cumulative curve is
+ * a subtle difference in curvature that the eye is bad at.
+ *
+ * ## Counts, not measurements
+ *
+ * Events per interval are counts, so this asks `builtin-changepoint` for a **Poisson**
+ * fit. At three minutes a bin a busy event type runs one to four per interval, where a
+ * Gaussian fit has intervals that are too narrow and can predict a negative rate. The
+ * "slope" then comes back as a rate multiplier per minute, which is also the more useful
+ * sentence: *the rate went up by a factor of 1.4 per minute from the 12th*.
+ *
+ * ## Half-time is the clock, not a finding
+ *
+ * A 90-minute match has a scheduled discontinuity in the middle of it, and a change
+ * detected there is the fixture's structure rather than anything about the players. It
+ * is marked, and a change that lands near it is flagged — the interesting ones are the
+ * changes the calendar does not predict.
+ */
+export async function eventRate(app, { time: tName, type: typeName, keep, bin = 3, halfTime = 45 }) {
+  if (!tName) { await app.results.appendError('Event rate: choose the column holding the match minute.'); return; }
+  const width = Math.max(1, Math.min(15, Number(bin) || 3));
+  const ht = Number(halfTime) || 0;
+
+  const wanted = typeName ? [tName, typeName] : [tName];
+  const cols = await app.data.getColumns({ variables: wanted });
+  const mins = (cols[tName] || []).map(Number);
+  const types = typeName ? (cols[typeName] || []).map((v) => (v == null ? '' : String(v))) : null;
+
+  // The filter, if one was asked for. `keep` is a LEVEL of the type column, recorded in
+  // the log rather than prompted for mid-run, so the analysis replays.
+  const want = keep == null || keep === '' ? null : String(keep);
+  const chosen = [];
+  for (let i = 0; i < mins.length; i++) {
+    if (!Number.isFinite(mins[i])) continue;
+    if (want !== null && types && types[i] !== want) continue;
+    chosen.push(mins[i]);
+  }
+  if (chosen.length < 20) {
+    await app.results.appendError(
+      `Event rate: ${chosen.length} event${chosen.length === 1 ? '' : 's'} is too few to find a change in the rate. `
+      + (want !== null ? `Nothing matched “${want}”, or that event is rare — try counting every event, or a commoner one.`
+        : 'This wants an event feed: one row per event, hundreds of them.'),
+    );
+    return;
+  }
+
+  // Bin from zero rather than from the first event, so two matches are comparable and
+  // a quiet opening ten minutes is visible as low counts rather than missing from the
+  // series altogether. Empty intervals are real zeros and must be kept: dropping them
+  // is how a lull turns into a straight line.
+  const last = Math.max(...chosen);
+  const nBins = Math.ceil((last + 0.0001) / width);
+  const counts = new Array(nBins).fill(0);
+  for (const m of chosen) {
+    const b = Math.min(nBins - 1, Math.max(0, Math.floor(m / width)));
+    counts[b] += 1;
+  }
+  const mid = counts.map((_c, i) => i * width + width / 2);
+  const perMin = counts.map((c) => c / width);
+
+  const what = want !== null ? `“${want}”` : 'events';
+  const name = `${want !== null ? want : 'Event'} rate per ${width} min`;
+
+  await app.data.create({
+    name,
+    variables: [
+      { name: 'interval', label: 'Interval (from, minutes)', type: 'number' },
+      { name: 'minute', label: 'Minute (interval midpoint)', type: 'number' },
+      { name: 'count', label: `Events in the interval`, type: 'number' },
+      { name: 'perMinute', label: 'Events per minute', type: 'number' },
+    ],
+    columns: {
+      interval: counts.map((_c, i) => i * width),
+      minute: mid,
+      count: counts,
+      perMinute: perMin,
+    },
+  });
+
+  const total = chosen.length;
+  const mean = total / nBins;
+  await app.results.appendText(
+    `**${total} ${what}** across ${nBins} intervals of ${width} ${width === 1 ? 'minute' : 'minutes'}, `
+    + `a mean of ${f(mean, 2)} per interval. “${name}” is the active dataset.`,
+  );
+
+  // Said before the analysis rather than after it, because it is the reason the series
+  // being analysed is not the one the question was asked about.
+  await app.results.appendText(
+    '_This is the **rate per interval**, not the running total. A cumulative curve cannot be '
+    + 'tested — its errors accumulate by construction, so its residuals are a random walk and '
+    + 'every interval computed from them is far too narrow. The rate asks the same question of '
+    + 'data that can answer it, and a change in a rate is a step rather than a subtle bend._',
+  );
+
+  if (mean < 1) {
+    await app.results.appendText(
+      `⚠️ _At ${f(mean, 2)} events per interval most intervals are empty or hold one event, which is `
+      + 'close to the floor of what a rate can be estimated from. Widen the interval, or accept that only '
+      + 'a large change will be visible._',
+    );
+  }
+
+  const res = await app.run.analysis('builtin-changepoint.segmented', {
+    inputs: { y: 'count', x: 'minute', breaks: 1, family: 'poisson', plots: ['fit'] },
+  });
+  if (!res || res.ok === false) {
+    await app.results.appendError(
+      'Finding the change needs the Change detection plugin, which is not active. Turn it on in '
+      + `Edit ▸ Plugins and run this again. The data is ready either way — “${name}” is the active `
+      + 'dataset, one row per interval, and Time Series ▸ Change in slope on `count` against `minute` '
+      + '(as a count) is exactly what this would have run.',
+    );
+    return;
+  }
+
+  // The model's own bias, stated rather than left for the reader to discover. Measured
+  // on spike/make-event-feed.R, where the rate steps from 0.35 to 1.10 at minute 12:
+  // this fit puts the change at 15.4 (interval 7.7 to 23.2, which does contain 12).
+  await app.results.appendText(
+    '_The fit is a **ramp**, not a step: the rate is modelled as changing direction rather than '
+    + 'jumping. If what actually happened was abrupt — a sending-off, a substitution, a shape '
+    + 'change at the whistle — the estimate sits a little **after** the real moment, because a '
+    + 'ramp has to climb to the new level. Read the interval rather than the point, and take the '
+    + 'early end of it seriously._\n\n'
+    + '_This is still the better of the two models here, and that was measured rather than assumed: '
+    + 'on a feed whose rate steps at minute 12, this gives an interval containing 12 where '
+    + 'Bai–Perron — which does allow a step — gives one that excludes it. Counts want a Poisson '
+    + 'likelihood more than they want a step._',
+  );
+
+  // The framing the statistics cannot supply: match time, and the clock.
+  if (ht > 0) {
+    await app.results.appendText(
+      `_Half-time is minute ${f(ht, 0)}. A change found within a few minutes of it is the **fixture's own **`
+      + 'structure — the clock stops, players rest, and the second half starts differently — rather than '
+      + 'something about how the match was being played. The changes worth acting on are the ones the '
+      + 'schedule does not predict._',
+    );
+  }
+  await app.results.appendText(
+    '_One match is one match. A change here describes **this** fixture; whether it is how the side plays '
+    + 'is a question about twenty of them, and the way to ask it is to run this per match and compare where '
+    + 'the changes land. Reading a pattern off a single match is the commonest way to be confidently wrong '
+    + 'about a squad._',
   );
 }
 
