@@ -31,15 +31,26 @@ import assert from 'node:assert/strict';
 const { profiles, exportRatings, manifest } = await import('../plugins/builtin-performance/index.js');
 
 /** Build a fake host from plain fixtures. */
-function fakeApp({ rubrics = [], criteria = [], players = [], observations = [] } = {}) {
+function fakeApp({ rubrics = [], criteria = [], players = [], observations = [], assessments = [] } = {}) {
   const charts = []; const tables = []; const errors = []; const texts = []; const datasets = [];
   const rows = (list) => list.map(({ id, author = null, ...fields }) => ({ id, fields, author }));
   const store = {
-    rubrics: rows(rubrics), criteria: rows(criteria), players: rows(players), observations: rows(observations),
+    rubrics: rows(rubrics), criteria: rows(criteria), players: rows(players),
+    observations: rows(observations), assessments: rows(assessments),
   };
+  // The workspace blob. Both shapes, because the two frames see different ones: a
+  // mounted workspace gets `get`/`set` scoped to its own id, while a verb running in the
+  // compute frame gets `read(wsId)`. An export verb uses the latter, so a fake with only
+  // `get` would make that path untestable — and it is the path that was broken.
+  let blob = null;
   return {
     app: {
       items: { list: async (c) => store[c] ?? [] },
+      state: {
+        get: async () => blob,
+        set: async (v) => { blob = v; },
+        read: async (wsId) => (wsId === 'performance' ? blob : null),
+      },
       data: { create: async (d) => { datasets.push(d); return 'ds_1'; } },
       results: {
         appendChart: async (m) => { charts.push(m); },
@@ -355,4 +366,233 @@ test('the collections carry the privacy decisions the header argues for', () => 
     'two coaches disagreeing must not be resolved by whose clock is later');
   assert.deepEqual(byId.get('criteria').parent, { collection: 'rubrics', field: 'rubricId' },
     'criteria are composed into their profile, so they travel and cascade with it');
+});
+
+// =============================================================================
+// Assessments — rounds of rating, and change between them (#216)
+// =============================================================================
+
+const { change, parseRubricCsv, exportRubricCsv } = await import('../plugins/builtin-performance/index.js');
+
+const ROUNDS = {
+  assessments: [
+    { id: 'a1', name: 'Pre-season', date: '2026-08-01' },
+    { id: 'a2', name: 'Mid-season', date: '2026-11-01' },
+  ],
+};
+const robs = (playerId, criterionId, value, assessmentId) =>
+  ({ id: `o_${playerId}_${criterionId}_${assessmentId}`, playerId, criterionId, rubricId: 'r1',
+    value, source: 'observed', assessmentId });
+
+test('a report narrowed to one round sees only that round', async () => {
+  const h = fakeApp({
+    ...BASE, ...ROUNDS,
+    observations: [robs('p1', 'c1', 2, 'a1'), robs('p1', 'c1', 4, 'a2')],
+  });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder', assessment: 'Pre-season' });
+  assert.equal(cellsOf(h.charts[0])[0], 2, 'the later rating must not leak in');
+});
+
+test('with no round named, every rating counts — including pre-assessment ones', async () => {
+  // The back-compat case: a rating written before assessments existed has no
+  // `assessmentId`, and dropping it would silently discard a coach's earlier work.
+  const h = fakeApp({
+    ...BASE, ...ROUNDS,
+    observations: [robs('p1', 'c1', 2, 'a1'), obs('p1', 'c1', 4)],
+  });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.equal(cellsOf(h.charts[0])[0], 3, 'mean of the dated and the undated');
+});
+
+test('an undated rating belongs to no round, so a narrowed report excludes it', async () => {
+  const h = fakeApp({
+    ...BASE, ...ROUNDS,
+    observations: [robs('p1', 'c1', 2, 'a1'), obs('p1', 'c1', 4)],
+  });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder', assessment: 'Pre-season' });
+  assert.equal(cellsOf(h.charts[0])[0], 2);
+});
+
+test('an unknown assessment name is refused, and lists what exists', async () => {
+  const h = fakeApp({ ...BASE, ...ROUNDS, observations: [robs('p1', 'c1', 2, 'a1')] });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder', assessment: 'Round 9' });
+  assert.equal(h.charts.length, 0);
+  assert.match(h.errors[0], /Round 9/);
+  assert.match(h.errors[0], /Pre-season/);
+});
+
+test('change is LATER minus earlier, so an improvement is positive', async () => {
+  const h = fakeApp({
+    ...BASE, ...ROUNDS,
+    observations: [robs('p1', 'c1', 2, 'a1'), robs('p1', 'c1', 3.5, 'a2')],
+  });
+  await change(h.app, { rubric: '#6/8 hybrid midfielder', from: 'Pre-season', to: 'Mid-season', plots: [] });
+  const row = h.tables[0].rows.find((r) => r[0] === 'Screening');
+  assert.equal(row[3], '+1.50', 'signed, and in the right direction');
+});
+
+test('change reports only players rated in BOTH rounds', async () => {
+  // A player who joined between rounds has no change; showing them as 0 would read as
+  // "stood still", which is a different and false claim.
+  const h = fakeApp({
+    ...BASE, ...ROUNDS,
+    observations: [
+      robs('p1', 'c1', 2, 'a1'), robs('p1', 'c1', 3, 'a2'),
+      robs('p2', 'c1', 4, 'a2'), // Bea arrived mid-season
+    ],
+  });
+  await change(h.app, { rubric: '#6/8 hybrid midfielder', from: 'Pre-season', to: 'Mid-season', plots: [] });
+  const players = h.tables[1].rows.map((r) => String(r[0]));
+  assert.ok(players.some((x) => x.startsWith('Ada')));
+  assert.ok(!players.some((x) => x.startsWith('Bea')), 'Bea has no earlier round to change from');
+});
+
+test('change refuses to compare a round with itself', async () => {
+  const h = fakeApp({ ...BASE, ...ROUNDS, observations: [robs('p1', 'c1', 2, 'a1')] });
+  await change(h.app, { rubric: '#6/8 hybrid midfielder', from: 'Pre-season', to: 'Pre-season' });
+  assert.equal(h.tables.length, 0);
+  assert.match(h.errors[0], /two different/);
+});
+
+test('change reports no p-value, and names the honest yardstick instead', async () => {
+  // The claim this analysis makes is about SIZE. One rating per cell per round is not a
+  // sample, so a significance test would invent a sampling model that is not there.
+  const h = fakeApp({
+    ...BASE, ...ROUNDS,
+    observations: [robs('p1', 'c1', 2, 'a1'), robs('p1', 'c1', 3, 'a2')],
+  });
+  await change(h.app, { rubric: '#6/8 hybrid midfielder', from: 'Pre-season', to: 'Mid-season', plots: [] });
+  const headers = h.tables.flatMap((t) => t.columns);
+  assert.ok(!headers.some((c) => /sig|p.value/i.test(String(c))), 'no p-value column');
+  assert.ok(h.texts.some((t) => /MDC/.test(t)), 'it points at MDC instead');
+});
+
+// =============================================================================
+// Scale anchors (#216)
+// =============================================================================
+
+const ANCHORED = {
+  rubrics: [{
+    id: 'r1', name: '#6/8 hybrid midfielder', scaleMin: 0, scaleMax: 4, scaleStep: 0.5,
+    anchors: [{ at: 0, label: 'never' }, { at: 4, label: 'consistently' }],
+  }],
+};
+
+test('the scale legend is printed with the report, not hidden on hover', async () => {
+  const h = fakeApp({ ...BASE, ...ANCHORED, observations: [obs('p1', 'c1', 3)] });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.ok(h.texts.some((t) => /0 = never/.test(t) && /4 = consistently/.test(t)));
+});
+
+test('a rubric with no anchors prints no legend rather than an empty one', async () => {
+  const h = fakeApp({ ...BASE, observations: [obs('p1', 'c1', 3)] });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.ok(!h.texts.some((t) => /Scale:/.test(t)));
+});
+
+// =============================================================================
+// Role profile CSV — the half `portable: true` cannot do
+// =============================================================================
+
+test('a round trip keeps the criteria, their order, the scale and the anchors', async () => {
+  const h = fakeApp({ ...BASE, ...ANCHORED });
+  const out = await exportRubricCsv(h.app, { rubric: '#6/8 hybrid midfielder' });
+  const back = parseRubricCsv(new TextDecoder().decode(out.data));
+  assert.deepEqual(back.criteria, ['Screening', 'Receiving', 'Passing'], 'order preserved');
+  assert.equal(back.scaleMin, 0);
+  assert.equal(back.scaleMax, 4);
+  assert.equal(back.scaleStep, 0.5);
+  assert.deepEqual(back.anchors, [{ at: 0, label: 'never' }, { at: 4, label: 'consistently' }]);
+});
+
+test('NEGATIVE CONTROL: the export carries no player and no rating', async () => {
+  // Not filtered out — never read. The same rule copy-to-project enforces: a shared
+  // profile describes a position and must not carry children's assessments with it.
+  const h = fakeApp({
+    ...BASE, ...ANCHORED,
+    observations: [obs('p1', 'c1', 4), obs('p2', 'c2', 3)],
+  });
+  const csv = new TextDecoder().decode((await exportRubricCsv(h.app, { rubric: '#6/8 hybrid midfielder' })).data);
+  assert.ok(!/Ada|Bea/.test(csv), 'no player names');
+  assert.ok(!/observed/.test(csv), 'no sources, so no ratings either');
+});
+
+test('a name with a comma or a quote survives the round trip', async () => {
+  const h = fakeApp({
+    rubrics: [{ id: 'r1', name: 'Odd', scaleMin: 0, scaleMax: 4, scaleStep: 1 }],
+    criteria: [
+      { id: 'c1', rubricId: 'r1', name: 'Screening, deep', order: 0 },
+      { id: 'c2', rubricId: 'r1', name: 'The "half-turn"', order: 1 },
+    ],
+  });
+  const out = await exportRubricCsv(h.app, { rubric: 'Odd' });
+  const back = parseRubricCsv(new TextDecoder().decode(out.data));
+  assert.deepEqual(back.criteria, ['Screening, deep', 'The "half-turn"']);
+});
+
+test('a spreadsheet-mangled file still imports what it can', async () => {
+  // Someone opened it in Excel, added a notes column and a stray row. Unknown `type`
+  // rows are ignored rather than rejected, because refusing a whole file over a column
+  // of notes is the unhelpful choice.
+  const back = parseRubricCsv([
+    'type,name,value,order,notes',
+    'scale,min,1,,',
+    'scale,max,5,,',
+    'note,remember to ask Sam,,,hello',
+    'criterion,Pressing,,0,',
+    'criterion,Recovery,,1,',
+  ].join('\n'));
+  assert.equal(back.error, undefined);
+  assert.deepEqual(back.criteria, ['Pressing', 'Recovery']);
+  assert.equal(back.scaleMin, 1);
+  assert.equal(back.scaleMax, 5);
+});
+
+test('duplicate criteria collapse — two identical spokes is not a rubric', () => {
+  const back = parseRubricCsv('type,name,order\ncriterion,Pressing,0\ncriterion,pressing,1\n');
+  assert.deepEqual(back.criteria, ['Pressing']);
+});
+
+test('the refusals are specific about what is wrong', () => {
+  assert.match(parseRubricCsv('').error, /empty/i);
+  assert.match(parseRubricCsv('a,b\n1,2\n').error, /does not look like/i);
+  assert.match(parseRubricCsv('type,name,value\nscale,min,4\nscale,max,0\ncriterion,X,\n').error, /not a range/i);
+  assert.match(parseRubricCsv('type,name\nscale,min\n').error, /No criteria/i);
+});
+
+test('the export follows the workspace selection, not an argument', async () => {
+  // An export verb is invoked with NO arguments — File ▸ Export has nowhere to ask. With
+  // two profiles in the project the old code failed with "name the role profile", advice
+  // the user had no way to take. Found by driving the real exporter path, not by reading.
+  const h = fakeApp({
+    ...BASE,
+    rubrics: [
+      { id: 'r1', name: 'Midfielder', scaleMin: 0, scaleMax: 4, scaleStep: 0.5 },
+      { id: 'r2', name: 'Centre back', scaleMin: 0, scaleMax: 4, scaleStep: 0.5 },
+    ],
+    criteria: [
+      { id: 'c1', rubricId: 'r1', name: 'Screening', order: 0 },
+      { id: 'c9', rubricId: 'r2', name: 'Aerial', order: 0 },
+    ],
+  });
+  await h.app.state.set({ selectedRubric: 'r2' });
+  const out = await exportRubricCsv(h.app, {});
+  assert.ok(out.data, 'it exports rather than refusing');
+  assert.equal(out.filename, 'Centre back.csv');
+  assert.deepEqual(parseRubricCsv(new TextDecoder().decode(out.data)).criteria, ['Aerial']);
+});
+
+test('NEGATIVE CONTROL: with nothing selected and several profiles, it still refuses', async () => {
+  // The fallback must stay a refusal rather than silently exporting whichever is first —
+  // handing someone the wrong role profile is worse than handing them an error.
+  const h = fakeApp({
+    rubrics: [
+      { id: 'r1', name: 'Midfielder', scaleMin: 0, scaleMax: 4 },
+      { id: 'r2', name: 'Centre back', scaleMin: 0, scaleMax: 4 },
+    ],
+    criteria: [{ id: 'c1', rubricId: 'r1', name: 'Screening', order: 0 }],
+  });
+  const out = await exportRubricCsv(h.app, {});
+  assert.equal(out.ok, false);
+  assert.match(out.message, /Midfielder/);
 });

@@ -45,7 +45,7 @@ Your criterion names become column *labels*; the column names themselves are str
 
 For the by-rater shape you need ratings from more than one person. Author stamps are per device, so a second coach rating on their own machine — or a shared project synced between you — is what produces a second column.
 
-If you want to compare assessments over a season, export after each one and keep the date in the profile name.
+To compare rounds across a season, use **assessments** rather than separate exports — see *Has anyone improved?*
 
 ### What this is not
 
@@ -74,3 +74,20 @@ For each criterion you get a **corrected item-total correlation** and **α if th
 **Squad-sized N.** α is unstable with few cases. At eighteen players these are indications for revising a rubric, not findings to report in anything.
 
 **It says nothing about whether you picked the right behaviours.** A perfectly consistent profile of eight criteria that all miss what the role actually demands will score beautifully. The statistics check internal agreement; the coaching judgement is still yours, and no coefficient substitutes for watching players.
+
+--- id: performance-change
+An **assessment** is a round of rating — "Pre-season", "After the Fresno trip", "Round 2". Create one in the Performance tab and the grid writes against it; create a second one later in the season and rate the squad again.
+
+It is a named round rather than a date on each rating because a coach rates a whole squad in one sitting. Sixty timestamps of the same afternoon is sixty copies of one fact, and nothing you can compare *by*. Two named rounds is the thing you actually want to difference.
+
+**Performance ▸ Change between assessments…** takes the two rounds and reports the difference per criterion and per player. Change is *later minus earlier*, so an improvement is positive. Only players rated in **both** rounds appear: someone who joined in between has no change to report, and showing them as zero would read as "stood still".
+
+### There is no p-value, and there will not be one
+
+One rating per cell per round is not a sample. A paired test across players would be asking whether the *squad* moved, which is rarely the question; a test for one player has n = 1. So this reports sizes and leaves significance alone.
+
+**The honest yardstick is MDC₉₅.** Export **by rater**, run **Scale ▸ Intraclass correlation**, and it tells you the smallest change that can be told apart from your own measurement error. A player who moved 0.5 when your MDC₉₅ is 0.8 has not yet moved in any way you can demonstrate — which is a reason to watch them again, not a reason to dismiss it.
+
+### Ratings made before you started using assessments
+
+They belong to no round. They still count toward "every rating on record", and they are left out of any report narrowed to one round. Nothing is lost or silently reassigned.

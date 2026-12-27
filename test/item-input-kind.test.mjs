@@ -137,7 +137,12 @@ const PLUGIN = readFileSync('plugins/builtin-performance/index.js', 'utf8');
 test('builtin-performance asks for a picker over its own rubrics', () => {
   const items = [...PLUGIN.matchAll(/kind: 'item', collection: '(\w+)'/g)].map((m) => m[1]);
   assert.ok(items.length >= 2, 'the picker is used, not the old text box');
-  assert.deepEqual([...new Set(items)], ['rubrics'], 'every one picks a role profile');
+  // Both of its record kinds are pickable: role profiles, and the assessment rounds
+  // added in #216. Every collection named must be one the plugin actually declares —
+  // a typo here would silently produce an empty picker.
+  const declared = new Set([...PLUGIN.matchAll(/^\s{6}id: '(\w+)',$/gm)].map((m) => m[1]));
+  for (const c of new Set(items)) assert.ok(declared.has(c), `picks '${c}', which it does not declare`);
+  assert.ok(new Set(items).has('rubrics'), 'the role profile picker is still there');
   assert.ok(!/name: 'rubric', kind: 'text'/.test(PLUGIN), 'the free-text box is gone');
 });
 

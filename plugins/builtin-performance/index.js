@@ -128,6 +128,15 @@ export const manifest = {
       needs: ['builtin-performance'],
       seeAlso: ['performance-rating', 'reliability-alpha', 'agreement-icc'],
     },
+    {
+      id: 'performance-change',
+      title: 'Has anyone improved?',
+      category: 'Performance',
+      keywords: ['change', 'improvement', 'progress', 'season', 'assessment', 'round',
+        'before and after', 'pre-season', 'compare assessments', 'development'],
+      needs: ['builtin-performance'],
+      seeAlso: ['performance-rating', 'performance-profiles', 'agreement-icc'],
+    },
   ],
   rPackages: [],
 
@@ -161,6 +170,23 @@ export const manifest = {
       read: 'public',
     },
     {
+      // An ASSESSMENT is a round of rating: "Pre-season", "After the Fresno trip". It is
+      // what makes "has she improved?" answerable, and it is a record rather than a date
+      // field on each rating because a coach rates a whole squad in one sitting — a
+      // per-rating timestamp would be sixty copies of one fact, and nothing to compare
+      // BY. Comparing two named rounds is the thing; a date on each cell is not.
+      //
+      // Portable, like a role profile and for a weaker version of the same reason: a
+      // round carries no player and no rating, just a name and a date.
+      id: 'assessments',
+      label: 'Assessments',
+      labelField: 'name',
+      sidebar: 'list',
+      scope: 'project',
+      portable: true,
+      read: 'public',
+    },
+    {
       // NOT portable. A squad list is a roster of identified people, frequently children;
       // "may this leave the project" is exactly the question `portable` exists to ask, and
       // the answer here is no unless someone makes a case.
@@ -186,7 +212,34 @@ export const manifest = {
     },
   ],
 
-  workspaces: [{ id: 'performance', title: 'Performance' }],
+  workspaces: [{
+    id: 'performance',
+    title: 'Performance',
+    // A role profile is the one thing here that is meant to travel: it describes a
+    // POSITION, not a person, and the coach at the next club does not have your project.
+    // `portable: true` already covers project-to-project on this device; these cover the
+    // rest. Both sit in the File menus rather than as buttons in the tab, because that is
+    // where CAQDAS put the equivalent codebook pair and an asymmetry between the two
+    // would just be confusing.
+    verbs: [
+      {
+        id: 'export-rubric-csv',
+        label: 'Role profile (.csv)…',
+        run: 'exportRubricCsv',
+        category: 'export',
+        extensions: ['.csv'],
+        group: 'Performance',
+      },
+      {
+        id: 'import-rubric-csv',
+        label: 'Role profile (.csv)…',
+        run: 'importRubricCsv',
+        category: 'import',
+        needsFile: { extensions: ['.csv', '.txt', '.tsv'] },
+        group: 'Performance',
+      },
+    ],
+  }],
 
   menu: [
     {
@@ -210,6 +263,11 @@ export const manifest = {
           default: 'all',
         },
         {
+          name: 'assessment', kind: 'item', collection: 'assessments', label: 'Assessment',
+          optional: true,
+          hint: 'Which round of rating to report. Leave blank for every rating on record.',
+        },
+        {
           name: 'plots', kind: 'choice', label: 'Charts', multiple: true, optional: true,
           hint: 'Nothing is drawn unless you ask. Switch any chart to a radar from its own '
             + 'Type control once it is on screen.',
@@ -217,6 +275,36 @@ export const manifest = {
             { value: 'profile', label: 'Profile per player, against the squad average' },
           ],
           default: ['profile'],
+        },
+      ],
+    },
+    {
+      howto: 'performance-change',
+      label: 'Change between assessments…',
+      run: 'change',
+      order: 12,
+      inputs: [
+        {
+          name: 'rubric', kind: 'item', collection: 'rubrics', label: 'Role profile', optional: true,
+          hint: 'The profile both rounds were rated against.',
+        },
+        {
+          name: 'from', kind: 'item', collection: 'assessments', label: 'Earlier assessment',
+          hint: 'The round to measure change FROM.',
+        },
+        {
+          name: 'to', kind: 'item', collection: 'assessments', label: 'Later assessment',
+          hint: 'The round to measure change TO. Change is later minus earlier, so an '
+            + 'improvement is positive.',
+        },
+        {
+          name: 'plots', kind: 'choice', label: 'Charts', multiple: true, optional: true,
+          hint: 'Both rounds on one profile, rather than a chart of the differences — '
+            + '"where were we, where are we" reads better than bars floating around zero.',
+          options: [
+            { value: 'change', label: 'Both rounds on one profile' },
+          ],
+          default: ['change'],
         },
       ],
     },
@@ -315,9 +403,10 @@ function resolveRubric(rubrics, wanted) {
  * cell counts once, equally. `n` travels with the value so a cell resting on one judgement
  * can be told from one resting on four.
  */
-async function gather(app, wantedName, source = 'all') {
-  const [rubrics, criteria, players, observations] = await Promise.all([
+async function gather(app, wantedName, source = 'all', assessmentName = null) {
+  const [rubrics, criteria, players, observations, assessments] = await Promise.all([
     all(app, 'rubrics'), all(app, 'criteria'), all(app, 'players'), all(app, 'observations'),
+    all(app, 'assessments'),
   ]);
   const found = resolveRubric(rubrics, wantedName);
   if (found.error) return { error: found.error };
@@ -334,10 +423,28 @@ async function gather(app, wantedName, source = 'all') {
     return String(a.name || '').localeCompare(String(b.name || ''));
   });
 
+  // Which round, if one was named. Resolved by NAME for the same reason the rubric is:
+  // a script says `{"assessment": "Pre-season"}` and stays readable.
+  let round = null;
+  if (assessmentName) {
+    const n = String(assessmentName).trim();
+    round = assessments.find((a) => String(a.name).trim() === n)
+      ?? assessments.find((a) => String(a.name).trim().toLowerCase() === n.toLowerCase())
+      ?? null;
+    if (!round) {
+      return { error: assessments.length
+        ? `No assessment called “${n}”. This project has: ${assessments.map((a) => `“${a.name}”`).join(', ')}.`
+        : `No assessment called “${n}” — this project has none yet.` };
+    }
+  }
+  // An observation written before assessments existed has no `assessmentId`. It is not
+  // dropped: it belongs to no round, so it counts toward "all" and toward nothing
+  // narrower. Silently excluding a coach's earlier work would be the worse failure.
+  const inRound = (o) => (round ? o.assessmentId === round.id : true);
   const want = (o) => (source === 'all' ? true : o.source === source);
   const cell = new Map(); // `${playerId}|${criterionId}` -> {sum, n}
   for (const o of observations) {
-    if (o.rubricId !== rubricId || !want(o)) continue;
+    if (o.rubricId !== rubricId || !want(o) || !inRound(o)) continue;
     const v = Number(o.value);
     if (!Number.isFinite(v)) continue;
     const k = `${o.playerId}|${o.criterionId}`;
@@ -372,8 +479,9 @@ async function gather(app, wantedName, source = 'all') {
 
   // `rows` is the filtered raw observations, so a caller building a dataset shape does
   // not have to re-read and re-filter what this already has in hand.
-  const rows = observations.filter((o) => o.rubricId === rubricId && want(o) && Number.isFinite(Number(o.value)));
-  return { rubric, crits, squad, rated, rows, valueAt, countAt, squadMean };
+  const rows = observations.filter((o) => o.rubricId === rubricId && want(o) && inRound(o)
+    && Number.isFinite(Number(o.value)));
+  return { rubric, crits, squad, rated, rows, assessments, round, valueAt, countAt, squadMean };
 }
 
 // =============================================================================
@@ -388,15 +496,21 @@ async function gather(app, wantedName, source = 'all') {
  * construction: every criterion in a rubric is scored on that rubric's ONE scale, so the
  * spokes are commensurable — unlike, say, cluster centres in their own units.
  */
-export async function profiles(app, { rubric: wanted, source = 'all', plots } = {}) {
-  const data = await gather(app, wanted, source);
+export async function profiles(app, { rubric: wanted, source = 'all', assessment = null, plots } = {}) {
+  const data = await gather(app, wanted, source, assessment);
   if (data.error) { await app.results.appendError(`Player profiles: ${data.error}`); return; }
-  const { rubric, crits, rated, valueAt, squadMean } = data;
+  const { rubric, crits, rated, valueAt, squadMean, round } = data;
   if (!crits.length) { await app.results.appendError(`“${rubric.name}” has no criteria yet — add some in the Performance tab.`); return; }
-  if (!rated.length) { await app.results.appendError(`Nobody has been rated against “${rubric.name}” yet.`); return; }
+  if (!rated.length) {
+    await app.results.appendError(round
+      ? `Nobody has been rated against “${rubric.name}” in “${round.name}”.`
+      : `Nobody has been rated against “${rubric.name}” yet.`);
+    return;
+  }
 
   const sourceNote = source === 'all' ? '' : ` · ${SOURCE_LABEL.get(source) ?? source} only`;
-  await app.results.beginAnalysis?.(`${rubric.name}${sourceNote}`);
+  const roundNote = round ? ` · ${round.name}` : '';
+  await app.results.beginAnalysis?.(`${rubric.name}${roundNote}${sourceNote}`);
 
   const want = new Set([].concat(plots ?? []));
   const scale = `${f(Number(rubric.scaleMin) || 0, 0)}–${f(Number(rubric.scaleMax) || 4, 0)}`;
@@ -443,8 +557,14 @@ export async function profiles(app, { rubric: wanted, source = 'all', plots } = 
       ],
       rowHeaders: true,
     },
-    { caption: `${rubric.name} — ratings on ${scale}${sourceNote}, ${rated.length} player${rated.length === 1 ? '' : 's'} rated` },
+    { caption: `${rubric.name} — ratings on ${scale}${roundNote}${sourceNote}, ${rated.length} player${rated.length === 1 ? '' : 's'} rated` },
   );
+
+  // The scale's own words, under the table that uses it. A 3 means whatever the coach
+  // wrote next to the 3; printing the legend is what lets a reader who was not in the
+  // room — or the same coach next season — read the numbers the way they were meant.
+  const legend = anchorLegend(rubric);
+  if (legend) await app.results.appendText(`_Scale: ${legend}._`);
 
   // An em dash is a rating that does not exist, which is not the same as a low one and
   // must not be read as one. Said once, under the table, rather than hoped for.
@@ -467,6 +587,52 @@ export async function profiles(app, { rubric: wanted, source = 'all', plots } = 
  * every picker and every table caption shows, so the slug is an implementation detail
  * the user never has to see.
  */
+/**
+ * The scale points a rubric names, as `{at, label}` in ascending order.
+ *
+ * ## Why anchors exist
+ *
+ * A 0–4 scale with nothing written against the numbers is four coaches meaning four
+ * different things by a 3. Anchors — "0 = never, 2 = sometimes, 4 = consistently" — are
+ * the standard rubric answer, and they are the single cheapest thing that improves the
+ * RATINGS rather than the analysis of them. An ICC measures how much two raters agree;
+ * anchors are how you make them agree in the first place.
+ *
+ * ## Integer points only, and why
+ *
+ * A 0–4 scale with a 0.5 step has nine points, and naming all nine produces prose nobody
+ * reads. Rubrics in practice anchor the whole numbers and let the halves mean "between
+ * these two", which is also how a rater actually thinks. So the editor offers a row per
+ * integer from min to max and the halves inherit their meaning from the neighbours.
+ */
+function anchorPoints(rubric) {
+  const lo = Math.ceil(Number(rubric?.scaleMin) || 0);
+  const hi = Math.floor(Number(rubric?.scaleMax ?? 4));
+  const out = [];
+  // Capped: a 0–100 scale would otherwise render a hundred inputs, which is not an
+  // anchor editor, it is a denial of service on the person using it.
+  for (let v = lo; v <= hi && out.length < 12; v += 1) out.push(v);
+  return out;
+}
+
+/** A rubric's anchors as a Map(value → label), ignoring anything malformed. */
+function anchorMap(rubric) {
+  const m = new Map();
+  for (const a of Array.isArray(rubric?.anchors) ? rubric.anchors : []) {
+    const at = Number(a?.at);
+    const label = String(a?.label ?? '').trim();
+    if (Number.isFinite(at) && label) m.set(at, label);
+  }
+  return m;
+}
+
+/** One readable line — "0 = never · 2 = sometimes · 4 = consistently" — or null. */
+function anchorLegend(rubric) {
+  const m = anchorMap(rubric);
+  if (!m.size) return null;
+  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([at, label]) => `${at} = ${label}`).join(' · ');
+}
+
 function varName(raw, taken) {
   const base = String(raw ?? '').trim().replace(/[^A-Za-z0-9_.]+/g, '_').replace(/^[^A-Za-z]+/, '');
   const name = uniqueName(base || 'v', taken, { start: 2 });
@@ -769,6 +935,305 @@ export async function rubricHealth(app, { rubric: wanted } = {}) {
   await app.results.endAnalysis();
 }
 
+/**
+ * What changed between two assessments (#216).
+ *
+ * The question a season poses, and the reason assessments exist at all. Two rounds of
+ * the same rubric, differenced per player and per criterion.
+ *
+ * ## It reports a difference and refuses to test it
+ *
+ * There is no p-value here and there will not be one. One rating per cell per round is
+ * not a sample of anything — a paired test across players would be testing whether the
+ * SQUAD moved, which is occasionally interesting and is not what anyone asks; a test per
+ * player has n = 1. What the numbers can honestly say is "this is the size of the
+ * change", and the right yardstick for whether that size means anything is MDC₉₅ from
+ * Scale ▸ Intraclass correlation, which is a different run against a different shape.
+ * The output says so rather than leaving a coach to supply their own significance.
+ */
+export async function change(app, { rubric: wanted, from, to, plots } = {}) {
+  if (!from || !to) {
+    await app.results.appendError('Change: name the two assessments to compare.');
+    return;
+  }
+  if (String(from).trim().toLowerCase() === String(to).trim().toLowerCase()) {
+    await app.results.appendError('Change: pick two different assessments.');
+    return;
+  }
+  const a = await gather(app, wanted, 'all', from);
+  if (a.error) { await app.results.appendError(`Change: ${a.error}`); return; }
+  const b = await gather(app, wanted, 'all', to);
+  if (b.error) { await app.results.appendError(`Change: ${b.error}`); return; }
+
+  const { rubric, crits } = b;
+  if (!crits.length) { await app.results.appendError(`“${rubric.name}” has no criteria.`); return; }
+
+  // Players rated in BOTH rounds. Someone who joined between them has no change to
+  // report, and padding them with a zero would read as "stood still".
+  const inBoth = b.squad.filter((p) =>
+    crits.some((c) => a.valueAt(p.id, c.id) != null) && crits.some((c) => b.valueAt(p.id, c.id) != null));
+  if (!inBoth.length) {
+    await app.results.appendError(
+      `No player was rated against “${rubric.name}” in both “${a.round.name}” and “${b.round.name}”.`,
+    );
+    return;
+  }
+
+  const delta = (p, c) => {
+    const x = a.valueAt(p.id, c.id); const y = b.valueAt(p.id, c.id);
+    return x == null || y == null ? null : y - x;
+  };
+  const sign = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${f(v, 2)}`);
+
+  // Per criterion, averaged over the players who have both rounds for it.
+  const perCrit = crits.map((c) => {
+    const ds = inBoth.map((p) => delta(p, c)).filter((v) => v != null);
+    return { c, n: ds.length, mean: ds.length ? ds.reduce((x, y) => x + y, 0) / ds.length : null };
+  });
+
+  await app.results.appendTable(
+    {
+      columns: ['Criterion', a.round.name, b.round.name, 'Change', 'Players'],
+      rows: perCrit.map(({ c, n, mean }) => {
+        const x = a.squadMean.get(c.id); const y = b.squadMean.get(c.id);
+        return [c.name, x == null ? '—' : f(x, 2), y == null ? '—' : f(y, 2), sign(mean), String(n)];
+      }),
+      rowHeaders: true,
+    },
+    { caption: `${rubric.name} — squad change, “${a.round.name}” → “${b.round.name}”` },
+  );
+
+  await app.results.appendTable(
+    {
+      columns: ['Player', ...crits.map((c) => c.name), 'Mean change'],
+      rows: inBoth.map((p) => {
+        const ds = crits.map((c) => delta(p, c));
+        const got = ds.filter((v) => v != null);
+        return [
+          `${p.name}${p.number != null && p.number !== '' ? ` (#${p.number})` : ''}`,
+          ...ds.map(sign),
+          got.length ? sign(got.reduce((x, y) => x + y, 0) / got.length) : '—',
+        ];
+      }),
+      rowHeaders: true,
+    },
+    { caption: `Per player — ${inBoth.length} rated in both rounds` },
+  );
+
+  if ([].concat(plots ?? []).includes('change')) {
+    // The two rounds as two series on one profile, rather than a chart OF the
+    // difference: a coach reads "where were we, where are we" far better than a bar of
+    // deltas floating around zero, and this one can be flipped to a radar.
+    await app.results.appendChart({
+      kind: 'categorical',
+      title: `${rubric.name} — ${a.round.name} vs ${b.round.name}`,
+      profile: true,
+      categories: crits.map((c) => ({ key: c.id, label: c.name })),
+      series: [
+        { key: 'from', label: a.round.name, values: crits.map((c) => a.squadMean.get(c.id) ?? null) },
+        { key: 'to', label: b.round.name, values: crits.map((c) => b.squadMean.get(c.id) ?? null) },
+      ],
+      axes: { x: { title: 'Criterion' }, y: { title: `Squad mean (${f(Number(rubric.scaleMin) || 0, 0)}–${f(Number(rubric.scaleMax) || 4, 0)})` } },
+      view: {
+        mark: 'line', legend: 'right',
+        yAxisMin: Number(rubric.scaleMin) || 0,
+        yAxisMax: Number(rubric.scaleMax) || 4,
+      },
+    });
+  }
+
+  await app.results.appendText(
+    '_These are differences, not test results, and that is deliberate: one rating per cell '
+    + 'per round is not a sample, so there is nothing to compute a p-value from. To judge '
+    + 'whether a change is bigger than your own measurement error, export **by rater** and '
+    + 'run **Scale ▸ Intraclass correlation** — its MDC₉₅ is the smallest change that can be '
+    + 'told apart from noise, and it is the honest yardstick for every number above._',
+  );
+}
+
+// =============================================================================
+// Handing a role profile to another coach
+// =============================================================================
+
+/**
+ * A role profile as CSV — criteria, scale and anchors, and no players or ratings.
+ *
+ * ## Why a file, when `portable: true` already works
+ *
+ * Copy-to-project carries a rubric with its criteria into another project on this
+ * device. That is the right mechanism and it stays. A file is the other half: the coach
+ * at the next club does not have your project, and a role profile is the one thing here
+ * that is genuinely meant to travel — it describes a position, not a person.
+ *
+ * ## What is NOT in it, by construction
+ *
+ * No player, no rating, no rater. Not filtered out: the export reads the rubric and its
+ * criteria and never touches the other collections, which is the same rule
+ * `travellingChildren` enforces for copy-to-project — a shared codebook must not carry
+ * participant data, and a shared role profile must not carry children's assessments.
+ *
+ * ## The shape
+ *
+ * One table with a `type` column, because the alternative — two files, or a blank line
+ * between two header rows — is worse to open in a spreadsheet, which is where a coach
+ * will edit this.
+ *
+ *     type,name,value,order
+ *     scale,min,0,
+ *     scale,max,4,
+ *     scale,step,0.5,
+ *     anchor,never,0,
+ *     anchor,consistently,4,
+ *     criterion,Spatial Awareness,,0
+ */
+export async function exportRubricCsv(app, args = {}) {
+  const rubrics = await all(app, 'rubrics');
+  // An EXPORT verb is invoked with no arguments — the host's exporter bridge calls
+  // `invoke(id, run, [])`, because File ▸ Export has nowhere to ask a question. So the
+  // profile comes from what the workspace has selected, which is the same way CAQDAS
+  // knows which codebook to write. Found by driving the real path with two profiles in
+  // the project: it failed with "name the role profile", which is advice the user has no
+  // way to take from a File menu.
+  const picked = (await app.state.read('performance'))?.selectedRubric ?? null;
+  const byState = picked ? rubrics.find((r) => r.id === picked) : null;
+  const found = byState ? { rubric: byState } : resolveRubric(rubrics, args?.rubric);
+  if (found.error) return { ok: false, message: found.error };
+  const rubric = found.rubric;
+  const criteria = (await all(app, 'criteria'))
+    .filter((c) => c.rubricId === rubric.id)
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+
+  const q = (v) => {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [['type', 'name', 'value', 'order'].join(',')];
+  rows.push(['scale', 'min', q(rubric.scaleMin ?? 0), ''].join(','));
+  rows.push(['scale', 'max', q(rubric.scaleMax ?? 4), ''].join(','));
+  rows.push(['scale', 'step', q(rubric.scaleStep ?? 0.5), ''].join(','));
+  for (const [at, label] of [...anchorMap(rubric).entries()].sort((a, b) => a[0] - b[0])) {
+    rows.push(['anchor', q(label), q(at), ''].join(','));
+  }
+  criteria.forEach((c, i) => rows.push(['criterion', q(c.name), '', String(i)].join(',')));
+
+  return {
+    filename: `${String(rubric.name).replace(/[^\w -]+/g, '').trim() || 'role-profile'}.csv`,
+    mimeType: 'text/csv',
+    data: new TextEncoder().encode(`${rows.join('\n')}\n`),
+  };
+}
+
+/**
+ * Read a role profile back from CSV, as a NEW profile.
+ *
+ * Always new, never a merge into an existing one. A rubric is a document: importing
+ * "the midfielder profile Sam sent" on top of yours and interleaving the criteria would
+ * produce something neither of you wrote, and the criteria would silently reorder. Two
+ * profiles side by side is a state a coach can reason about; a merged one is not.
+ */
+export async function importRubricCsv(app, args = {}) {
+  const file = args?.__file;
+  if (!file || !file.bytes) return { ok: false, message: 'No file was supplied.' };
+  const parsed = parseRubricCsv(new TextDecoder().decode(file.bytes));
+  if (parsed.error) return { ok: false, message: parsed.error };
+
+  const taken = new Set((await all(app, 'rubrics')).map((r) => String(r.name)));
+  const base = parsed.name || String(file.name || 'Imported profile').replace(/\.[^.]+$/, '');
+  const name = uniqueName(base, taken, { start: 2 });
+
+  const rubricId = uid('rub');
+  await app.items.put('rubrics', rubricId, {
+    name,
+    scaleMin: parsed.scaleMin, scaleMax: parsed.scaleMax, scaleStep: parsed.scaleStep,
+    ...(parsed.anchors.length ? { anchors: parsed.anchors } : {}),
+  });
+  for (let i = 0; i < parsed.criteria.length; i++) {
+    await app.items.put('criteria', uid('crit'), { rubricId, name: parsed.criteria[i], order: i });
+  }
+  return {
+    ok: true,
+    refresh: 'workspace',
+    message: `Imported “${name}” — ${parsed.criteria.length} criteri`
+      + `${parsed.criteria.length === 1 ? 'on' : 'a'} on a ${parsed.scaleMin}–${parsed.scaleMax} scale`
+      + `${parsed.anchors.length ? ` with ${parsed.anchors.length} anchors` : ''}.`,
+  };
+}
+
+/**
+ * Parse the CSV above. Pure, and exported, because this is the part that meets a file
+ * somebody else edited in a spreadsheet — which is where the surprises live.
+ *
+ * Deliberately forgiving in the ways a spreadsheet is careless and strict in the one way
+ * that matters: unknown `type` rows are IGNORED rather than rejected (so a column of
+ * notes does not break the import), but a file with no criteria is an error, because a
+ * role profile with nothing in it is not a thing worth creating.
+ */
+export function parseRubricCsv(text) {
+  const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (!lines.length) return { error: 'That file is empty.' };
+
+  const cells = (line) => {
+    const out = []; let cur = ''; let q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === ',' || ch === '\t') { out.push(cur); cur = ''; } else cur += ch;
+    }
+    out.push(cur);
+    return out.map((s) => s.trim());
+  };
+
+  const head = cells(lines[0]).map((h) => h.toLowerCase());
+  const col = (n) => head.indexOf(n);
+  if (col('type') < 0 || col('name') < 0) {
+    return { error: 'That does not look like a role profile export — it needs `type` and `name` columns.' };
+  }
+  const iType = col('type'); const iName = col('name');
+  const iValue = col('value'); const iOrder = col('order');
+
+  const out = { name: '', scaleMin: 0, scaleMax: 4, scaleStep: 0.5, anchors: [], criteria: [] };
+  const ordered = [];
+  for (const line of lines.slice(1)) {
+    const c = cells(line);
+    const type = (c[iType] ?? '').toLowerCase();
+    const name = c[iName] ?? '';
+    const value = iValue >= 0 ? c[iValue] : '';
+    if (type === 'scale') {
+      const v = Number(value);
+      if (!Number.isFinite(v)) continue;
+      if (name.toLowerCase() === 'min') out.scaleMin = v;
+      else if (name.toLowerCase() === 'max') out.scaleMax = v;
+      else if (name.toLowerCase() === 'step') out.scaleStep = v;
+    } else if (type === 'anchor') {
+      const at = Number(value);
+      if (Number.isFinite(at) && name) out.anchors.push({ at, label: name });
+    } else if (type === 'criterion' && name) {
+      const order = iOrder >= 0 ? Number(c[iOrder]) : NaN;
+      ordered.push({ name, order: Number.isFinite(order) ? order : ordered.length });
+    } else if (type === 'profile' || type === 'rubric') {
+      out.name = name;
+    }
+    // Anything else: ignored on purpose. See the header.
+  }
+  if (!(out.scaleMax > out.scaleMin)) {
+    return { error: `That profile's scale reads ${out.scaleMin}–${out.scaleMax}, which is not a range.` };
+  }
+  ordered.sort((a, b) => a.order - b.order);
+  // Duplicate names collapse: two criteria called the same thing are one criterion typed
+  // twice, and keeping both would give the rubric two identical spokes.
+  const seen = new Set();
+  for (const o of ordered) {
+    const k = o.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.criteria.push(o.name);
+  }
+  if (!out.criteria.length) return { error: 'No criteria in that file — there is nothing to import.' };
+  return out;
+}
+
 // =============================================================================
 // Workspace
 // =============================================================================
@@ -790,14 +1255,21 @@ export const workspace = {
     };
 
     // ── in-memory mirror of the records, so a redraw is not a round trip ──────
-    let rubrics = []; let criteria = []; let players = []; let observations = [];
+    let rubrics = []; let criteria = []; let players = []; let observations = []; let assessments = [];
+    let selectedAssessment = null;
     let selectedRubric = null;
     let source = SOURCES[0].value;
 
     async function reload() {
-      [rubrics, criteria, players, observations] = await Promise.all([
+      [rubrics, criteria, players, observations, assessments] = await Promise.all([
         all(app, 'rubrics'), all(app, 'criteria'), all(app, 'players'), all(app, 'observations'),
+        all(app, 'assessments'),
       ]);
+      assessments.sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+        || String(a.name || '').localeCompare(String(b.name || '')));
+      if (selectedAssessment && !assessments.some((a) => a.id === selectedAssessment)) selectedAssessment = null;
+      // Default to the LATEST round, which is the one a coach is rating into today.
+      if (!selectedAssessment && assessments.length) selectedAssessment = assessments[assessments.length - 1].id;
       if (selectedRubric && !rubrics.some((r) => r.id === selectedRubric)) selectedRubric = null;
       if (!selectedRubric && rubrics.length) selectedRubric = rubrics[0].id;
     }
@@ -900,6 +1372,7 @@ export const workspace = {
       const id = uid('rub');
       await put('rubrics', id, { name: nm, scaleMin: 0, scaleMax: 4, scaleStep: 0.5 });
       selectedRubric = id;
+      await app.state.set({ selectedRubric: id });
       await reload(); renderAll();
     });
     const critBox = el('div', { style: { marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--ct-line)' } });
@@ -949,7 +1422,15 @@ export const workspace = {
         css(pick, { flex: '1 1 auto', textAlign: 'left', justifyContent: 'flex-start' });
         if (r.id === selectedRubric) css(pick, { borderColor: 'var(--ct-accent)', fontWeight: '600' });
         pick.setAttribute('aria-pressed', String(r.id === selectedRubric));
-        pick.addEventListener('click', () => { selectedRubric = r.id; renderAll(); });
+        pick.addEventListener('click', () => {
+          selectedRubric = r.id;
+          // Persisted so File ▸ Export ▸ Role profile knows which one you mean. Written
+          // HERE, on a click, and never during mount or from the auto-select in
+          // `reload()` — a derived default saved over real state is the clobber this
+          // workspace contract warns about.
+          serialise(() => app.state.set({ selectedRubric: r.id }));
+          renderAll();
+        });
         const del = iconBtn('✕', `Delete role profile ${r.name || ''}`);
         del.addEventListener('click', () => serialise(async () => {
           // Criteria are COMPOSED into the rubric so the host cascades them; the ratings
@@ -981,6 +1462,39 @@ export const workspace = {
         await put('rubrics', r.id, { scaleMax: Number(v) }); await reload(); renderAll();
       }), { width: '72px', type: 'number' }));
       critList.append(scaleRow);
+
+      // WHAT THE NUMBERS MEAN. A 0-4 scale with nothing written against it is four
+      // coaches meaning four different things by a 3, and this is the cheapest thing in
+      // the whole plugin that improves the RATINGS rather than the analysis of them.
+      // Whole numbers only — see `anchorPoints` for why the halves are left to inherit.
+      const anchors = anchorMap(r);
+      const points = anchorPoints(r);
+      if (points.length) {
+        const head = el('div', {
+          text: 'What the numbers mean (optional)',
+          style: { fontSize: '12px', color: 'var(--ct-muted)', margin: '6px 0 4px' },
+        });
+        critList.append(head);
+        for (const at of points) {
+          const row = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '4px' } });
+          row.append(el('span', {
+            text: String(at),
+            style: { fontSize: '12px', color: 'var(--ct-muted)', minWidth: '18px', textAlign: 'right' },
+          }));
+          const inp = fieldInput(anchors.get(at) ?? '', (v) => serialise(async () => {
+            const next = new Map(anchorMap(r));
+            const label = String(v || '').trim();
+            if (label) next.set(at, label); else next.delete(at);
+            await put('rubrics', r.id, {
+              anchors: [...next.entries()].sort((x, y) => x[0] - y[0]).map(([a, l]) => ({ at: a, label: l })),
+            });
+            await reload(); renderAll();
+          }), { width: 'auto', placeholder: at === points[0] ? 'e.g. never' : '' });
+          css(inp, { flex: '1 1 auto' });
+          row.append(inp);
+          critList.append(row);
+        }
+      }
 
       const crits = criteria.filter((c) => c.rubricId === r.id).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
       for (let i = 0; i < crits.length; i++) {
@@ -1048,6 +1562,54 @@ export const workspace = {
       if (!crits.length) { gridCol.append(hint(`“${r.name}” has no criteria yet.`)); return; }
       if (!players.length) { gridCol.append(hint('Add players to the squad to start rating.')); return; }
 
+      // WHICH ROUND. First, because it is the coarser choice: a coach picks the session
+      // before they pick which hat they are wearing within it.
+      const roundRow = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '8px' } });
+      roundRow.append(el('span', { text: 'Assessment', style: { fontSize: '12px', color: 'var(--ct-muted)' } }));
+      if (assessments.length) {
+        const asel = el('select', { cls: 'ct-field' });
+        for (const a of assessments) {
+          const o = document.createElement('option');
+          o.value = a.id;
+          o.textContent = a.date ? `${a.name} — ${a.date}` : a.name;
+          if (a.id === selectedAssessment) o.selected = true;
+          asel.append(o);
+        }
+        asel.addEventListener('change', () => { selectedAssessment = asel.value; renderGrid(); });
+        roundRow.append(asel);
+      } else {
+        roundRow.append(el('span', {
+          text: 'None yet — ratings are recorded without a round until you add one.',
+          style: { fontSize: '12px', color: 'var(--ct-muted)' },
+        }));
+      }
+      // Built inline rather than through `addBox` because it is two fields, and there is
+      // no burst of them to protect a focused input against.
+      const newName = el('input', { cls: 'ct-field' });
+      newName.placeholder = 'New assessment (e.g. Pre-season)';
+      css(newName, { flex: '1 1 160px' });
+      const newDate = el('input', { cls: 'ct-field' });
+      newDate.type = 'date';
+      css(newDate, { width: '150px' });
+      const addRound = el('button', { cls: 'ct-btn', text: 'Add' });
+      addRound.type = 'button';
+      const commitRound = () => {
+        const nm = String(newName.value || '').trim();
+        const dt = String(newDate.value || '').trim();
+        newName.value = '';
+        if (!nm) return;
+        const id = uid('asm');
+        selectedAssessment = id;
+        serialise(async () => {
+          await put('assessments', id, { name: nm, date: dt });
+          await reload(); renderAll();
+        });
+      };
+      addRound.addEventListener('click', commitRound);
+      newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitRound(); } });
+      roundRow.append(newName, newDate, addRound);
+      gridCol.append(roundRow);
+
       const srcRow = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '10px' } });
       srcRow.append(el('span', { text: 'Rating as', style: { fontSize: '12px', color: 'var(--ct-muted)' } }));
       const sel = el('select', { cls: 'ct-field' });
@@ -1091,7 +1653,9 @@ export const workspace = {
         for (const c of crits) {
           const td = el('td');
           css(td, { padding: '2px 4px', borderBottom: '1px solid var(--ct-line)' });
-          const existing = observations.find((o) => o.playerId === p.id && o.criterionId === c.id && o.rubricId === r.id && o.source === source);
+          const existing = observations.find((o) => o.playerId === p.id && o.criterionId === c.id
+            && o.rubricId === r.id && o.source === source
+            && (o.assessmentId ?? null) === selectedAssessment);
           const i = el('input', { cls: 'ct-field' });
           i.type = 'number';
           i.min = String(lo); i.max = String(hi); i.step = String(step);
@@ -1117,6 +1681,7 @@ export const workspace = {
             const id = existing ? existing.id : uid('obs');
             const fields = {
               playerId: p.id, rubricId: r.id, criterionId: c.id, source, value: v,
+              assessmentId: selectedAssessment,
               note: `${p.name} · ${c.name}`,
             };
             const known = observations.find((o) => o.id === id);
@@ -1132,6 +1697,15 @@ export const workspace = {
       table.append(tbody);
       scroll.append(table);
       gridCol.append(scroll);
+      const legend = anchorLegend(r);
+      if (legend) {
+        // Here, not on hover: a tooltip is silent to touch and to a screen reader, and
+        // this is the text that makes two coaches mean the same thing by a 3.
+        gridCol.append(el('p', {
+          text: `Scale: ${legend}`,
+          style: { margin: '10px 0 0', fontSize: '12px', color: 'var(--ct-text)' },
+        }));
+      }
       gridCol.append(el('p', {
         text: 'Blank is “not rated”, which is different from a low rating — the report leaves it out of the averages rather than counting it as zero.',
         style: { margin: '10px 0 0', fontSize: '12px', color: 'var(--ct-muted)', lineHeight: '1.45' },
@@ -1140,6 +1714,10 @@ export const workspace = {
 
     function renderAll() { renderRubrics(); renderCriteria(); renderSquad(); renderGrid(); }
 
+    // Rehydrate the selection from the project — a READ on mount, which is the safe half
+    // of the contract. The write only ever happens on a click.
+    const saved = await app.state.get();
+    if (saved && typeof saved.selectedRubric === 'string') selectedRubric = saved.selectedRubric;
     await reload();
     renderAll();
   },

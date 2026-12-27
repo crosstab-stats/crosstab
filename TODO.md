@@ -3273,6 +3273,82 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#216 — assessments, scale anchors, role-profile CSV, and the two error paths.
+      BUILT + BROWSER-VERIFIED 2026-12-26.** The four gaps named at the end of #215, closed.
+
+      **Assessments are a RECORD, not a date on each rating.** A coach rates a whole squad
+      in one sitting, so a per-rating timestamp is sixty copies of one fact and nothing to
+      compare *by*. An assessment is a named round — "Pre-season", "After the Fresno trip" —
+      that observations belong to, and comparing two named rounds is the thing anyone
+      actually wants. Portable like a role profile, for the weaker version of the same
+      reason: it carries no player and no rating.
+
+      Back-compat is explicit: an observation written before assessments existed has no
+      `assessmentId`, and it is **not** dropped. It counts toward "every rating on record"
+      and toward nothing narrower. Silently excluding a coach's earlier work, or silently
+      reassigning it to the first round, would both be worse than leaving it undated.
+
+      **`Change between assessments…`** differences two rounds per criterion and per player,
+      later minus earlier so an improvement is positive. Only players rated in BOTH rounds
+      appear — someone who joined in between has no change, and a zero would read as "stood
+      still". It reports **no p-value and never will**: one rating per cell per round is not
+      a sample, so a test would be inventing a sampling model. The output names the honest
+      yardstick instead — MDC₉₅ from the ICC — rather than leaving a coach to supply their
+      own significance.
+
+      **Scale anchors** are the cheapest thing here that improves the RATINGS rather than
+      the analysis of them. A 0–4 scale with nothing written against it is four coaches
+      meaning four different things by a 3; ICC measures how much two raters agree, and
+      anchors are how you make them agree in the first place. Whole numbers only — a 0–4
+      scale at 0.5 steps has nine points and naming all nine produces prose nobody reads, so
+      the halves inherit from their neighbours, which is also how a rater thinks. Printed
+      under the grid and under the report, never on hover: a tooltip is silent to touch and
+      to a screen reader.
+
+      **Role-profile CSV** is the half `portable: true` cannot do. Copy-to-project carries a
+      rubric with its criteria to another project on this device; a file is for the coach at
+      the next club who does not have your project. One table with a `type` column, because
+      two files or a blank line between two header rows is worse to open in a spreadsheet —
+      which is where this will be edited. Import always creates a NEW profile, never a merge:
+      interleaving someone else's criteria into yours produces a document neither of you
+      wrote. Unknown `type` rows are ignored so a column of notes does not break the import;
+      a file with no criteria is an error.
+
+      Nothing in the export touches players or ratings. Not filtered — never read, which is
+      the same rule `travellingChildren` enforces for copy-to-project: a shared profile
+      describes a POSITION, and must not carry children's assessments with it.
+
+      **A real bug, found only by driving the exporter path.** The host's exporter bridge
+      invokes an export verb with **no arguments** (`invoke(id, verb.run, [])`), because
+      File ▸ Export has nowhere to ask a question. With one profile in the project the
+      export fell through to "the only one" and looked fine; with two it failed with *"name
+      the role profile"* — advice the user has no way to take from a File menu. The profile
+      now comes from what the workspace has SELECTED, persisted to `app.state` on click
+      (never on mount, never from the auto-select in `reload()`), which is exactly how
+      CAQDAS knows which codebook to write. Pinned by a test, including the negative control
+      that with nothing selected and several profiles it still REFUSES rather than silently
+      exporting whichever happens to be first — handing someone the wrong role profile is
+      worse than handing them an error.
+
+      **The two #215 error paths, verified in the app rather than only in unit tests:**
+
+      - *By-rater export with one rater* — refuses, and `madeDataset: false`: no useless
+        one-column dataset is left behind.
+      - *Rubric health with Reliability not activated* — names the plugin to turn on AND
+        leaves the prepared dataset active, which is what the message promises. That second
+        half is the part a unit test could not check.
+
+      **Verified end to end in the browser**: a report narrowed to "Pre-season" shows only
+      that round's ratings in its caption and its numbers; Change reports +0.67 / +0.17 /
+      +0.50 per criterion with per-player means, one chart and no p-value column (hand-checked:
+      Screening 2.17 → 2.83); the anchor legend appears under the grid and under the report;
+      the anchors editor renders a row per whole number; and clicking a second role profile
+      then exporting produces that profile's CSV rather than the first one's.
+
+      **Still open, for a coach to answer rather than us:** none of this has met a real
+      rubric. Small-screen layout is the one thing left unverified, and is on the manual
+      checklist (docs/TESTING.md §38) rather than assumed fine.
+
 - [x] **#215 — statistics for performance analysis: export shapes, ICC, and Rubric health.
       BUILT + VALIDATED AGAINST DESKTOP R + BROWSER-VERIFIED 2026-12-26.** Three pieces, of
       which only one is new statistics — the other two are reuse, which is the point.
