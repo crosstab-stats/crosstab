@@ -3406,8 +3406,15 @@ missing line is worse, but it is to be read as "look here", never as "this is op
       then exporting produces that profile's CSV rather than the first one's.
 
       **Still open, for a coach to answer rather than us:** none of this has met a real
-      rubric. Small-screen layout is the one thing left unverified, and is on the manual
-      checklist (docs/TESTING.md §38) rather than assumed fine.
+      rubric.
+
+      *Small screen was verified on an iPhone 2026-12-26 — panels stack, no page-level
+      horizontal scroll, the grid's player column stays pinned while it scrolls sideways,
+      the controls are hittable, and the radar renders with legible ring values. What that
+      session also produced is [[#217]], which was not a layout bug at all: the panel put
+      the optional block above the required one, and only a real first-run on a phone
+      surfaced it. One judgement call is left — eight long criterion labels at ~6pt; see
+      docs/TESTING.md §38.*
 
 - [x] **#215 — statistics for performance analysis: export shapes, ICC, and Rubric health.
       BUILT + VALIDATED AGAINST DESKTOP R + BROWSER-VERIFIED 2026-12-26.** Three pieces, of

@@ -3123,14 +3123,20 @@ the honest caveats actually read as honest.
       Numbers are validated against desktop R (`spike/validate-icc-R.R`); what a human is
       checking here is whether the output can be *acted on*.
 
-- [ ] **Small screen** `?screen=small`
+- [x] **Small screen** `?screen=small` — **VERIFIED on an iPhone, 2026-12-26.**
       Recipe: open the Performance tab at `?screen=small`.
       Expect: the three panels stack rather than overflow, the rating grid scrolls
       horizontally inside its own box (2-D scrolling is allowed for data tables), and every
       ✕ / ↑ control is still a real touch target — they are dimmed by size and colour, never
       by opacity, and none of them is hover-only.
-      ⚠️ Not verified at the time of writing. The layout uses flex-wrap and a scrolling
-      table, which should degrade, but "should" is why this is on the list.
+      Seen: panels stack, no horizontal scroll on the page itself, the player column stays
+      pinned while the grid scrolls sideways, and the controls read as big enough to hit.
+      The radar renders and its ring values stay legible.
+      ⚠️ Still open on a real device, and it is a judgement rather than a measurement:
+      **eight long criterion labels at ~6pt**. Three short ones (Fest / Up / Slow) read
+      fine; the type size does not change with the label count, so eight words the length
+      of "Spatial Awareness" are the case to look at. See the radar check above for why
+      this is about size and not collision.
 
 
 ## 39. Known-legitimate differences from SPSS
