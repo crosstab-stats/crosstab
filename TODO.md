@@ -3273,6 +3273,36 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#218 — profile charts open as RADARS. 2026-12-26, owner's call: "if that's the
+      standard in the industry we should probably follow it."** It is, and the reasoning is
+      worth keeping because it looks like it contradicts [[#212]] and does not.
+
+      A player profile in football analysis *is* a radar — scouting reports, recruitment
+      dashboards and every public profile present exactly this data that way. Shipping it
+      as bars-until-you-switch asked a coach to translate out of their own convention and
+      back again on every single chart.
+
+      **This changes one plugin, not the host.** `viewFromSpec` spreads `model.view` LAST,
+      after the kind's `baseView`, so a plugin naming its own mark is the designed
+      mechanism rather than a workaround. `categorical` still opens as bars for every other
+      chart in the app, and #212's guard asserting that still passes — it tests a bare
+      model with no view, which is the right scope. A second guard now pins it explicitly
+      from this side, because "the plugin defaults to radar" and "the kind defaults to
+      bars" are two claims that could drift into each other.
+
+      It also does not weaken the #212 gate. The model still declares `profile: true`, and
+      that flag is what entitles it to the mark; defaulting to a mark the kind would not
+      have offered would be asserting commensurability by the back door. Both are present
+      and both are tested.
+
+      **Below three criteria it falls back to lines, and that is geometry rather than
+      taste.** Two spokes point in opposite directions and the "polygon" between them is a
+      line through the centre. Three is the fewest that encloses an area.
+
+      Still a default, not a lock: the Type control offers Bars and Lines on every one of
+      these charts, and lines are genuinely better for reading how far apart two criteria
+      are — a radar is better at shape and worse at magnitude, which the how-to now says.
+
 - [x] **#217 — the criteria panel put the OPTIONAL thing above the REQUIRED one. FIXED
       2026-12-26, reported from a phone on first real use.** The first person to open the
       plugin on a phone typed their scale labels into the anchors rows, then was told

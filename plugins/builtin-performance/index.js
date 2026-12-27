@@ -84,7 +84,11 @@ export const manifest = {
     + 'its rating scale), add your squad, then rate each player on each criterion — twice over '
     + 'if you want, once from what you saw and once from the match data.\n'
     + 'GUI: Performance ▸ Player profiles… draws each player against the squad average on one '
-    + 'shared scale, with the ratings table underneath.\n'
+    + 'shared scale, with the ratings table underneath. The charts open as RADARS, the '
+    + 'convention in performance analysis; the Type control still offers bars and lines.\n'
+    + 'GUI: Performance ▸ Change between assessments… differences two rounds of rating per '
+    + 'criterion and per player. Sizes, not p-values — one rating per cell is not a sample — '
+    + 'with the ICC’s MDC₉₅ named as the yardstick for whether a change is real.\n'
     + 'GUI: Performance ▸ Rubric health… asks whether the profile measures one thing and '
     + 'whether every criterion earns its place — Cronbach’s α, item-total correlations and '
     + 'α-if-deleted, computed by the Reliability plugin and read back in rubric language.\n'
@@ -269,8 +273,8 @@ export const manifest = {
         },
         {
           name: 'plots', kind: 'choice', label: 'Charts', multiple: true, optional: true,
-          hint: 'Nothing is drawn unless you ask. Switch any chart to a radar from its own '
-            + 'Type control once it is on screen.',
+          hint: 'Nothing is drawn unless you ask. Charts open as radars; switch to bars or '
+            + 'lines from the Type control on the chart itself.',
           options: [
             { value: 'profile', label: 'Profile per player, against the squad average' },
           ],
@@ -532,7 +536,7 @@ export async function profiles(app, { rubric: wanted, source = 'all', assessment
         // two of them can be read side by side. Letting each find its own maximum would
         // make a weak player's profile look identical to a strong one's.
         view: {
-          mark: 'line', legend: 'right',
+          mark: profileMark(crits), legend: 'right',
           yAxisMin: Number(rubric.scaleMin) || 0,
           yAxisMax: Number(rubric.scaleMax) || 4,
         },
@@ -605,6 +609,29 @@ export async function profiles(app, { rubric: wanted, source = 'all', assessment
  * these two", which is also how a rater actually thinks. So the editor offers a row per
  * integer from min to max and the halves inherit their meaning from the neighbours.
  */
+/**
+ * The mark a profile chart opens as.
+ *
+ * **Radar by default, because that is what the field draws.** A player profile in
+ * football analysis is a radar — it is how scouting reports, recruitment dashboards and
+ * every public xG-era profile present exactly this data, and a tool that made a coach
+ * switch to it every time would be making them translate from their own convention into
+ * ours. The host's `categorical` kind still defaults to bars for everything else; this
+ * is one plugin naming its own convention through `model.view`, which is the mechanism
+ * that exists for it.
+ *
+ * It is a default, not a lock. The Type control still offers Bars and Lines on every one
+ * of these charts, and lines are genuinely better for reading how far apart two
+ * criteria are — a radar is better at shape, worse at magnitude.
+ *
+ * **Below three criteria it falls back to lines**, and that is geometry rather than
+ * taste: two spokes point opposite ways and the "polygon" between them is a line through
+ * the centre. Three is the fewest that encloses an area.
+ */
+function profileMark(criteria) {
+  return (criteria?.length ?? 0) >= 3 ? 'radar' : 'line';
+}
+
 function anchorPoints(rubric) {
   const lo = Math.ceil(Number(rubric?.scaleMin) || 0);
   const hi = Math.floor(Number(rubric?.scaleMax ?? 4));
@@ -1035,7 +1062,10 @@ export async function change(app, { rubric: wanted, from, to, plots } = {}) {
       ],
       axes: { x: { title: 'Criterion' }, y: { title: `Squad mean (${f(Number(rubric.scaleMin) || 0, 0)}–${f(Number(rubric.scaleMax) || 4, 0)})` } },
       view: {
-        mark: 'line', legend: 'right',
+        // Two rounds nested as two rings is how player development is shown — the
+        // later shape sitting outside the earlier one reads as progress at a glance,
+        // which a pair of lines does not.
+        mark: profileMark(crits), legend: 'right',
         yAxisMin: Number(rubric.scaleMin) || 0,
         yAxisMax: Number(rubric.scaleMax) || 4,
       },

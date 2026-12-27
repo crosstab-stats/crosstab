@@ -24,7 +24,9 @@ Ratings are saved as you type, into the project. Every one is a logged operation
 
 Leave the profile name blank if you only have one. In a saved script the run reads `run builtin-performance.profiles {"rubric": "#6/8 hybrid midfielder"}` — the name rather than an internal id, so a script stays something a person can read and edit.
 
-**Switch any chart to a radar** from its own *Type* control once it is on screen. A radar is the shape football analysis uses for a player profile, and it is offered here because every criterion in a profile shares one scale — which is the only condition under which a radar is honest. (Where measures do *not* share a scale, the option is absent rather than disabled, because a radar that put centimetres and seconds on the same ring would invite a comparison that means nothing.)
+**The charts open as radars**, because that is what the field draws — a player profile in football analysis is a radar, and a tool that made you switch to it every time would be asking you to translate out of your own convention and back again. It is honest here because every criterion in a profile shares one scale, which is the only condition under which a radar is. (Where measures do *not* share a scale the option is absent rather than disabled, because a radar putting centimetres and seconds on one ring would invite a comparison that means nothing.)
+
+It is a default, not a lock. The *Type* control on each chart still offers **Bars** and **Lines**, and lines are genuinely better for reading *how far apart* two criteria are — a radar is better at shape and worse at magnitude. With fewer than three criteria you get lines automatically: two spokes point opposite ways and the shape between them is a line through the middle.
 
 Two things the chart does on purpose:
 

@@ -641,3 +641,73 @@ test('the anchors block says it is optional, in its own heading', () => {
   // criteria — which is exactly how they were read.
   assert.match(src, /text: \`\$\{at\} =\`/);
 });
+
+// =============================================================================
+// Radar is the default for a profile chart (#218)
+// =============================================================================
+
+test('a player profile opens as a radar, because that is what the field draws', async () => {
+  const h = fakeApp({ ...BASE, observations: [obs('p1', 'c1', 3), obs('p1', 'c2', 2), obs('p1', 'c3', 4)] });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.equal(h.charts[0].view.mark, 'radar');
+});
+
+test('the before/after chart opens as a radar too', async () => {
+  const h = fakeApp({
+    ...BASE,
+    assessments: [{ id: 'a1', name: 'Pre', date: '2026-08-01' }, { id: 'a2', name: 'Mid', date: '2026-11-01' }],
+    observations: [
+      { id: 'o1', playerId: 'p1', criterionId: 'c1', rubricId: 'r1', value: 2, source: 'observed', assessmentId: 'a1' },
+      { id: 'o2', playerId: 'p1', criterionId: 'c1', rubricId: 'r1', value: 3, source: 'observed', assessmentId: 'a2' },
+    ],
+  });
+  await change(h.app, { rubric: '#6/8 hybrid midfielder', from: 'Pre', to: 'Mid', plots: ['change'] });
+  assert.equal(h.charts[0].view.mark, 'radar');
+});
+
+test('under three criteria it falls back to lines — geometry, not taste', async () => {
+  // Two spokes point opposite ways and the "polygon" between them is a line through the
+  // centre. Three is the fewest that encloses an area.
+  const h = fakeApp({
+    rubrics: BASE.rubrics,
+    players: BASE.players,
+    criteria: [
+      { id: 'c1', rubricId: 'r1', name: 'Screening', order: 0 },
+      { id: 'c2', rubricId: 'r1', name: 'Receiving', order: 1 },
+    ],
+    observations: [obs('p1', 'c1', 3), obs('p1', 'c2', 2)],
+  });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.equal(h.charts[0].view.mark, 'line');
+});
+
+test('exactly three criteria is the boundary, and takes the radar', async () => {
+  const h = fakeApp({ ...BASE, observations: [obs('p1', 'c1', 3), obs('p1', 'c2', 2), obs('p1', 'c3', 4)] });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.equal(h.charts[0].categories.length, 3);
+  assert.equal(h.charts[0].view.mark, 'radar');
+});
+
+test('the model still declares `profile`, which is what ENTITLES it to the radar', async () => {
+  // Defaulting to a mark the kind would not have offered would be the plugin asserting
+  // commensurability by the back door. The flag is the claim; the default is downstream
+  // of it, and both have to be present.
+  const h = fakeApp({ ...BASE, observations: [obs('p1', 'c1', 3), obs('p1', 'c2', 2), obs('p1', 'c3', 4)] });
+  await run(h.app, { rubric: '#6/8 hybrid midfielder' });
+  assert.equal(h.charts[0].profile, true);
+});
+
+test('NEGATIVE CONTROL: the categorical KIND still defaults to bars for everyone else', async () => {
+  // This plugin names its own convention through `model.view`; it does not change the
+  // host's. A chart from any other plugin — or this one without a view — must be
+  // unaffected, or #212's decision has been quietly overturned from inside a plugin.
+  const { defaultView } = await import('../core/charts/runtime.js');
+  await import('./chart-kinds-harness.mjs');
+  const bare = {
+    kind: 'categorical',
+    profile: true,
+    categories: [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+    series: [{ key: 's', values: [1, 2, 3] }],
+  };
+  assert.equal(defaultView(bare).mark, 'bar', 'the kind default is untouched');
+});
