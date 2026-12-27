@@ -34,8 +34,10 @@ const DUCKDB_VERSION = '1.33.1-dev56.0';
 const ARROW_VERSION = '17.0.0';
 const HYPARQUET_VERSION = '0.16.1';
 // The R minor that the vendored WebR ships (its repo path is
-// bin/emscripten/contrib/<this>/). WebR 0.5.x → R 4.6. Adjust if you pin a
-// different WebR.
+// bin/emscripten/contrib/<this>/). WebR 0.6.0 → R 4.6.0, confirmed from the running
+// runtime rather than release notes: R.version in the app reports 4.6.0. Adjust if you
+// pin a different WebR — and check it the same way, because getting this wrong points
+// the mirror at an index whose versions do not match the runtime.
 const R_VERSION_DIR = '4.6';
 // Transcription (#201). Keep in sync with core/assets.js (CDN `transformersUrl`) and
 // core/transcribe-worker.js (`WHISPER`).
