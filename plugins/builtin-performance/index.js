@@ -85,9 +85,21 @@ export const manifest = {
     + 'if you want, once from what you saw and once from the match data.\n'
     + 'GUI: Performance ▸ Player profiles… draws each player against the squad average on one '
     + 'shared scale, with the ratings table underneath.\n'
+    + 'GUI: Performance ▸ Rubric health… asks whether the profile measures one thing and '
+    + 'whether every criterion earns its place — Cronbach’s α, item-total correlations and '
+    + 'α-if-deleted, computed by the Reliability plugin and read back in rubric language.\n'
     + 'GUI: Performance ▸ Export ratings to a dataset… turns the ratings into rows so the rest '
-    + 'of CrossTab can reach them — agreement between two raters, cluster analysis of profiles, '
-    + 'change across a season.',
+    + 'of CrossTab can reach them. Pick the SHAPE the next analysis needs: long (one row per '
+    + 'player × criterion × source), by criterion (for reliability and k-means), or by rater '
+    + '(for inter-rater agreement and ICC).\n'
+    + 'Syntax: run builtin-performance.profiles {"rubric": "#6/8 hybrid midfielder", "source": "all"}\n'
+    + 'Syntax: run builtin-performance.rubricHealth {"rubric": "#6/8 hybrid midfielder"}\n'
+    + 'Syntax: run builtin-performance.exportRatings {"rubric": "#6/8 hybrid midfielder", "shape": "wide-raters"}\n'
+    + '  • rubric — the profile NAME as it appears in the Performance tab; blank picks the '
+    + 'only one.\n'
+    + '  • source — "all" (default) averages the coach’s observations with the match data; '
+    + '"observed" or "data" reports one of them alone.\n'
+    + '  • shape — "long" (default) | "wide-criteria" | "wide-raters".',
   howtoFile: 'howto.md',
   howtoIndex: [
     {

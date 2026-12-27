@@ -53,7 +53,7 @@ analyses where no figure is quoted, or when you want a second opinion.
 **Most of these wrap R, so a mismatch with SPSS is not automatically a bug.** CrossTab
 computes nearly everything in R via WebR. Where SPSS and R legitimately disagree by
 default (quartile definitions, Levene centring, SS types, tie corrections) the entry
-says so, and [§38](#38-known-legitimate-differences-from-spss) collects them. Check
+says so, and [§39](#39-known-legitimate-differences-from-spss) collects them. Check
 those before filing anything.
 
 **Four plugins hand-roll their arithmetic in JavaScript and call no R at all.** They
@@ -3039,7 +3039,94 @@ point of it.
 
 ---
 
-## 38. Known-legitimate differences from SPSS
+## 38. Performance analysis (sport) — the rating workspace
+
+Everything here was driven in the browser during #213/#215 and the numbers were checked
+against desktop R. What is left for a human is the part automation cannot reach: whether
+the grid is usable with a thumb, whether a real coach's rubric survives it, and whether
+the honest caveats actually read as honest.
+
+- [ ] **Entering a rubric at speed**
+      Recipe: enable **Performance Analysis (Sport)** in Edit ▸ Plugins, open the
+      **Performance** tab, type a role profile name and press Enter, then type eight
+      criteria pressing Enter after each **without pausing**.
+      Expect: all eight, in the order typed, and the box still focused throughout.
+      ⚠️ This is the check that matters. Adding a record used to rebuild the panel, which
+      destroyed the focused input — a burst of four reliably kept the FIRST and the THIRD
+      and lost the others silently, with no error. Two attempted fixes (re-focus after the
+      redraw; clear the value synchronously) did not help and could not: by the time
+      anything can restore focus the keystrokes are gone. The add-boxes are now built once
+      at mount and never rebuilt. Type fast enough to be annoyed, not politely.
+
+- [ ] **Tabbing across the rating grid**
+      Recipe: add three players, then fill a whole row by typing a number and pressing Tab,
+      number and Tab, to the end of the row and on into the next.
+      Expect: every value lands, and Tab moves to the next cell including across the row
+      boundary. A rating does not redraw the grid — if it did, Tab would land on a node
+      that no longer exists, which is the same defect as above wearing a different hat.
+
+- [ ] **Blank is not zero**
+      Recipe: rate one player on one criterion only, then run **Performance ▸ Player
+      profiles…**.
+      Expect: em dashes for the unrated cells, that player's average computed from the one
+      rating they have (not dragged toward the floor), and a line under the table saying
+      in words what a dash means. A player you have watched once should not look bad.
+
+- [ ] **The radar, and the scale being pinned**
+      Recipe: run Player profiles… with the chart ticked, then switch one chart's **Type**
+      to **Radar** from its own Chart options.
+      Expect: Radar is offered (it is gated on the model declaring its measures
+      commensurable, which a rubric is); a **Fill** toggle appears only under Radar; ring
+      values are legible where the series lines cross them; and every player's chart uses
+      the rubric's own 0–4, so two of them can be laid side by side. If each chart found
+      its own maximum a weak profile would look identical to a strong one.
+      ⚠️ On a phone/tablet: the radar is one SVG scaled to width — check the spoke labels
+      do not collide at small sizes. This is the one layout no automated check covers.
+
+- [ ] **Export shapes feed the analyses they claim to**
+      Recipe: **Performance ▸ Export ratings to a dataset…** three times, once per shape.
+      Expect: *long* one row per player × criterion × source; *by criterion* one row per
+      player with the criteria as columns (names slugged, your wording kept as the
+      variable LABEL); *by rater* one row per player × criterion cell with a column per
+      rater. Then run Scale ▸ Reliability analysis on the by-criterion columns and
+      Scale ▸ Intraclass correlation on the by-rater ones — both should accept the data
+      without complaint, which is the whole point of offering the shapes.
+      ⚠️ *By rater* needs two raters. Author stamps are per DEVICE, so a second column
+      means a second machine (or a synced project); on one device it reports that and
+      stops, rather than inventing a second column.
+
+- [ ] **Rubric health delegates, and says so**
+      Recipe: **Performance ▸ Rubric health…** with Reliability analysis ENABLED, then
+      again with it disabled.
+      Expect enabled: three sections — the menu item's own, **Reliability analysis** (a
+      separate logged run, visible in History as its own entry), then **Rubric health —
+      <name>** carrying the framing. Expect disabled: a message naming the plugin to turn
+      on, and the prepared dataset left active anyway so the trip was not wasted.
+      Expect the framing to say the two things the numbers cannot: that a low α may mean
+      the role is genuinely two-sided rather than the rubric being bad, and that at squad
+      N these are indications, not findings. If that reads as hedging rather than honesty,
+      say so — it is meant to be the most useful sentence on the page.
+
+- [ ] **ICC, SEM and the smallest real change**
+      Recipe: Scale ▸ Intraclass correlation (ICC)… on a by-rater export. Run it twice,
+      once with **Unit = average of the raters** and once with **single rater**.
+      Expect: single is always the LOWER number and its SEM the larger. Expect MDC₉₅ to be
+      readable as "a player must move by at least this much before I can tell it from my
+      own noise" — that is the number the whole analysis is for.
+      Numbers are validated against desktop R (`spike/validate-icc-R.R`); what a human is
+      checking here is whether the output can be *acted on*.
+
+- [ ] **Small screen** `?screen=small`
+      Recipe: open the Performance tab at `?screen=small`.
+      Expect: the three panels stack rather than overflow, the rating grid scrolls
+      horizontally inside its own box (2-D scrolling is allowed for data tables), and every
+      ✕ / ↑ control is still a real touch target — they are dimmed by size and colour, never
+      by opacity, and none of them is hover-only.
+      ⚠️ Not verified at the time of writing. The layout uses flex-wrap and a scrolling
+      table, which should degrade, but "should" is why this is on the list.
+
+
+## 39. Known-legitimate differences from SPSS
 
 Check this list before filing an arithmetic finding. Every row is a case where CrossTab
 and SPSS can both be right.
@@ -3068,7 +3155,7 @@ And three things that are **expected gaps**, not bugs:
 
 ---
 
-## 39. Still outstanding from my side
+## 40. Still outstanding from my side
 
 Two things I built but could not verify in the browser — a Steam window was
 occluding Chrome, which freezes the renderer and makes every timed check

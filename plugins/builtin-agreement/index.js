@@ -65,7 +65,18 @@ export const manifest = {
     + '  • metric — "nominal" (default) | "ordinal" | "interval" | "ratio"; sets how α '
     + 'weights a disagreement (nominal treats all disagreements alike).\n'
     + '  • weight — κ weighting for exactly 2 raters: "unweighted" (default) | "equal" | "squared".\n'
-    + 'Syntax: run builtin-agreement.fromCodings {"metric": "nominal"}' +
+    + 'Syntax: run builtin-agreement.fromCodings {"metric": "nominal"}\n'
+    + 'GUI: Scale ▸ Intraclass correlation (ICC)…, then pick one column per rater. The '
+    + 'coefficient for ratings on a SCALE rather than categories — use it instead of κ when '
+    + '3-vs-4 is a near miss and 0-vs-4 is not. Reports ICC with its CI and benchmark, plus '
+    + 'SEM (the typical error of one measurement) and MDC₉₅ (the smallest change that is not '
+    + 'measurement noise).\n'
+    + 'Syntax: run builtin-agreement.icc {"vars": ["coach_a", "coach_b"], "model": "twoway", "type": "agreement", "unit": "average"}\n'
+    + '  • model — "twoway" (default, same raters scored everyone) | "oneway".\n'
+    + '  • type — "agreement" (default) | "consistency"; consistency forgives a rater who '
+    + 'is systematically high.\n'
+    + '  • unit — "average" (default) of the raters | "single"; report whichever you will '
+    + 'actually use, because the average is always the higher number.' +
     '\n' +
     '  • plots — optional, and nothing is drawn unless you ask. The dialog lists\n'
     + '    what this analysis offers; every chart arrives live, with its error bars,\n'
