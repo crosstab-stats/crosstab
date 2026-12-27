@@ -141,6 +141,16 @@ export const manifest = {
       needs: ['builtin-performance'],
       seeAlso: ['performance-rating', 'performance-profiles', 'agreement-icc'],
     },
+    {
+      id: 'performance-matches',
+      title: 'Matches, weather and air quality',
+      category: 'Performance',
+      keywords: ['match', 'fixture', 'weather', 'temperature', 'heat', 'rain', 'wind',
+        'air quality', 'aqi', 'pm2.5', 'smoke', 'kick-off', 'kickoff time', 'travel',
+        'distance', 'away', 'home', 'venue', 'conditions', 'open-meteo'],
+      needs: ['builtin-performance'],
+      seeAlso: ['performance-rating', 'performance-change'],
+    },
   ],
   rPackages: [],
 
@@ -172,6 +182,26 @@ export const manifest = {
       scope: 'project',
       parent: { collection: 'rubrics', field: 'rubricId' },
       read: 'public',
+    },
+    {
+      // A MATCH is the context a performance happened in: when, against whom, where, and
+      // what the conditions were. It is a record rather than a dataset row for the same
+      // reason a player is — a fixture list exists before any data does, and a coach
+      // should not have to build a table to write down who they are playing on Saturday.
+      //
+      // The fetched weather and air quality live ON the record. Fetched once, stored
+      // forever: an analysis that re-fetched at run time would depend on a third party
+      // still being up, and would stop being reproducible the day they changed an
+      // endpoint. That is not a theoretical concern for a log this app replays.
+      //
+      // Portable: a fixture names an opponent and a town, not a child.
+      id: "matches",
+      label: "Matches",
+      labelField: "opponent",
+      sidebar: "list",
+      scope: "project",
+      portable: true,
+      read: "public",
     },
     {
       // An ASSESSMENT is a round of rating: "Pre-season", "After the Fresno trip". It is
@@ -217,6 +247,11 @@ export const manifest = {
   ],
 
   workspaces: [{
+    // Fixtures are a different job from rating, happen at a different time, and the
+    // rating tab is already three panels deep on a phone.
+    id: "performance-matches",
+    title: "Matches",
+  }, {
     id: 'performance',
     title: 'Performance',
     // A role profile is the one thing here that is meant to travel: it describes a
@@ -311,6 +346,13 @@ export const manifest = {
           default: ['change'],
         },
       ],
+    },
+    {
+      howto: 'performance-matches',
+      label: 'Export matches to a dataset…',
+      run: 'exportMatches',
+      order: 18,
+      inputs: [],
     },
     {
       label: 'Export ratings to a dataset…',
@@ -1265,11 +1307,607 @@ export function parseRubricCsv(text) {
 }
 
 // =============================================================================
+// Matches — the context a performance happened in (#219)
+// =============================================================================
+
+/**
+ * Venues, as a closed list. Free text would make "A", "away", "Away (long trip)" three
+ * different groups the moment anyone crosstabbed by it.
+ */
+const VENUES = [
+  { value: 'home', label: 'Home' },
+  { value: 'away', label: 'Away' },
+  { value: 'neutral', label: 'Neutral' },
+];
+const VENUE_LABEL = new Map(VENUES.map((v) => [v.value, v.label]));
+
+/** Open-Meteo. Free, no key, and — checked rather than assumed — `ACAO: *` on every
+ * endpoint used here, with no redirect, which is what `app.web.get` requires. */
+const OM = {
+  geocode: 'https://geocoding-api.open-meteo.com/v1/search',
+  archive: 'https://archive-api.open-meteo.com/v1/archive',
+  forecast: 'https://api.open-meteo.com/v1/forecast',
+  air: 'https://air-quality-api.open-meteo.com/v1/air-quality',
+};
+
+/**
+ * Great-circle distance in km. Hand-rolled because it is four lines of trigonometry and
+ * the alternative is a routing API, a key and a second consent prompt.
+ *
+ * It is **distance, not travel time**, and the output says so wherever it appears. A
+ * coach's real burden is the 4 a.m. alarm and three hours on a coach, which correlates
+ * with distance and is not the same thing — a 90 km trip across a city at kick-off time
+ * can cost more than 200 km of empty motorway. Reporting it as "travel time" would be
+ * inventing precision; reporting it as distance is a proxy the reader can discount.
+ */
+function haversineKm(aLat, aLon, bLat, bLon) {
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(bLat - aLat);
+  const dLon = toRad(bLon - aLon);
+  const s = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+/** Fetch JSON through the host's gated `web.get`, with the failure a user can act on. */
+async function getJson(app, url) {
+  const res = await app.web.get(url);
+  if (!res || !res.ok) {
+    throw new Error(`the weather service answered ${res?.status ?? 'nothing'}. `
+      + 'It may be down, or this device may be offline.');
+  }
+  try {
+    return JSON.parse(res.text);
+  } catch {
+    throw new Error('the weather service sent something that is not JSON.');
+  }
+}
+
+/**
+ * Place name → candidates. The coach types "Fresno"; the picker shows which one.
+ *
+ * Three candidates rather than one, because "Fresno" is a city in California, a town in
+ * Colombia and a town in Texas, and silently taking the first would attach Colombian
+ * weather to a Central Valley away trip with nothing on screen to show for it.
+ */
+export async function geocodePlace(app, { place } = {}) {
+  const q = String(place ?? '').trim();
+  if (!q) return { ok: false, message: 'Type a town or city first.' };
+  const url = `${OM.geocode}?name=${encodeURIComponent(q)}&count=5&language=en&format=json`;
+  try {
+    const d = await getJson(app, url);
+    const hits = (d.results || []).map((r) => ({
+      name: r.name,
+      region: [r.admin1, r.country_code].filter(Boolean).join(', '),
+      lat: r.latitude,
+      lon: r.longitude,
+      timezone: r.timezone || 'auto',
+    }));
+    return hits.length ? { ok: true, hits } : { ok: false, message: `Nothing found for “${q}”.` };
+  } catch (e) {
+    return { ok: false, message: `Could not look up “${q}” — ${e.message}` };
+  }
+}
+
+/**
+ * Conditions for one match, at its KICK-OFF HOUR where one is known.
+ *
+ * The hour matters and is the whole reason kick-off is a field: a 10 a.m. fixture and a
+ * 4 p.m. fixture on the same day in the Central Valley are different games, and a daily
+ * maximum flattens exactly the difference a coach is asking about. With no kick-off time
+ * the day's MEAN is used and the record says which it got.
+ *
+ * **The fallback is the mean, not the maximum, and that choice is load-bearing.** Every
+ * state column has to hold the same quantity on every row or it cannot be regressed on,
+ * and a maximum is not a reading — it is the hottest moment of the day. Falling back to
+ * it would make matches with no recorded kick-off time read systematically hotter than
+ * matches with one, which is a bias correlated with whether the coach typed a time: a
+ * confound, not noise, and one that `conditionsAt` flags without repairing. The daily
+ * max and min keep their own columns, which is where an extreme belongs.
+ *
+ * Precipitation is the exception because it is a flow rather than a state. Millimetres
+ * in one hour and millimetres over a day differ by a factor of about twenty-four, so
+ * there is no fallback that keeps the scale; it is ALWAYS the day's total, on every row.
+ * "Did it rain on match day" is the usable variable anyway — an hourly figure reads zero
+ * through most of a wet day.
+ *
+ * **Archive or forecast, chosen by date.** The archive is reanalysis and lags a few days;
+ * the forecast endpoint covers recent past and future. Picking the wrong one returns an
+ * empty series rather than an error, which would look like "no weather that day".
+ */
+export async function fetchConditions(app, { match, today = null } = {}) {
+  const date = String(match?.date ?? '').trim();
+  if (!date) return { ok: false, message: 'That match has no date.' };
+  // `Number(null)` is 0 and 0 is finite, so a bare `Number.isFinite(Number(lat))` lets a
+  // match with NO location through and fetches the weather at 0°N 0°E — a point in the
+  // Gulf of Guinea, returned with every field populated and nothing to suggest it is not
+  // your fixture. Found by a test asserting the refusal, which is the only way a wrong
+  // answer this plausible gets caught.
+  const coord = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  if (coord(match?.lat) === null || coord(match?.lon) === null) {
+    return { ok: false, message: 'That match has no location — look one up first.' };
+  }
+  const lat = coord(match.lat);
+  const lon = coord(match.lon);
+  const tz = encodeURIComponent(match.timezone || 'auto');
+  // The archive trails real time by a few days; anything inside that window (or ahead of
+  // it) has to come from the forecast endpoint, which keeps ~3 months of recent past.
+  const ARCHIVE_LAG_DAYS = 6;
+  const now = today ? new Date(today) : new Date();
+  const ageDays = (now - new Date(`${date}T12:00:00Z`)) / 86400000;
+  const base = ageDays > ARCHIVE_LAG_DAYS ? OM.archive : OM.forecast;
+
+  const common = `latitude=${lat}&longitude=${lon}&start_date=${date}&end_date=${date}&timezone=${tz}`;
+  const wxUrl = `${base}?${common}`
+    + '&hourly=temperature_2m,precipitation,wind_speed_10m,relative_humidity_2m'
+    + '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum';
+  const aqUrl = `${OM.air}?${common}&hourly=us_aqi,pm2_5`;
+
+  try {
+    const [wx, aq] = await Promise.all([getJson(app, wxUrl), getJson(app, aqUrl)]);
+    const hour = kickoffHour(match.kickoff);
+    const atHour = (block, key) => {
+      if (hour == null || !block?.hourly?.time) return null;
+      const i = block.hourly.time.findIndex((t) => String(t).slice(11, 13) === String(hour).padStart(2, '0'));
+      const v = i >= 0 ? block.hourly[key]?.[i] : null;
+      return Number.isFinite(v) ? v : null;
+    };
+    const day = (key) => {
+      const v = wx?.daily?.[key]?.[0];
+      return Number.isFinite(v) ? v : null;
+    };
+    const meanOf = (arr) => {
+      const xs = (arr || []).filter((v) => Number.isFinite(v));
+      return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+    };
+
+    const atKickoff = hour != null;
+    // Kick-off hour, else the day's mean — the same quantity either way. See the note on
+    // this function about why it is never the maximum.
+    const state = (block, key) => atHour(block, key) ?? meanOf(block?.hourly?.[key]);
+    // A mean of integers is not an integer, and "AQI 63.17" is precision the index does
+    // not have. Round each column to what the instrument actually resolves.
+    const to = (dp, v) => (v == null ? null : Number(v.toFixed(dp)));
+
+    const fields = {
+      tempC: to(1, state(wx, 'temperature_2m')),
+      tempMaxC: to(1, day('temperature_2m_max')),
+      tempMinC: to(1, day('temperature_2m_min')),
+      // Always the day's total: see the note above. No `conditionsAt` branch.
+      precipMm: to(1, day('precipitation_sum')),
+      windKph: to(1, state(wx, 'wind_speed_10m')),
+      humidity: to(0, state(wx, 'relative_humidity_2m')),
+      aqi: to(0, state(aq, 'us_aqi')),
+      pm25: to(1, state(aq, 'pm2_5')),
+      // WHICH of the two it is, recorded with the numbers. Both are readings on the
+      // same scale now, so mixing them costs precision rather than meaning — but a
+      // day-mean is still a blunter instrument than the hour itself, and nothing else
+      // on the record would tell a reader which they were looking at.
+      conditionsAt: atKickoff ? 'kickoff' : 'daily',
+      conditionsSource: base === OM.archive ? 'archive' : 'forecast',
+    };
+    if (Object.values(fields).every((v) => v == null || typeof v === 'string')) {
+      return { ok: false, message: `No weather on record for ${date} at that location.` };
+    }
+    return { ok: true, fields };
+  } catch (e) {
+    return { ok: false, message: `Could not fetch conditions — ${e.message}` };
+  }
+}
+
+/**
+ * The Add-a-match form, as a value.
+ *
+ * Exported and pure so the field set can be tested without a DOM — but the reason it is
+ * a *function* rather than an object literal at the call site is sequencing. Reading the
+ * inputs in one argument list means the snapshot cannot drift apart from the clear that
+ * follows it, which is exactly the bug this replaced: `kickoff` was read after the form
+ * had been reset and every match saved an empty one.
+ */
+export function matchFromForm({ date, opponent, kickoff, venue } = {}) {
+  const d = String(date ?? '').trim();
+  const o = String(opponent ?? '').trim();
+  // A date or an opponent — either alone identifies the fixture well enough to start
+  // from, and a coach entering a season often has one before the other.
+  if (!d && !o) return { ok: false, message: 'A match needs at least a date or an opponent.' };
+  return {
+    ok: true,
+    fields: {
+      date: d,
+      opponent: o,
+      kickoff: String(kickoff ?? '').trim(),
+      venue: String(venue ?? 'home'),
+      place: '', lat: null, lon: null,
+    },
+  };
+}
+
+/** "14:30" → 14. Null for anything unparseable, which means "use the day average". */
+function kickoffHour(kickoff) {
+  const m = /^(\d{1,2})\s*:/.exec(String(kickoff ?? '').trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  return Number.isInteger(h) && h >= 0 && h <= 23 ? h : null;
+}
+
+/** Matches in date order, oldest first — the order a season happened in. */
+async function allMatches(app) {
+  const rows = await all(app, 'matches');
+  return rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+    || String(a.opponent || '').localeCompare(String(b.opponent || '')));
+}
+
+/**
+ * Matches as a dataset — one row per match, every condition as a column (#219).
+ *
+ * This plugin computes no trend and fits no model, deliberately. "Does the squad rate
+ * worse after a long trip?" is a regression, "do morning kick-offs differ from
+ * afternoon ones?" is a comparison of means, and "does AQI track performance?" is a
+ * correlation — CrossTab already does all three, better than a bespoke copy would, and
+ * each one logged as its own analysis. What was missing was never the statistics. It was
+ * a table with a row per match and the conditions on it.
+ *
+ * **`kickoffHour` is a column of its own** because the question the owner asked is about
+ * time of day, and nothing can group by an hour that is buried inside "14:30". Same for
+ * `distanceKm`: travel burden is the variable, the place name is not.
+ *
+ * `assessment` is here so ratings join to conditions. An assessment that names a match
+ * is what turns two separate tables into one analysable thing — without it a coach can
+ * see the weather and see the ratings and has no way to put them side by side.
+ */
+export async function exportMatches(app) {
+  const matches = await allMatches(app);
+  if (!matches.length) {
+    await app.results.appendError('No matches recorded yet — add them in the Matches tab.');
+    return;
+  }
+  const assessments = await all(app, 'assessments');
+  const byMatch = new Map();
+  for (const a of assessments) if (a.matchId) byMatch.set(a.matchId, a);
+
+  const home = (await app.state.read('performance-matches'))?.home ?? null;
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+
+  const rows = matches.map((m) => ({
+    date: String(m.date ?? ''),
+    opponent: String(m.opponent ?? ''),
+    venue: VENUE_LABEL.get(m.venue) ?? '',
+    place: String(m.place ?? ''),
+    kickoff: String(m.kickoff ?? ''),
+    // The hour as a NUMBER, so it can be grouped, correlated and plotted. "14:30" cannot.
+    kickoffHour: kickoffHour(m.kickoff),
+    distanceKm: num(m.distanceKm)
+      ?? (home && num(m.lat) != null && num(m.lon) != null
+        ? Math.round(haversineKm(home.lat, home.lon, num(m.lat), num(m.lon)))
+        : null),
+    tempC: num(m.tempC),
+    tempMaxC: num(m.tempMaxC),
+    tempMinC: num(m.tempMinC),
+    precipMm: num(m.precipMm),
+    windKph: num(m.windKph),
+    humidity: num(m.humidity),
+    aqi: num(m.aqi),
+    pm25: num(m.pm25),
+    conditionsAt: String(m.conditionsAt ?? ''),
+    assessment: byMatch.get(m.id)?.name ?? '',
+  }));
+
+  const col = (k) => rows.map((r) => r[k]);
+  const S = (name, label) => ({ name, type: 'string', label });
+  const N = (name, label) => ({ name, type: 'number', label });
+  await app.data.create({
+    name: 'Matches',
+    variables: [
+      S('date', 'Date'), S('opponent', 'Opponent'), S('venue', 'Venue'), S('place', 'Place'),
+      S('kickoff', 'Kick-off'), N('kickoffHour', 'Kick-off hour'),
+      N('distanceKm', 'Distance from home (km)'),
+      N('tempC', 'Temperature (°C)'), N('tempMaxC', 'Temperature, daily max (°C)'),
+      N('tempMinC', 'Temperature, daily min (°C)'),
+      N('precipMm', 'Precipitation (mm)'), N('windKph', 'Wind (km/h)'),
+      N('humidity', 'Humidity (%)'),
+      N('aqi', 'US AQI'), N('pm25', 'PM2.5 (µg/m³)'),
+      S('conditionsAt', 'Conditions measured at'), S('assessment', 'Assessment'),
+    ],
+    columns: Object.fromEntries(Object.keys(rows[0]).map((k) => [k, col(k)])),
+  });
+
+  const withWx = rows.filter((r) => r.tempC != null).length;
+  const linked = rows.filter((r) => r.assessment).length;
+  await app.results.appendText(
+    `**${rows.length} match${rows.length === 1 ? '' : 'es'}**, one row each. `
+    + `${withWx} ${withWx === 1 ? 'has' : 'have'} weather and air quality; `
+    + `${linked} ${linked === 1 ? 'is' : 'are'} linked to an assessment. It is the active dataset.`,
+  );
+  if (withWx < rows.length) {
+    await app.results.appendText(
+      '_Matches without conditions were never fetched, or had no location. Fetch them from '
+      + 'the Matches tab — the numbers are stored in the project once, so an analysis '
+      + 'replays years later without the weather service being involved._',
+    );
+  }
+  if (!linked) {
+    await app.results.appendText(
+      '_No match is linked to an assessment yet, so ratings cannot be joined to these '
+      + 'conditions. Set the match on an assessment in the Performance tab, export both, '
+      + 'and Transform ▸ Join with another dataset… puts them side by side._',
+    );
+  }
+  // Said once, plainly, because this is a table that invites exactly this mistake:
+  // eighteen matches is eighteen rows, and a correlation on eighteen points with the
+  // weather as one of them will find something whether or not anything is there.
+  await app.results.appendText(
+    `_A season is **${rows.length} ${rows.length === 1 ? 'row' : 'rows'}**. That is enough `
+    + 'to describe and to notice, and not enough to conclude: with this many matches an '
+    + 'apparent effect of heat, air quality or travel is as likely to be the two or three '
+    + 'unusual fixtures as a pattern. Treat what you find here as a question to take into '
+    + 'next season, not an answer._',
+  );
+}
+
+/**
+ * The Matches tab — fixtures and the conditions they were played in (#219).
+ *
+ * A second tab rather than a fourth panel on the first one. Recording fixtures is a
+ * different job from rating players, it happens at a different time, and the rating tab
+ * is already three panels deep on a phone.
+ */
+async function mountMatches(app, root) {
+  app.std?.injectStdlibStyles?.(document);
+  root.textContent = '';
+
+  const css = (el, s) => { for (const k of Object.keys(s)) el.style[k] = s[k]; return el; };
+  const el = (tag, opts = {}) => {
+    const n = document.createElement(tag);
+    if (opts.text != null) n.textContent = opts.text;
+    if (opts.cls) n.className = opts.cls;
+    if (opts.style) css(n, opts.style);
+    return n;
+  };
+
+  let matches = [];
+  let home = null;
+  let queue = Promise.resolve();
+  const serialise = (work) => { queue = queue.then(work, work); return queue; };
+
+  async function reload() {
+    matches = await allMatches(app);
+    home = (await app.state.get())?.home ?? null;
+  }
+
+  const wrap = el('div', { style: { padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' } });
+  wrap.append(el('h2', { text: 'Matches', style: { margin: '0', fontSize: '18px', fontWeight: '500' } }));
+  wrap.append(el('p', {
+    text: 'The context a performance happened in: when, against whom, where, and what the '
+      + 'weather and air quality were. Conditions are fetched once and stored in the project, '
+      + 'so an analysis still replays years from now.',
+    style: { margin: '0', fontSize: '12px', color: 'var(--ct-muted)', lineHeight: '1.45', maxWidth: '60ch' },
+  }));
+
+  const homeBox = el('section');
+  const addBox = el('section');
+  const listBox = el('section');
+  wrap.append(homeBox, addBox, listBox);
+  root.append(wrap);
+
+  const note = (t) => el('p', { text: t, style: { margin: '0 0 8px', fontSize: '12px', color: 'var(--ct-muted)', lineHeight: '1.45' } });
+  const head = (t) => el('h3', { text: t, style: { margin: '0 0 6px', fontSize: '14px', fontWeight: '600' } });
+  const status = el('div', { style: { fontSize: '12px', color: 'var(--ct-muted)', minHeight: '16px', margin: '6px 0' } });
+
+  // ── where home is, for the travel-distance column ────────────────────────
+  function renderHome() {
+    homeBox.textContent = '';
+    homeBox.append(head('Home ground'));
+    homeBox.append(note(home
+      ? `Set to ${home.label}. Distance to each away match is measured from here — straight-line, not drive time.`
+      : 'Set this to get a travel-distance column. It is straight-line distance, which is a '
+        + 'rough proxy for travel burden and not the same as time in a coach.'));
+    const row = el('div', { cls: 'ct-row' });
+    const input = el('input', { cls: 'ct-field' });
+    input.placeholder = home ? home.label : 'Town or city of your home ground';
+    css(input, { flex: '1 1 180px' });
+    const btn = el('button', { cls: 'ct-btn', text: home ? 'Change' : 'Set' });
+    btn.type = 'button';
+    btn.addEventListener('click', () => void lookupInto(input.value, async (hit) => {
+      home = { label: `${hit.name}${hit.region ? `, ${hit.region}` : ''}`, lat: hit.lat, lon: hit.lon };
+      await app.state.set({ ...(await app.state.get()) ?? {}, home });
+      input.value = '';
+      await reload(); renderAll();
+    }));
+    row.append(input, btn);
+    homeBox.append(row);
+  }
+
+  /** Geocode, then let the user pick which "Fresno" they meant. */
+  async function lookupInto(place, onPick) {
+    status.textContent = `Looking up “${String(place).trim()}”…`;
+    const res = await geocodePlace(app, { place });
+    if (!res.ok) { status.textContent = res.message; return; }
+    status.textContent = '';
+    const box = el('div', { style: { margin: '6px 0 10px' } });
+    box.append(note('Which one?'));
+    for (const hit of res.hits) {
+      const b = el('button', { cls: 'ct-btn', text: `${hit.name}${hit.region ? ` · ${hit.region}` : ''}` });
+      b.type = 'button';
+      css(b, { display: 'block', width: '100%', textAlign: 'left', marginBottom: '4px' });
+      b.addEventListener('click', () => { box.remove(); void onPick(hit); });
+      box.append(b);
+    }
+    status.after(box);
+  }
+
+  // ── add a match ──────────────────────────────────────────────────────────
+  function renderAdd() {
+    addBox.textContent = '';
+    addBox.append(head('Add a match'));
+    const row = el('div', { cls: 'ct-row' });
+    const date = el('input', { cls: 'ct-field' }); date.type = 'date'; css(date, { width: '150px' });
+    const opp = el('input', { cls: 'ct-field' }); opp.placeholder = 'Opponent'; css(opp, { flex: '1 1 140px' });
+    const kick = el('input', { cls: 'ct-field' }); kick.type = 'time'; css(kick, { width: '120px' });
+    const venue = el('select', { cls: 'ct-field' });
+    for (const v of VENUES) {
+      const o = document.createElement('option');
+      o.value = v.value; o.textContent = v.label;
+      venue.append(o);
+    }
+    const add = el('button', { cls: 'ct-btn', text: 'Add' });
+    add.type = 'button';
+    add.addEventListener('click', () => {
+      // One call reads EVERY input, so the whole form is captured before anything is
+      // cleared. The first version read `kick.value` and `venue.value` inside the async
+      // closure below, which runs after the clear — so every match saved an empty
+      // kick-off, and the hour-selection code that is the entire reason kick-off is a
+      // field never ran for a real user. Venue survived only by the accident of not
+      // being cleared. No unit test could see it: they build the match object directly
+      // and never touch the form. Gathering in one argument list is what makes the
+      // ordering unexpressible rather than merely currently-correct.
+      const got = matchFromForm({
+        date: date.value, opponent: opp.value, kickoff: kick.value, venue: venue.value,
+      });
+      if (!got.ok) { status.textContent = got.message; return; }
+      date.value = ''; opp.value = ''; kick.value = '';
+      serialise(async () => {
+        await app.items.put('matches', uid('mch'), got.fields);
+        await reload(); renderAll();
+      });
+    });
+    row.append(date, opp, kick, venue, add);
+    addBox.append(row, status);
+  }
+
+  // ── the fixture list ─────────────────────────────────────────────────────
+  function renderList() {
+    listBox.textContent = '';
+    if (!matches.length) {
+      listBox.append(note('No matches yet. Add one above, then give it a location and fetch the conditions.'));
+      return;
+    }
+    const scroll = el('div', { style: { overflowX: 'auto' } });
+    const table = el('table');
+    css(table, { borderCollapse: 'collapse', fontSize: '13px', width: '100%' });
+    const hr = el('tr');
+    for (const h of ['Date', 'Opponent', 'Venue', 'Kick-off', 'Place', 'Conditions', '']) {
+      const th = el('th', { text: h });
+      css(th, { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--ct-line)', fontWeight: '500', whiteSpace: 'nowrap' });
+      hr.append(th);
+    }
+    const thead = el('thead'); thead.append(hr); table.append(thead);
+    const tb = el('tbody');
+
+    for (const m of matches) {
+      const tr = el('tr');
+      const cell = (child) => {
+        const td = el('td');
+        css(td, { padding: '4px 8px', borderBottom: '1px solid var(--ct-line)', verticalAlign: 'middle' });
+        td.append(child);
+        return td;
+      };
+      tr.append(cell(el('span', { text: m.date || '—' })));
+      tr.append(cell(el('span', { text: m.opponent || '—' })));
+      tr.append(cell(el('span', { text: VENUE_LABEL.get(m.venue) ?? '—' })));
+      tr.append(cell(el('span', { text: m.kickoff || '—' })));
+
+      // Place: shows what it is, or a box to look one up.
+      if (m.place) {
+        const far = home && Number.isFinite(Number(m.lat))
+          ? ` · ${Math.round(haversineKm(home.lat, home.lon, Number(m.lat), Number(m.lon)))} km`
+          : '';
+        tr.append(cell(el('span', { text: `${m.place}${far}` })));
+      } else {
+        const inp = el('input', { cls: 'ct-field' });
+        inp.placeholder = 'Town or city';
+        css(inp, { width: '150px' });
+        const go = el('button', { cls: 'ct-btn', text: 'Find' });
+        go.type = 'button';
+        go.addEventListener('click', () => void lookupInto(inp.value, async (hit) => {
+          await app.items.put('matches', m.id, {
+            place: `${hit.name}${hit.region ? `, ${hit.region}` : ''}`,
+            lat: hit.lat, lon: hit.lon, timezone: hit.timezone,
+          });
+          await reload(); renderAll();
+        }));
+        const box = el('div', { cls: 'ct-row' });
+        box.append(inp, go);
+        tr.append(cell(box));
+      }
+
+      // Conditions: the numbers, or the button that fetches them.
+      if (m.tempC != null || m.aqi != null) {
+        const bits = [
+          m.tempC != null ? `${f(Number(m.tempC), 1)}°C` : null,
+          m.precipMm != null && Number(m.precipMm) > 0 ? `${f(Number(m.precipMm), 1)} mm` : null,
+          m.windKph != null ? `${f(Number(m.windKph), 0)} km/h` : null,
+          m.aqi != null ? `AQI ${f(Number(m.aqi), 0)}` : null,
+        ].filter(Boolean);
+        const wrapSpan = el('div');
+        wrapSpan.append(el('span', { text: bits.join(' · ') }));
+        // Which quantity these are, in visible text. It was also a `title`, which was
+        // either redundant with this line or — if this line ever went — silent to touch,
+        // keyboard and screen readers alike. One of the two had to go and it was never
+        // going to be the visible one.
+        wrapSpan.append(el('div', {
+          text: m.conditionsAt === 'kickoff' ? 'at kick-off' : 'day average',
+          style: { fontSize: '11px', color: 'var(--ct-muted)' },
+        }));
+        tr.append(cell(wrapSpan));
+      } else {
+        const b = el('button', { cls: 'ct-btn', text: 'Fetch' });
+        b.type = 'button';
+        b.disabled = !m.date || !Number.isFinite(Number(m.lat));
+        if (b.disabled) b.title = 'Needs a date and a location first';
+        b.addEventListener('click', () => {
+          status.textContent = `Fetching conditions for ${m.opponent || m.date}…`;
+          serialise(async () => {
+            const res = await fetchConditions(app, { match: m });
+            if (!res.ok) { status.textContent = res.message; return; }
+            await app.items.put('matches', m.id, { ...res.fields, fetchedAt: new Date().toISOString() });
+            status.textContent = '';
+            await reload(); renderAll();
+          });
+        });
+        tr.append(cell(b));
+      }
+
+      const del = el('button', { cls: 'ct-btn', text: '✕' });
+      del.type = 'button';
+      del.setAttribute('aria-label', `Remove the match against ${m.opponent || m.date}`);
+      css(del, { padding: '4px 8px', minWidth: '32px', color: 'var(--ct-muted)' });
+      del.addEventListener('click', () => serialise(async () => {
+        await app.items.remove('matches', m.id);
+        await reload(); renderAll();
+      }));
+      tr.append(cell(del));
+      tb.append(tr);
+    }
+    table.append(tb);
+    scroll.append(table);
+    listBox.append(scroll);
+
+    const fetched = matches.filter((m) => m.tempC != null).length;
+    listBox.append(el('p', {
+      text: `${fetched} of ${matches.length} ${fetched === 1 ? 'match has' : 'matches have'} conditions. `
+        + 'Fetching asks for permission the first time, and only ever reaches the weather '
+        + 'service — your ratings never leave the device.',
+      style: { margin: '10px 0 0', fontSize: '12px', color: 'var(--ct-muted)', lineHeight: '1.45' },
+    }));
+  }
+
+  function renderAll() { renderHome(); renderAdd(); renderList(); }
+  await reload();
+  renderAll();
+}
+
+// =============================================================================
 // Workspace
 // =============================================================================
 
 export const workspace = {
-  async mount(app, root) {
+  /**
+   * One module, two tabs. The host passes `{id, title}` third, which is how a plugin
+   * declaring several workspaces knows which one is being mounted.
+   */
+  async mount(app, root, info = {}) {
+    if (info.id === "performance-matches") return mountMatches(app, root);
     app.std?.injectStdlibStyles?.(document);
     root.textContent = '';
 
@@ -1286,6 +1924,7 @@ export const workspace = {
 
     // ── in-memory mirror of the records, so a redraw is not a round trip ──────
     let rubrics = []; let criteria = []; let players = []; let observations = []; let assessments = [];
+    let matchList = [];
     let selectedAssessment = null;
     let selectedRubric = null;
     let source = SOURCES[0].value;
@@ -1295,6 +1934,7 @@ export const workspace = {
         all(app, 'rubrics'), all(app, 'criteria'), all(app, 'players'), all(app, 'observations'),
         all(app, 'assessments'),
       ]);
+      matchList = await allMatches(app);
       assessments.sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
         || String(a.name || '').localeCompare(String(b.name || '')));
       if (selectedAssessment && !assessments.some((a) => a.id === selectedAssessment)) selectedAssessment = null;
@@ -1676,6 +2316,44 @@ export const workspace = {
       newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitRound(); } });
       roundRow.append(newName, newDate, addRound);
       gridCol.append(roundRow);
+
+      // WHICH MATCH this round of rating belongs to, if any. This one field is what
+      // makes the two halves of the plugin analysable together: without it a coach has
+      // a table of conditions and a table of ratings and nothing joining them, and
+      // "did we rate worse after the long trip to Fresno" stays unanswerable.
+      const picked = assessments.find((a) => a.id === selectedAssessment);
+      if (picked && matchList.length) {
+        const mrow = el("div", { cls: "ct-row", style: { alignItems: "center", marginBottom: "10px" } });
+        mrow.append(el("span", { text: "After match", style: { fontSize: "12px", color: "var(--ct-muted)" } }));
+        const msel = el("select", { cls: "ct-field" });
+        const none = document.createElement("option");
+        none.value = ""; none.textContent = "— not tied to a match —";
+        msel.append(none);
+        for (const m of matchList) {
+          const o = document.createElement("option");
+          o.value = m.id;
+          o.textContent = [m.date, m.opponent].filter(Boolean).join(" · ") || "(unnamed match)";
+          if (m.id === picked.matchId) o.selected = true;
+          msel.append(o);
+        }
+        // Read at event time, not inside the queued block: that block runs after a
+        // `renderAll()` may have replaced this select, and reading a detached node's
+        // value is a bug waiting for the queue to be busy. Harmless here today, and the
+        // same shape as the one that silently dropped every kick-off time.
+        msel.addEventListener("change", () => {
+          const matchId = msel.value || null;
+          serialise(async () => {
+            await put("assessments", picked.id, { matchId });
+            await reload(); renderAll();
+          });
+        });
+        mrow.append(msel);
+        mrow.append(el("span", {
+          text: "Links these ratings to that day’s weather, travel and kick-off time.",
+          style: { fontSize: "12px", color: "var(--ct-muted)" },
+        }));
+        gridCol.append(mrow);
+      }
 
       const srcRow = el('div', { cls: 'ct-row', style: { alignItems: 'center', marginBottom: '10px' } });
       srcRow.append(el('span', { text: 'Rating as', style: { fontSize: '12px', color: 'var(--ct-muted)' } }));

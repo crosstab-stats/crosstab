@@ -3138,6 +3138,44 @@ the honest caveats actually read as honest.
       of "Spatial Awareness" are the case to look at. See the radar check above for why
       this is about size and not collision.
 
+### The Matches tab (#219)
+
+Conditions come from Open-Meteo over `app.web.get`. None of this can be checked without
+running it: the tests fake the HTTP, so they prove the shape of the request and the
+arithmetic on the reply, and nothing about whether the form that builds the request
+works. **The one bug that mattered here was in the form, not the network** — see below.
+
+- [x] **A typed kick-off time survives the Add button** — verified 2026-12-26.
+      Recipe: Matches tab ▸ fill date, opponent and a kick-off time ▸ Add. Read the
+      Kick-off column of the row that appears.
+      Expect: the time you typed. It used to read `—` for every match, because the
+      handler cleared the inputs and *then* read `kick.value` inside its async block.
+      That is the entire reason kick-off is a field, so the hour-selection code below
+      never ran for a real user while every automated test passed. Nothing on screen
+      said so: a match with no kick-off is a legitimate state that just uses day
+      averages. There is now a source guard (`no deferred block reads a live .value`)
+      and a test that feeds the form's own output to `fetchConditions`.
+- [x] **Disambiguating a place** — verified 2026-12-26 with "Fresno": five candidates
+      offered (California, Tolima CO, Texas, Ohio, Guerrero MX). It must never take the
+      first silently — that attaches the wrong hemisphere's weather to an away trip.
+- [x] **The consent gate** — verified 2026-12-26. Expect **one prompt per host**, so the
+      first full fetch asks up to three times: `geocoding-api`, `archive-api` (or
+      `api.open-meteo.com` for a recent date) and `air-quality-api` are separate
+      origins. Each prompt shows the whole URL; check it carries only a latitude,
+      longitude and date. Allowing is remembered per host *and per plugin registration* —
+      re-registering the plugin correctly asks again.
+- [ ] **A kick-off hour actually changes the numbers** — the negative control, and the
+      only check that distinguishes "reports the hour" from "labels the daily figure as
+      the hour". Fetch the same date and place at `06:00` and at `14:30`.
+      Expect: materially different readings, and both rows saying *at kick-off*. On
+      2026-11-08 at Fresno CA this gave 9.5 °C / 85 % / AQI 66 at dawn against
+      22.0 °C / 41 % / AQI 61 in the afternoon. With the time left blank, expect
+      *day average* and a value **between** the two (15.2 °C), never equal to the daily
+      maximum — pinning to the max would make untimed matches read systematically hotter
+      than timed ones, which is a bias correlated with whether the coach typed a time.
+      Re-run this whenever the fetch changes; it is cheap and it is the one that catches
+      a plausible wrong answer.
+
 
 ## 39. Known-legitimate differences from SPSS
 

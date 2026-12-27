@@ -93,3 +93,42 @@ One rating per cell per round is not a sample. A paired test across players woul
 ### Ratings made before you started using assessments
 
 They belong to no round. They still count toward "every rating on record", and they are left out of any report narrowed to one round. Nothing is lost or silently reassigned.
+
+--- id: performance-matches
+The **Matches** tab records the context a performance happened in: when, against whom, where, what the weather was and what the air was like.
+
+Add a fixture with its date, opponent, kick-off time and venue. Then give it a location — type a town and pick from the list, because "Fresno" is a city in California, a town in Colombia and a town in Texas, and guessing would attach the wrong hemisphere's weather to your away trip. Finally press **Fetch**.
+
+### What gets fetched, and from where
+
+Weather and air quality come from **Open-Meteo**, which is free and needs no account. The first fetch asks your permission, naming the site; CrossTab remembers that answer for that one site and you can revoke it in the plugin manager. It is the only network request this plugin ever makes, and it sends nothing but a latitude, a longitude and a date — **your ratings never leave the device**.
+
+You get temperature, wind, humidity, US AQI and PM2.5 **at the kick-off hour if you gave one**, otherwise averaged over the day — and the row says which, because a 10 a.m. fixture and a 4 p.m. one on the same hot day are different games and a daily figure flattens exactly that difference.
+
+The fallback is the day's **average and never its maximum**, which matters more than it sounds. A maximum is not a reading, it is the hottest moment of the day; if matches with no kick-off time used it, they would read systematically hotter than matches with one — a difference caused by whether you typed a time, sitting in the data looking exactly like weather. The day's high and low get their own columns, which is where an extreme belongs.
+
+**Rain is the exception.** It is a total rather than a reading, and millimetres in an hour and millimetres over a day are not the same quantity, so there is no hourly version that would sit in the same column. Rain is always the day's total, on every row. That is the more useful number anyway — an hourly figure reads zero through most of a wet day.
+
+**Conditions are fetched once and stored in the project.** Re-fetching at analysis time would make your work depend on a weather service still being up and still answering the same way; stored, an analysis you ran this season still replays in five years.
+
+### Home ground and travel
+
+Set your **home ground** once and every away match gains a distance. It is **straight-line distance, not drive time** — a proxy for travel burden, and a rough one. Ninety kilometres across a city at kick-off time can cost more than two hundred on an empty motorway. Useful as a variable; not a number to quote.
+
+### Getting to the analysis
+
+**Performance ▸ Export matches to a dataset…** gives one row per match with every condition as its own column — including **kick-off hour as a number**, because nothing can group by an hour buried inside "14:30", and distance in kilometres.
+
+From there the rest of CrossTab does the work, and does it better than a bespoke copy would:
+
+- *Do morning kick-offs differ from afternoon ones?* Compare Means, grouped on kick-off hour.
+- *Does heat or air quality track performance?* Correlation, or Regression with several conditions at once.
+- *Are away trips worse?* Compare Means on venue, or regress on distance.
+
+To join ratings to conditions, set the **match** on an assessment in the Performance tab. Export both, then Transform ▸ Join with another dataset…. Without that link the two tables sit side by side with nothing connecting them.
+
+### The honest limit
+
+**A season is about twenty rows.** That is enough to describe and to notice, and not enough to conclude. With twenty matches, an apparent effect of heat or travel is as likely to be the two or three unusual fixtures as a real pattern, and adding more conditions to the model makes that worse rather than better.
+
+Treat anything you find here as a question to carry into next season. The useful version of this is three seasons deep, and the way to get there is to record matches as they happen — which is what this tab is for.

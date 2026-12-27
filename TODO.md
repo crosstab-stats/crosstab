@@ -18,6 +18,33 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
+- [ ] **#220 — changepoint detection: "where did the slope kick up?"** This is the
+      coach's headline question, quoted almost verbatim: *"let's see the cumulative
+      defensive challenges of the match over time… now where did the slope significantly
+      change? That's the answer — defensive challenges accelerated 12–14 min into H1 and
+      in the 10 min surrounding half-time."* Nothing in CrossTab answers it today.
+
+      The shape is a cumulative count against match minute, and the question is where its
+      slope changes — a piecewise-linear breakpoint problem, not smoothing and eyeballing.
+      `strucchange` and `segmented` are both wasm-built and confirmed available (see
+      [[webr-package-feasibility]] for why that is checked against the PACKAGES index
+      first). `segmented` gives breakpoints with confidence intervals on a fitted model;
+      `strucchange` gives an F/supF test for *whether* a break exists at all, which is
+      what makes "significantly" an honest word rather than a decorative one.
+
+      **Three things this must get right or it is worse than nothing:**
+      - **A changepoint is not a cause.** Half-time is a scheduled discontinuity; finding
+        a break there is finding the clock. The output has to distinguish breaks the
+        fixture's structure predicts from the ones it does not.
+      - **One match is one sample.** The second half of the coach's question — *"does this
+        match a pattern over the previous 20–30 matches?"* — is the part with any power
+        in it, and it needs the per-match breakpoints pooled, not twenty separate plots.
+      - **Multiplicity.** Scanning every minute for a break and reporting the best one
+        will always find something. The supF test exists for exactly this reason.
+
+      Depends on an event-feed ingest (600–800 timestamped points per match) that does not
+      exist yet; [[#219]] built the match table those events would hang off.
+
 - [~] **Import machinery: pull host policy OUT of the codecs (owner, 2026-11-18).** After a day
       of fixing one import, the owner asked the right question: *"special case upon special case
       upon special case does make me wonder if perhaps we're missing something more basic."* It
@@ -3272,6 +3299,55 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#219 — the matches data type: when, against whom, where, and in what weather.
+      2026-12-26, owner's call: "if it's worth doing, it's worth doing right."** Shipped.
+
+      A `matches` collection (portable, public) with date, opponent, venue, kick-off and
+      a geocoded place, plus conditions fetched once and stored: temperature, wind,
+      humidity, rain, US AQI and PM2.5. A second workspace tab, because recording
+      fixtures is a different job from rating players and happens at a different time.
+      Assessments gained a `matchId`, which is what lets ratings be joined to conditions.
+      `exportMatches` lands one row per match with **kick-off as a number**, since
+      nothing can group by an hour buried inside "14:30", and a straight-line distance
+      from a home ground — documented as a travel proxy, not drive time.
+
+      **Three things the browser found that the tests could not, all after a green run:**
+
+      1. **The form dropped every kick-off time.** The Add handler cleared the inputs and
+         then read `kick.value` inside its async block, so `kickoff` was always `''`.
+         Kick-off is the entire reason the hour-selection code exists, so that code never
+         ran for a real user — and nothing on screen said so, because a match with no
+         kick-off is a legitimate state that quietly uses day averages. Thirty tests
+         passed over it; every one of them built the match object directly and never
+         touched the form. Found by typing 02:30 PM into the running app and watching the
+         row come back `—`. The fix is structural, not a patch: `matchFromForm()` reads
+         every input in one argument list, so the snapshot cannot drift from the clear.
+         A source guard now asserts that **no deferred block reads a live `.value`**, and
+         it immediately found a second instance (the assessment→match select), which is
+         the justification for writing it as an invariant rather than a one-line fix.
+      2. **The daily fallback was three different aggregations in one row.** `tempC` and
+         `windKph` fell back to the daily *maximum*, rain to a day total, AQI to an hourly
+         mean, and humidity to nothing at all. A column holding a point reading on some
+         rows and a maximum on others cannot be regressed on — and worse, it is not
+         noise: untimed matches would read systematically hotter than timed ones, a
+         difference caused by whether the coach typed a time and indistinguishable from
+         weather. Now every *state* column is the kick-off hour or the day **mean**; the
+         max and min keep their own columns, which is where an extreme belongs. Rain is
+         a *flow* and has no scale-preserving fallback, so it is always the day total.
+      3. "A season is **1 rows**."
+
+      **Verified live, not just mocked.** Open-Meteo answered through the real consent
+      gate: five Fresnos offered for disambiguation, then 9.5 °C / AQI 66 at a 06:00
+      kick-off against 22.0 °C / AQI 61 at 14:30 on the same date and pitch, and 15.2 °C
+      labelled *day average* with no time — the negative control that separates
+      "reports the hour" from "labels the daily figure as the hour". One consent prompt
+      per host; the URLs carry a latitude, a longitude and a date and nothing else.
+
+      Open, and the reason this is worth more rows: a season is about twenty of them.
+      That is enough to describe and not enough to conclude, and the export says so. The
+      payoff is three seasons deep, which is why recording fixtures as they happen is
+      the feature rather than the chore. Changepoint work ([[#220]]) wants this table.
 
 - [x] **#218 — profile charts open as RADARS. 2026-12-26, owner's call: "if that's the
       standard in the industry we should probably follow it."** It is, and the reasoning is
