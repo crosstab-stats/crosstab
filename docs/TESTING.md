@@ -3080,8 +3080,15 @@ the honest caveats actually read as honest.
       values are legible where the series lines cross them; and every player's chart uses
       the rubric's own 0–4, so two of them can be laid side by side. If each chart found
       its own maximum a weak profile would look identical to a strong one.
-      ⚠️ On a phone/tablet: the radar is one SVG scaled to width — check the spoke labels
-      do not collide at small sizes. This is the one layout no automated check covers.
+      ⚠️ On a phone/tablet the question is **legibility, not collision** — and that
+      correction came from measuring rather than looking. The radar is one SVG with a
+      fixed 720×460 viewBox scaled to the device width, so label overlap is
+      resolution-independent: eight spokes labelled as long as "Spatial Awareness"
+      produce no overlaps and nothing clipped, at any size. What DOES change is the
+      effective type size — an 11px label in a 720-unit viewBox rendered into ~390pt of
+      phone is about 6pt on glass. Three short criteria read fine (verified on an iPhone,
+      2026-12-26); eight long ones at the same 6pt is the case that still needs a human
+      and a real device. Collisions were the predicted problem and are not a problem.
 
 - [ ] **Export shapes feed the analyses they claim to**
       Recipe: **Performance ▸ Export ratings to a dataset…** three times, once per shape.
