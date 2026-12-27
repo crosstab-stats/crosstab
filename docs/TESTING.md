@@ -3253,6 +3253,21 @@ right, this is the first place to check.
       validation fixture gives 0.81 and must NOT warn; negative-binomial data through
       the same Poisson fit gives 4.73 and must. A checker that never fires is not one.
 
+### Sequences and transitions (#226, #227)
+
+- [x] **Against base R and closed form** — verified 2026-12-27 with
+      `spike/validate-sequence-R.R`. Transition counts identical to `table()` cell for
+      cell; entropy matches the `entropy` package to ten decimals; a uniform
+      distribution gives exactly log2(k) and a deterministic chain exactly 0.
+- [ ] **The chain boundary actually bites.** Run the transition matrix twice on the
+      same stacked data, once with the chain variable and once without. Expect a
+      different number of transitions (chains − 1 fewer) and a different chi-square.
+      If they match, the boundary is not being honoured and every stacked dataset is
+      carrying invented transitions.
+- [ ] **A memoryless sequence is reported as memoryless.** Shuffle an event column and
+      re-run: expect a non-significant chi-square and a reduction near zero. A
+      transition matrix always LOOKS structured, so this is the control that matters.
+
 ## 39. Known-legitimate differences from SPSS
 
 Check this list before filing an arithmetic finding. Every row is a case where CrossTab

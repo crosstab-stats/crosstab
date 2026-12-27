@@ -155,6 +155,11 @@ const BUILTIN_PLUGINS = [
   // plugin because strucchange + segmented are a package closure nobody running a
   // correlogram should have to carry.
   './plugins/builtin-changepoint/index.js',
+  // Sequences and transitions (#226/#227) — what FOLLOWS what, and how predictable
+  // that is. The notational-analysis question, and the one thing nothing else here
+  // consumed a sequence to answer. No R packages: a transition tally is a tally,
+  // and the test it needs is base R's chisq.test.
+  './plugins/builtin-sequence/index.js',
   './plugins/builtin-ecology/index.js',
   './plugins/builtin-detection/index.js',
   './plugins/builtin-ordination/index.js',

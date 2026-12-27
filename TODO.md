@@ -44,30 +44,6 @@ bottom; they are the project's memory and are not summarised away.
 
 
 
-- [ ] **#226 — sequence and transition analysis (Markov).** The most *distinctively*
-      performance-analysis method CrossTab lacks. A staple of notational analysis since
-      Lames introduced it to tennis in 1991 and adapted to table tennis since: what
-      action follows what, as a transition matrix, with the stationary distribution and
-      a test of whether the sequence is anything other than independent draws.
-
-      The event feed built in [[#223]] is already the right input and nothing consumes it
-      that way yet. `markovchain` is NOT in the WebR repo, which is fine — a transition
-      matrix is a tally and hand-rolling it avoids a dependency. Hand-rolled means
-      validated against an authority per CLAUDE.md: analytic values, plus a published
-      worked example.
-
-- [ ] **#227 — entropy, as a measure of unpredictability.** Used in the field for
-      tactical unpredictability — ball-passing entropy rising with better outcomes,
-      because a less predictable team is harder to defend. Absent: the only entropy in
-      CrossTab is Theil's index in `builtin-inequality`, which is the same mathematics
-      pointed at a different question and does not answer this one.
-
-      Shannon entropy of a categorical distribution, normalised against its maximum so
-      two squads with different numbers of options can be compared, and conditional
-      entropy for "how predictable is the next action given the last one" — which pairs
-      with [[#226]] and shares its input.
-
-
 
 
 ### Deferred features (intentionally not built yet)
@@ -2534,6 +2510,43 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#226 / #227 — sequences and transitions, as `builtin-sequence`. SHIPPED
+      2026-12-27.** The most distinctively performance-analysis methods CrossTab
+      lacked, and nothing here consumed a sequence AS a sequence before.
+
+      **Transition matrix (Markov)** — what follows what, with base R's `chisq.test`
+      for whether the next state depends on the current one at all, and the stationary
+      distribution found by iteration rather than eigen-decomposition (which returns
+      complex values for a chain without a unique one). **Entropy and predictability** —
+      Shannon H, H/Hmax, conditional H(next | current), and the reduction between them,
+      which is what knowing the last event buys you.
+
+      **No R packages.** `markovchain` is not in the WebR repo and a transition tally
+      is a tally; the only thing needing an authority is the test, and base R has it.
+
+      **The chain boundary is the whole design.** Events arrive as one stacked table,
+      and treating it as one chain invents a transition from the end of each match to
+      the start of the next. Those are not noise — they are systematically "what ends a
+      sequence" followed by "what starts one", all pointing the same way. So the chain
+      variable is the SECOND input on both analyses (pinned by a test), its absence is
+      warned about rather than defaulted past, and the output reports how many
+      transitions were discarded at boundaries — a number that should be chains − 1.
+
+      **Validated three ways** (`spike/validate-sequence-R.R`), because the entropies
+      are hand-rolled: closed form where one exists (uniform over 4 is exactly 2 bits;
+      a deterministic chain has conditional entropy exactly 0), base R's `table()` for
+      the tally — every cell identical — and the `entropy` package for Shannon, which
+      agrees to ten decimals. Negative controls in both directions: independent draws
+      reduce entropy by 0.001 against the structured fixture's 0.491, and honouring
+      boundaries versus ignoring them gives 147 pairs against 149 and a measurably
+      different chi-square.
+
+      One bug found in the browser and nowhere else: **markdown emphasis does not span
+      a paragraph break**, so a single underscored note containing a blank line
+      rendered its own opening underscore as a literal character. Two paragraphs, two
+      appends. Scanned the other plugins; it was unique to this one.
+
 
 - [x] **#224 / #225 / #229 / #230 — the coverage-review batch. SHIPPED 2026-12-27.**
       Built from the gap analysis against the sport performance analysis literature;
