@@ -375,6 +375,46 @@ export function legendSizeOf(view) {
 }
 
 /**
+ * One axis's tick-label size, with the kind's own literal as the fallback.
+ *
+ * `dflt` is the size that kind has always drawn at, so a chart nobody has touched is
+ * unchanged to the pixel. Deliberately NOT clamped — see {@link legendSizeOf} for the
+ * bug that teaches this: a validator behind a control accepted 40, stored 40, displayed
+ * 40 and rendered 11. The control owns the range.
+ *
+ * @param {object} view
+ * @param {'x'|'y'} axis
+ * @param {number} [dflt] the literal this call site used before the control existed
+ */
+export function tickSizeOf(view, axis, dflt = 11) {
+  const n = Number(view && view[`${axis}AxisTickSize`]);
+  return Number.isFinite(n) && n > 0 ? n : dflt;
+}
+
+/** Whether this axis's tick labels are bold; `undefined` (not 400) when they are not. */
+export function tickWeightOf(view, axis) {
+  return view && view[`${axis}AxisTickBold`] ? 600 : undefined;
+}
+
+/**
+ * Extra room a renderer must reserve because the reader enlarged the tick labels.
+ *
+ * Zero at the kind's own default, so every existing margin literal stays exactly as it
+ * was and keeps its original reasoning. Growing instead of recomputing the whole margin
+ * is what makes this a sweep across twenty kinds rather than twenty layout rewrites —
+ * each kind's gutter was tuned against its own content and none of that is thrown away.
+ *
+ * @param {object} view
+ * @param {'x'|'y'} axis
+ * @param {number} dflt the size the existing margin was tuned for
+ * @param {number} [per] px of gutter per px of extra type; ~1 for a vertical stack of
+ *   lines, more for text that grows sideways (see the radar, which reserves by width)
+ */
+export function tickRoom(view, axis, dflt = 11, per = 1) {
+  return Math.max(0, tickSizeOf(view, axis, dflt) - dflt) * per;
+}
+
+/**
  * The legend box's width — the measure the entry text WRAPS to.
  *
  * The legend is its own layer, so this is not a reservation taken out of the plot:
@@ -461,18 +501,50 @@ export function titleControls(model) {
  * it, and `group` is presentation only — a saved view is keyed by control id, so this
  * changed no stored chart.
  *
+ * ## The tick labels are editable too
+ *
+ * Reported by the owner against a radar: *"those axis labels are kinda small, and oddly
+ * there isn't a setting for them in the chart options. I can edit the value labels, but
+ * not the chart criterion labels."* Exactly right, and it was not a radar gap —
+ * {@link valueLabelFormatControls} has governed the numbers ON the marks since it was
+ * written, while the tick and category labels were a hardcoded `11` (and `10.5`, and
+ * `10`) at three dozen sites across every kind, settable from nowhere.
+ *
+ * `tickSize` is the kind's CURRENT literal, passed in rather than unified here. Same
+ * reasoning as {@link pointSizeControl}: a control's default is what every chart that
+ * never touched it is drawn with, so folding 10.5 and 11 into one number would silently
+ * restyle saved charts to win a consistency nobody asked for. Renderers read it back
+ * with {@link tickSizeOf}, which — like {@link legendSizeOf} — supplies a default and
+ * nothing else. A second validator behind a control can only ever agree with it by
+ * coincidence.
+ *
+ * A renderer that honours the size must also RESERVE from it. A bigger label with the
+ * old margin is clipped, which makes the control look broken in a more annoying way
+ * than not having it: see `tickRoom`/`radius` at the call sites.
+ *
  * @param {'x'|'y'} axis
  * @param {object} model
- * @param {{defaultTitle?: string, defaultFrom?: {control: string, map: Object<string,string>, fallback?: string}}} [opts]
+ * @param {{defaultTitle?: string, defaultFrom?: {control: string, map: Object<string,string>, fallback?: string}, tickSize?: number, titleVisibleWhen?: object}} [opts]
  *   - `defaultTitle` is the title the renderer draws by default when this axis has none
  *   in the model (e.g. the counts chart's "Count" on y); it pre-fills the box so the
  *   user can edit or clear it (see {@link titleControls}). `defaultFrom` is for a
  *   default that TRACKS another control — e.g. the counts y-title is "Count" or
  *   "Percent…" depending on the `valueMeasure` control — so the pre-filled box follows
  *   that control instead of showing a stale static default (resolved in controlValue).
+ *   - `tickSize` is this kind's existing hardcoded tick-label size, which becomes the
+ *   control's default. `titleVisibleWhen` hides the TITLE rows for a mark that has this
+ *   axis's labels but no axis to run a title along (a radar).
  */
-export function axisControls(axis, model, { defaultTitle, defaultFrom } = {}) {
+export function axisControls(axis, model, { defaultTitle, defaultFrom, tickSize = 11, titleVisibleWhen } = {}) {
   const upper = axis.toUpperCase();
+  // Singular, so "<noun> size" and "<noun>s bold" both read as English.
+  //
+  // ONE name for one id, enforced by test/chart-options-consistency.test.mjs. A radar's
+  // spokes and a bar chart's categories wanted "Category label size" and a scatter's
+  // numbers wanted "X tick label size"; that guard is right to refuse, because a control
+  // the reader has to re-learn per chart is worse than one with a slightly bookish name.
+  // "Tick label" is the standard term and a categorical axis's labels ARE its tick labels.
+  const noun = `${upper} tick label`;
   const modelTitle = model.axes?.[axis]?.title || '';
   const p = `${axis}Axis`;
   return [
@@ -481,10 +553,20 @@ export function axisControls(axis, model, { defaultTitle, defaultFrom } = {}) {
       id: `${p}Title`, label: `${upper} axis title`, type: 'text', group: `${upper} axis`,
       placeholder: '(no title)', default: modelTitle || defaultTitle || '',
       ...(defaultFrom ? { defaultFrom } : {}),
+      ...(titleVisibleWhen ? { visibleWhen: titleVisibleWhen } : {}),
     },
-    { id: `${p}TitleSize`, label: `${upper} title size`, type: 'number', min: 1, step: 1, group: `${upper} axis`, default: 12 },
-    { id: `${p}TitleBold`, label: `${upper} title bold`, type: 'check', group: `${upper} axis`, default: false },
-    { id: `${p}TitleItalic`, label: `${upper} title italic`, type: 'check', group: `${upper} axis`, default: false },
+    // `titleVisibleWhen` exists for a mark that HAS this axis's labels but no axis to
+    // title — a radar's spokes are the x categories, yet there is no x axis to run a
+    // title along, and the box sat there accepting text that was never drawn.
+    { id: `${p}TitleSize`, label: `${upper} title size`, type: 'number', min: 1, step: 1, group: `${upper} axis`, default: 12, ...(titleVisibleWhen ? { visibleWhen: titleVisibleWhen } : {}) },
+    { id: `${p}TitleBold`, label: `${upper} title bold`, type: 'check', group: `${upper} axis`, default: false, ...(titleVisibleWhen ? { visibleWhen: titleVisibleWhen } : {}) },
+    { id: `${p}TitleItalic`, label: `${upper} title italic`, type: 'check', group: `${upper} axis`, default: false, ...(titleVisibleWhen ? { visibleWhen: titleVisibleWhen } : {}) },
+    // No ceiling, matching every other size control here. The renderers grow their
+    // margins from this, so a large value costs plot area rather than legibility.
+    // Size and bold, no italic: italic is the one of the three that costs legibility at
+    // small sizes, which is the problem this exists to solve.
+    { id: `${p}TickSize`, label: `${noun} size`, type: 'number', min: 1, step: 0.5, group: `${upper} axis`, default: tickSize },
+    { id: `${p}TickBold`, label: `${noun}s bold`, type: 'check', group: `${upper} axis`, default: false },
     // No default: blank means "auto", and a number here is an explicit override.
     { id: `${p}Min`, label: `${upper} axis min`, type: 'number', placeholder: 'auto', group: `${upper} axis` },
     { id: `${p}Max`, label: `${upper} axis max`, type: 'number', placeholder: 'auto', group: `${upper} axis` },
@@ -1372,10 +1454,18 @@ export function bandFrame(model, view, { allValues, bands, legendItems = [], alt
   const yHi = yMaxUser ? view.yAxisMax : yticks[yticks.length - 1];
 
   const showLegend = view.legend !== 'none' && legendItems.length > 1;
+  const xTick = tickSizeOf(view, 'x', 11);
+  const yTick = tickSizeOf(view, 'y', 11);
   const mRight = plotRightInset(showLegend ? view : {});
   const mTop = (title ? TITLE_BAND : 16) + plotVerticalInset(view, 'top', showLegend);
-  const mBottom = 46 + (xTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', showLegend);
-  const mLeft = 56 + (yTitle ? 16 : 0);
+  // The gutters grow with the tick labels, or enlarging them just pushes text off the
+  // canvas. Each literal is the margin that kind was tuned with and is untouched at the
+  // default size; `tickRoom` is zero there. Left is ~0.6px per px of type because a
+  // number gets WIDER as it grows, not just taller, and the labels are right-anchored
+  // into that gutter.
+  const mBottom = 46 + (xTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', showLegend)
+    + tickRoom(view, 'x', 11);
+  const mLeft = 56 + (yTitle ? 16 : 0) + tickRoom(view, 'y', 11, 0.6);
   const canvas = designBox();
   const box = scalePlot({ x0: mLeft, x1: W - mRight, y0: H - mBottom, y1: mTop }, view);
   const yScale = (v) => box.y0 - ((v - yLo) / (yHi - yLo || 1)) * (box.y0 - box.y1);
@@ -1394,7 +1484,9 @@ export function bandFrame(model, view, { allValues, bands, legendItems = [], alt
       out.push(`<line x1="${r(box.x0)}" y1="${r(y)}" x2="${r(box.x1)}" y2="${r(y)}" stroke="${GRID}" stroke-width="1"/>`);
     }
     out.push(`<line x1="${r(box.x0 - 5)}" y1="${r(y)}" x2="${r(box.x0)}" y2="${r(y)}" stroke="${AXIS}" stroke-width="1"/>`);
-    out.push(text(box.x0 - 8, y + 4, fmtNum(t), { size: 11, anchor: 'end', fill: AXIS }));
+    out.push(text(box.x0 - 8, y + yTick / 2.8, fmtNum(t), {
+      size: yTick, anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
+    }));
   }
   // Open L-shaped axes: the frame stops at the data, it does not box the plot in.
   out.push(`<line x1="${r(box.x0)}" y1="${r(box.y1)}" x2="${r(box.x0)}" y2="${r(box.y0)}" stroke="${AXIS}" stroke-width="1"/>`);
@@ -1406,8 +1498,11 @@ export function bandFrame(model, view, { allValues, bands, legendItems = [], alt
 
   const close = (labels) => {
     labels.forEach((lab, i) => {
-      out.push(text(centre(i), box.y0 + 18, esc(clip(lab, Math.max(6, Math.floor(band / 7)))),
-        { size: 11, anchor: 'middle', fill: '#333' }));
+      // The clip width tracks the type size too: ~7px per character at 11, so a bigger
+      // label fits proportionally fewer of them and the truncation stays honest rather
+      // than letting neighbouring groups overlap.
+      out.push(text(centre(i), box.y0 + 7 + xTick, esc(clip(lab, Math.max(6, Math.floor(band / (xTick * 0.64))))),
+        { size: xTick, anchor: 'middle', fill: '#333', weight: tickWeightOf(view, 'x') }));
     });
     if (xTitle) {
       out.push(text((box.x0 + box.x1) / 2, H - 6, esc(xTitle),
@@ -1521,10 +1616,15 @@ export function xyFrame(model, view, { xValues, yValues, legendItems = [], alt, 
   const ys = span([...yValues, ...guideValues(model, view, 'y')], 'yAxisMin', 'yAxisMax', yTickCount);
 
   const showLegend = view.legend !== 'none' && legendItems.length > 1;
+  const xTick = tickSizeOf(view, 'x', 11);
+  const yTick = tickSizeOf(view, 'y', 11);
   const mRight = plotRightInset(showLegend ? view : {});
   const mTop = (title ? TITLE_BAND : 16) + plotVerticalInset(view, 'top', showLegend);
-  const mBottom = 44 + (xTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', showLegend);
-  const mLeft = 56 + (yTitle ? 16 : 0);
+  // Gutters grow with the tick labels — see the same pair in bandFrame. Zero at the
+  // default, so every chart drawn before this control existed is unchanged.
+  const mBottom = 44 + (xTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', showLegend)
+    + tickRoom(view, 'x', 11);
+  const mLeft = 56 + (yTitle ? 16 : 0) + tickRoom(view, 'y', 11, 0.6);
   const canvas = designBox();
   const box = scalePlot({ x0: mLeft, x1: W - mRight, y0: H - mBottom, y1: mTop }, view);
 
@@ -1540,7 +1640,9 @@ export function xyFrame(model, view, { xValues, yValues, legendItems = [], alt, 
       out.push(`<line x1="${r(box.x0)}" y1="${r(y)}" x2="${r(box.x1)}" y2="${r(y)}" stroke="${GRID}" stroke-width="1"/>`);
     }
     out.push(`<line x1="${r(box.x0 - 5)}" y1="${r(y)}" x2="${r(box.x0)}" y2="${r(y)}" stroke="${AXIS}" stroke-width="1"/>`);
-    out.push(text(box.x0 - 8, y + 4, fmtNum(t), { size: 11, anchor: 'end', fill: AXIS }));
+    out.push(text(box.x0 - 8, y + yTick / 2.8, fmtNum(t), {
+      size: yTick, anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
+    }));
   }
   // Open L-shaped axes, matching bandFrame and the Prism convention (#140).
   out.push(`<line x1="${r(box.x0)}" y1="${r(box.y1)}" x2="${r(box.x0)}" y2="${r(box.y0)}" stroke="${AXIS}" stroke-width="1"/>`);
@@ -1555,7 +1657,9 @@ export function xyFrame(model, view, { xValues, yValues, legendItems = [], alt, 
       if (t < xs.lo - 1e-9 || t > xs.hi + 1e-9) continue;
       const x = xScale(t);
       out.push(`<line x1="${r(x)}" y1="${r(box.y0)}" x2="${r(x)}" y2="${r(box.y0 + 5)}" stroke="${AXIS}" stroke-width="1"/>`);
-      out.push(text(x, box.y0 + 18, fmtNum(t), { size: 11, anchor: 'middle', fill: AXIS }));
+      out.push(text(x, box.y0 + 7 + xTick, fmtNum(t), {
+        size: xTick, anchor: 'middle', fill: AXIS, weight: tickWeightOf(view, 'x'),
+      }));
     }
     if (xTitle) {
       out.push(text((box.x0 + box.x1) / 2, H - 6, esc(xTitle), {

@@ -536,3 +536,37 @@ Coding tab is opened, because that is where `pendingImport` resolves.
   "stalled network" negative control into a healthy run. Kill by PID from
   `netstat -ano | grep :8080`, and *prove* the stall with `curl -m 5` (expect exit 28) before
   trusting the result.
+
+## Measuring whether chart text is clipped
+
+The chart tests estimate character widths (0.62em) because Node has no text metrics.
+That estimate is good enough to catch gross overflow and it missed a real one: radar
+spoke labels clipped from 24pt while every test passed. The browser knows the truth.
+
+`#results` is a **shadow root**, so reach the SVG through it:
+
+```js
+const sr = document.querySelector('section#results').shadowRoot;
+const svg = sr.querySelector('svg');
+const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+const over = [];
+for (const t of svg.querySelectorAll('text')) {
+  const b = t.getBBox();                       // real, laid-out geometry
+  if (b.x < vx - 1 || b.x + b.width > vx + vw + 1
+   || b.y < vy - 1 || b.y + b.height > vy + vh + 1) over.push(t.textContent.trim());
+}
+```
+
+To drive a chart option, set the input inside the same shadow root and dispatch the
+events the widget listens for — this is the control's own path, not a back door:
+
+```js
+const lab = [...sr.querySelectorAll('label')].find(l => l.textContent.trim() === 'X tick label size');
+const input = lab.querySelector('input') || sr.getElementById(lab.htmlFor);
+input.value = '24';
+input.dispatchEvent(new Event('input', { bubbles: true }));
+input.dispatchEvent(new Event('change', { bubbles: true }));
+```
+
+Allow a redraw (~400ms) before measuring. Check **both** axes: an x-only check passes a
+two-line label hanging off the bottom of the canvas.

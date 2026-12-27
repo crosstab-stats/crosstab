@@ -93,17 +93,20 @@ test('the first section is small — it is the one that opens by default', () =>
 
 test('the generic title/axis block is shared, not per-kind — so splitting a kind would duplicate it', () => {
   // This is the measurement that decided against a separate multi-series chart kind. The
-  // block is still 16 rows and still identical across kinds; it is now THREE sections
-  // rather than one, which is the only thing that changed.
+  // block is identical across kinds, which is the property under test; the COUNT is
+  // incidental and has moved once, from 16 to 20, when each axis gained a tick-label
+  // size and bold (the owner: "those axis labels are kinda small, and oddly there isn't
+  // a setting for them"). Both rows come from the one shared `axisControls`, so the
+  // block grew in every kind at once — which is the thing this test is really asserting.
   const rows = (m, g) => visible(m).filter((c) => c.group === g).length;
   const block = (m) => rows(m, 'Chart title') + rows(m, 'X axis') + rows(m, 'Y axis');
   for (const kind of ['sced', 'categorical', 'scatter']) {
-    assert.equal(block(MODELS[kind]), 16, `${kind}: the shared block is still 16 rows`);
+    assert.equal(block(MODELS[kind]), 20, `${kind}: the shared block is still one block`);
   }
   assert.equal(block(MODELS.sced), block(MODELS.scatter), 'identical across kinds');
 });
 
-test('the split is 4 / 6 / 6 — the shape the generator already had', () => {
+test('the split is 4 / 8 / 8 — the shape the generator already had', () => {
   // The section was never 16 flat rows: it was titleControls() once and axisControls()
   // twice. The grouping follows that rather than being imposed on it, which is why the
   // change was one line per generator and needed no migration — `group` is presentation,
@@ -115,13 +118,16 @@ test('the split is 4 / 6 / 6 — the shape the generator already had', () => {
     // kind declares it, and when it does it is the whole 6-row block or nothing.
     if (n('Chart title')) assert.equal(n('Chart title'), 4, `${name}: chart title`);
     for (const axis of ['X axis', 'Y axis']) {
-      if (n(axis)) assert.equal(n(axis), 6, `${name}: ${axis}`);
+      if (n(axis)) assert.equal(n(axis), 8, `${name}: ${axis}`);
     }
   }
-  // …and the kinds that do have both are the ones the 16-row measurement came from.
+  // …and the kinds that do have both are the ones the original measurement came from.
+  // 8, not 6: title + size + bold + italic, min, max, and now the tick label's own size
+  // and bold. A reader can set the axis TITLE's type and not the numbers under it was
+  // the gap; it is one block either way, which is what "the generator already had" means.
   for (const kind of ['sced', 'categorical', 'scatter']) {
     const n = (g) => visible(MODELS[kind]).filter((c) => c.group === g).length;
-    assert.deepEqual([n('Chart title'), n('X axis'), n('Y axis')], [4, 6, 6], kind);
+    assert.deepEqual([n('Chart title'), n('X axis'), n('Y axis')], [4, 8, 8], kind);
   }
 });
 

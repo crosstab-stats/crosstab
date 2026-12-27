@@ -115,7 +115,7 @@ export function chartKinds(lib) {
     legendFormatControls, plotRightInset, plotVerticalInset,
     errorBarsControl, titleControls, axisControls, valueLabelFormatControls,
     pointSizeControl, showPointsControl, markControl, summaryControl, valueMeasureControl,
-    rowHeightControl, plotSizeControl,
+    rowHeightControl, plotSizeControl, tickSizeOf, tickWeightOf, tickRoom,
     // The three layers: plot rect, floating legend, title on top. See the "Insets, not
     // reservations" note in the stdlib for why none of them takes room from the others.
     designBox, scalePlot, titleBlock, layerOpen, LAYER_CLOSE, svgClose,
@@ -234,7 +234,14 @@ export function chartKinds(lib) {
       valueLabelsControl(),
       ...valueLabelFormatControls(),
       ...titleControls(model),
-      ...axisControls('x', model),
+      // On a bar or line chart this axis holds the categories, and on a radar the very
+      // same labels are the spokes — both are "X tick labels", which is the one name the
+      // id is allowed (test/chart-options-consistency.test.mjs).
+      //
+      // The x-axis TITLE is hidden for a radar, which has these labels but no axis to
+      // run a title along — it was accepting text that renderRadar never drew.
+      ...axisControls('x', model,
+        model.profile ? { titleVisibleWhen: { control: 'mark', notEquals: 'radar' } } : {}),
       // The y-axis title is a render-time default the model doesn't carry, and for a
       // counts chart it TRACKS the "Show values as" control: Count vs Percent. Pre-fill
       // the box with that effective default (via defaultFrom) so it's editable/clearable
@@ -337,12 +344,21 @@ export function chartKinds(lib) {
     const xTitle = view.xAxisTitle ?? model.axes?.x?.title;
     const yTitle = view.yAxisTitle ?? model.axes?.y?.title;
 
+    const xTick = tickSizeOf(view, 'x', 11);
+    const yTick = tickSizeOf(view, 'y', 11);
     const mRight = plotRightInset(view, { none: 18 });
     const mTop = (chartTitle ? 34 : 14) + plotVerticalInset(view, 'top', series.length > 1);
     const rotate = cats.length > 6 || Math.max(0, ...cats.map((c) => (c.label || c.key).length)) > 6;
     const longestX = Math.max(0, ...cats.map((c) => (c.label || c.key).length));
-    const mBottom = (rotate ? Math.min(120, 28 + longestX * 6) : 40) + (xTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', series.length > 1);
-    const mLeft = 56 + (yTitle ? 16 : 0);
+    // Rotated labels run DIAGONALLY into the bottom gutter, so their depth is already a
+    // function of character count — it has to scale with the type size as well, which is
+    // why the per-character 6 becomes a ratio of the size rather than a second literal.
+    // The 120 ceiling stays: past that the chart is all axis and no data, and the right
+    // answer is fewer categories.
+    const mBottom = (rotate
+      ? Math.min(120, 28 + longestX * 6 * (xTick / 11))
+      : 29 + xTick) + (xTitle ? 16 : 0) + plotVerticalInset(view, 'bottom', series.length > 1);
+    const mLeft = 56 + (yTitle ? 16 : 0) + tickRoom(view, 'y', 11, 0.6);
 
     const canvas = designBox();
     const box = scalePlot({ x0: mLeft, x1: W - mRight, y0: H - mBottom, y1: mTop }, view);
@@ -361,7 +377,9 @@ export function chartKinds(lib) {
         out.push(`<line x1="${box.x0}" y1="${r(y)}" x2="${box.x1}" y2="${r(y)}" stroke="${GRID}" stroke-width="1"/>`);
       }
       out.push(`<line x1="${r(box.x0 - 5)}" y1="${r(y)}" x2="${r(box.x0)}" y2="${r(y)}" stroke="${AXIS}" stroke-width="1"/>`);
-      out.push(text(box.x0 - 8, y + 4, fmtNum(t), { size: 11, anchor: 'end', fill: AXIS }));
+      out.push(text(box.x0 - 8, y + yTick / 2.8, fmtNum(t), {
+        size: yTick, anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
+      }));
     }
     minorTicks(out, ticks, yScale, 'y', box.x0);
     out.push(`<line x1="${box.x0}" y1="${r(yScale(yMax))}" x2="${box.x0}" y2="${r(yScale(yMin))}" stroke="${AXIS}" stroke-width="1"/>`);
@@ -385,10 +403,14 @@ export function chartKinds(lib) {
     for (let ci = 0; ci < cats.length; ci++) {
       const cx = xCenter(ci);
       const lab = esc(cats[ci].label || cats[ci].key);
+      const xw = tickWeightOf(view, 'x') ? ' font-weight="600"' : '';
       if (rotate) {
-        out.push(`<text x="${r(cx)}" y="${r(box.y0 + 12)}" font-size="11" fill="${AXIS}" text-anchor="end" transform="rotate(-40 ${r(cx)} ${r(box.y0 + 12)})">${lab}</text>`);
+        const ry = box.y0 + 1 + xTick;
+        out.push(`<text x="${r(cx)}" y="${r(ry)}" font-size="${xTick}" fill="${AXIS}" text-anchor="end"${xw} transform="rotate(-40 ${r(cx)} ${r(ry)})">${lab}</text>`);
       } else {
-        out.push(text(cx, box.y0 + 16, lab, { size: 11, anchor: 'middle', fill: AXIS }));
+        out.push(text(cx, box.y0 + 5 + xTick, lab, {
+          size: xTick, anchor: 'middle', fill: AXIS, weight: tickWeightOf(view, 'x'),
+        }));
       }
     }
 
@@ -573,16 +595,84 @@ export function chartKinds(lib) {
     );
     const cx = (box.x0 + box.x1) / 2;
     const cy = (box.y0 + box.y1) / 2;
+    const spokeSize = tickSizeOf(view, 'x', 11);
+    // 11, not the 10 these rings used to be drawn at. One control cannot honestly carry
+    // two defaults: the Y tick size box is built from the categorical kind's model and
+    // cannot know the mark is radar (mark is a VIEW setting), so it would have shown 11
+    // over rings drawn at 10 — the `legendSizeOf` lie, a control displaying a number the
+    // SVG does not use. A 1px restyle of existing radars is the cheaper of the two.
+    const ringSize = tickSizeOf(view, 'y', 11);
     // Room for the spoke labels, which sit OUTSIDE the outer ring.
-    const radius = Math.max(12, Math.min((box.x1 - box.x0) / 2, (box.y0 - box.y1) / 2) - 30);
+    //
+    // The ring is the only place that room can come from, so the radius is SOLVED for
+    // rather than guessed at. A first attempt reserved a flat 2.2px per point of type;
+    // it held to about 20pt and then clipped, because what a spoke label needs is a
+    // function of its LENGTH as much as its size, and of where it sits on the circle:
+    // "Receiving on the half-turn" at 3 o'clock runs straight at the canvas edge, while
+    // the same words at 12 o'clock are centred and nearly free. Measured in the browser
+    // with getBBox, which is how the clipping at 24pt was found at all.
+    //
+    // So: walk the radius down until every label fits, checking each spoke against the
+    // box it actually has. Eight spokes and a few dozen steps — the cost is nothing and
+    // the alternative is a closed form that needs a comment longer than this one.
+    // Twelve o'clock, clockwise — the convention every radar in the wild uses, so a
+    // reader's habit of starting at the top and going round is not defeated. Declared
+    // here rather than with the other geometry below because the radius solve needs it.
+    const theta = (ci) => (ci / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2;
+
+    const labelGap = 3 + spokeSize;
+    const CH = 0.62; // width of one character, as a fraction of the type size
+
+    /**
+     * How much horizontal room a spoke has for its label, and how it is anchored.
+     *
+     * Both the radius solve and the drawing go through this, so what is measured is
+     * what is drawn — the usual reason a layout fix works in one and not the other.
+     */
+    const slotFor = (ci, rad) => {
+      const dx = Math.cos(theta(ci));
+      const at = cx + dx * (rad + labelGap);
+      const anchor = Math.abs(dx) < 0.25 ? 'middle' : (dx > 0 ? 'start' : 'end');
+      const room = anchor === 'start' ? box.x1 - at
+        : anchor === 'end' ? at - box.x0
+          : Math.min(at - box.x0, box.x1 - at) * 2;
+      return { at, anchor, room: Math.max(spokeSize * 3, room) };
+    };
+
+    // Shrinking the ring alone cannot save a long label: at 24pt "Receiving on the
+    // half-turn" is wider than half the canvas, so there is no radius at which it fits
+    // on one line. Long labels WRAP, which is what every radar in the wild does, and
+    // the radius solve below then only has to find room for the widest wrapped line.
+    // Three lines is the cap — past that the labels are the chart.
+    const linesFor = (ci, rad) => {
+      const { room } = slotFor(ci, rad);
+      return wrapToWidth(String(cats[ci].label || cats[ci].key), room / (spokeSize * CH), 3);
+    };
+    /** Does every label fit on ONE line at this radius? */
+    const fitsOnOneLine = (rad) => cats.every((c, ci) => {
+      const { room } = slotFor(ci, rad);
+      return String(c.label || c.key).length * spokeSize * CH <= room;
+    });
+
+    const roomy = Math.min((box.x1 - box.x0) / 2, (box.y0 - box.y1) / 2) - 30;
+    let radius = Math.max(12, roomy);
+    // Order matters, and it is the order a person would use. Keep the label on ONE line
+    // if it can be; buy that with ring radius if it cannot; wrap only when even a much
+    // smaller ring will not do. Wrapping first (the version before this) meant the ring
+    // never shrank at all and a long name broke into three lines while half the canvas
+    // sat empty — technically on-canvas and obviously wrong to look at.
+    //
+    // The floor is 45% of the available room: past that the ring is too small to read a
+    // shape off, which is the entire job of a radar, and a wrapped label is the better
+    // trade. 11pt labels have always fitted at the starting radius, so nothing here runs
+    // for a chart drawn before this existed.
+    const floor = Math.max(12, roomy * 0.45);
+    while (radius > floor && !fitsOnOneLine(radius)) radius -= 2;
     const span = hi - lo || 1;
     const radiusAt = (v) => {
       const t = (Number.isFinite(v) ? v : lo) - lo;
       return Math.max(0, Math.min(1, t / span)) * radius;
     };
-    // Twelve o'clock, clockwise — the convention every radar in the wild uses, so a
-    // reader's habit of starting at the top and going round is not defeated.
-    const theta = (ci) => (ci / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2;
     const ptx = (ci, rad) => cx + Math.cos(theta(ci)) * rad;
     const pty = (ci, rad) => cy + Math.sin(theta(ci)) * rad;
     const ringPts = (rad) => cats.map((_c, ci) => `${r(ptx(ci, rad))},${r(pty(ci, rad))}`).join(' ');
@@ -643,20 +733,31 @@ export function chartKinds(lib) {
     // now allowed (core/sanitize-html.js) and this is why.
     for (const t of ticks) {
       const rad = radiusAt(t);
+      // The halo scales with the type or it stops covering the glyph's descenders.
+      const halo = Math.max(2.5, ringSize / 4);
       out.push(
-        `<text x="${r(cx + 4)}" y="${r(cy - rad + 11)}" font-size="10" fill="${AXIS}" text-anchor="start"`
-        + ` stroke="#fff" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(fmtNum(t))}</text>`,
+        `<text x="${r(cx + 4)}" y="${r(cy - rad + 1 + ringSize)}" font-size="${ringSize}" fill="${AXIS}" text-anchor="start"`
+        + (tickWeightOf(view, 'y') ? ' font-weight="600"' : '')
+        + ` stroke="#fff" stroke-width="${halo}" paint-order="stroke" stroke-linejoin="round">${esc(fmtNum(t))}</text>`,
       );
     }
 
     // Spoke labels, anchored by which side of the circle they are on so they lean away
     // from the plot rather than across it.
     for (let ci = 0; ci < n; ci++) {
-      const lx = ptx(ci, radius + 14);
-      const ly = pty(ci, radius + 14);
-      const dx = Math.cos(theta(ci));
-      const anchor = Math.abs(dx) < 0.25 ? 'middle' : (dx > 0 ? 'start' : 'end');
-      out.push(text(lx, ly + 4, cats[ci].label || cats[ci].key, { size: 11, anchor, fill: AXIS }));
+      // The gap from the ring grows with the type too: at 14px a 20pt label sat on the
+      // outer ring, which reads as a value rather than a name.
+      const { at, anchor } = slotFor(ci, radius);
+      const lines = linesFor(ci, radius);
+      const ly = pty(ci, radius + labelGap);
+      // A wrapped label is centred on the spoke vertically, so two lines straddle it
+      // rather than hanging below and drifting into the ring.
+      const top = ly + spokeSize / 2.8 - ((lines.length - 1) * spokeSize * 1.15) / 2;
+      lines.forEach((line, li) => {
+        out.push(text(at, top + li * spokeSize * 1.15, line, {
+          size: spokeSize, anchor, fill: AXIS, weight: tickWeightOf(view, 'x'),
+        }));
+      });
     }
 
     if (axisTitle) {
@@ -797,10 +898,12 @@ export function chartKinds(lib) {
     const xTitle = view.xAxisTitle ?? model.axes?.x?.title;
     const yTitle = view.yAxisTitle ?? model.axes?.y?.title;
 
+    const xTick = tickSizeOf(view, 'x', 11);
+    const yTick = tickSizeOf(view, 'y', 11);
     const mRight = plotRightInset(view, { none: 18 });
     const mTop = chartTitle ? 34 : 16;
-    const mBottom = 42 + (xTitle ? 16 : 0);
-    const mLeft = 56 + (yTitle ? 16 : 0);
+    const mBottom = 42 + (xTitle ? 16 : 0) + tickRoom(view, 'x', 11);
+    const mLeft = 56 + (yTitle ? 16 : 0) + tickRoom(view, 'y', 11, 0.6);
     const canvas = designBox();
     const box = scalePlot({ x0: mLeft, x1: W - mRight, y0: H - mBottom, y1: mTop }, view);
     const xScale = (x) => box.x0 + ((x - xMin) / (xMax - xMin || 1)) * (box.x1 - box.x0);
@@ -815,7 +918,9 @@ export function chartKinds(lib) {
         out.push(`<line x1="${box.x0}" y1="${r(y)}" x2="${box.x1}" y2="${r(y)}" stroke="${GRID}" stroke-width="1"/>`);
       }
       out.push(`<line x1="${r(box.x0 - 5)}" y1="${r(y)}" x2="${r(box.x0)}" y2="${r(y)}" stroke="${AXIS}" stroke-width="1"/>`);
-      out.push(text(box.x0 - 8, y + 4, fmtNum(t), { size: 11, anchor: 'end', fill: AXIS }));
+      out.push(text(box.x0 - 8, y + yTick / 2.8, fmtNum(t), {
+        size: yTick, anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
+      }));
     }
     for (const t of xticks) {
       const x = xScale(t);
@@ -823,7 +928,9 @@ export function chartKinds(lib) {
         out.push(`<line x1="${r(x)}" y1="${box.y1}" x2="${r(x)}" y2="${box.y0}" stroke="${GRID}" stroke-width="1"/>`);
       }
       out.push(`<line x1="${r(x)}" y1="${r(box.y0)}" x2="${r(x)}" y2="${r(box.y0 + 5)}" stroke="${AXIS}" stroke-width="1"/>`);
-      out.push(text(x, box.y0 + 18, fmtNum(t), { size: 11, anchor: 'middle', fill: AXIS }));
+      out.push(text(x, box.y0 + 7 + xTick, fmtNum(t), {
+        size: xTick, anchor: 'middle', fill: AXIS, weight: tickWeightOf(view, 'x'),
+      }));
     }
     minorTicks(out, yticks, yScale, 'y', box.x0);
     minorTicks(out, xticks, xScale, 'x', box.y0);
@@ -1778,12 +1885,19 @@ export function chartKinds(lib) {
       // Height is driven by the study count — a 40-study meta-analysis cannot be squeezed
       // into the shared 460px canvas without the rows colliding.
       const mTop = (title ? 34 : 14) + 18; // + column header strip
-      const mBottom = 40 + (xTitle ? 16 : 0);
+      // A forest plot's studies ARE its categorical axis, drawn down the left instead of
+      // along the bottom, so they answer to the y tick control.
+      const yTick = tickSizeOf(view, 'y', 11);
+      const xTick = tickSizeOf(view, 'x', 10.5);
+      const mBottom = 40 + (xTitle ? 16 : 0) + tickRoom(view, 'x', 10.5);
       const bodyH = rowH * rows.length + (summary ? rowH * 1.6 : 0);
       const height = mTop + bodyH + mBottom;
 
-      // Left column holds study labels, right column the numeric readout.
-      const labelW = Math.min(210, Math.max(90, Math.max(...rows.map((s) => String(s.label || s.key).length)) * 6.2 + 12));
+      // Left column holds study labels, right column the numeric readout. The gutter and
+      // the clip that fills it both scale with the type, or a bigger label is simply
+      // truncated harder into the same 210px and nothing looks like it worked.
+      const labelCh = 6.2 * (yTick / 11);
+      const labelW = Math.min(210 * (yTick / 11), Math.max(90, Math.max(...rows.map((s) => String(s.label || s.key).length)) * labelCh + 12));
       const valueW = (view.showValues !== false ? 118 : 0) + (hasWeights ? 52 : 0);
       const box = { x0: 12 + labelW, x1: W - 12 - valueW, y0: mTop, y1: mTop + bodyH };
 
@@ -1831,7 +1945,9 @@ export function chartKinds(lib) {
 
       rows.forEach((s, i) => {
         const cy = box.y0 + rowH * (i + 0.5);
-        out.push(text(12, cy + 4, esc(clip(s.label || s.key, Math.floor(labelW / 6.2))), { size: 11, fill: '#333' }));
+        out.push(text(12, cy + yTick / 2.8, esc(clip(s.label || s.key, Math.floor(labelW / labelCh))), {
+          size: yTick, fill: '#333', weight: tickWeightOf(view, 'y'),
+        }));
 
         if (ax.ok(s.lo) && ax.ok(s.hi)) {
           out.push(`<line x1="${r(xScale(s.lo))}" y1="${r(cy)}" x2="${r(xScale(s.hi))}" y2="${r(cy)}" stroke="${colour}" stroke-width="1.2"/>`);
@@ -1859,7 +1975,7 @@ export function chartKinds(lib) {
         const cxL = ax.ok(summary.lo) ? xScale(summary.lo) : cxE;
         const cxH = ax.ok(summary.hi) ? xScale(summary.hi) : cxE;
         out.push(`<polygon points="${r(cxL)},${r(cy)} ${r(cxE)},${r(cy - half)} ${r(cxH)},${r(cy)} ${r(cxE)},${r(cy + half)}" fill="#222222"/>`);
-        out.push(text(12, cy + 4, esc(summary.label || 'Pooled estimate'), { size: 11, fill: '#222', weight: 600 }));
+        out.push(text(12, cy + yTick / 2.8, esc(summary.label || 'Pooled estimate'), { size: yTick, fill: '#222', weight: 600 }));
         if (view.showValues !== false) {
           out.push(text(W - 12, cy + 4, esc(fmtCi(summary.est, summary.lo, summary.hi)),
             { size: 10.5, anchor: 'end', fill: '#222', weight: 600 }));
@@ -1876,7 +1992,9 @@ export function chartKinds(lib) {
         const shown = view.logScale ? Math.exp(t) : t;
         const x = box.x0 + ((t - xLo) / (xHi - xLo || 1)) * (box.x1 - box.x0);
         out.push(`<line x1="${r(x)}" y1="${r(axisY)}" x2="${r(x)}" y2="${r(axisY + 4)}" stroke="${AXIS}" stroke-width="1"/>`);
-        out.push(text(x, axisY + 16, fmtNum(shown), { size: 10.5, anchor: 'middle', fill: AXIS }));
+        out.push(text(x, axisY + 5.5 + xTick, fmtNum(shown), {
+          size: xTick, anchor: 'middle', fill: AXIS, weight: tickWeightOf(view, 'x'),
+        }));
       }
       if (xTitle) {
         out.push(text((box.x0 + box.x1) / 2, height - 6, esc(xTitle),
@@ -1965,11 +2083,15 @@ export function chartKinds(lib) {
       const base = Number.isFinite(model.baseline) ? model.baseline : null;
 
       const mTop = (title ? 34 : 14) + 16;
-      const mBottom = 40 + (xTitle ? 16 : 0);
+      // Same as the forest: the driver names down the left are this chart's categories.
+      const yTick = tickSizeOf(view, 'y', 11);
+      const xTick = tickSizeOf(view, 'x', 11);
+      const mBottom = 40 + (xTitle ? 16 : 0) + tickRoom(view, 'x', 11);
       const bodyH = rowH * rows.length;
       const height = mTop + bodyH + mBottom;
 
-      const labelW = Math.min(230, Math.max(90, Math.max(...rows.map((b) => String(b.label || b.key || '').length)) * 6.2 + 12));
+      const labelCh = 6.2 * (yTick / 11);
+      const labelW = Math.min(230 * (yTick / 11), Math.max(90, Math.max(...rows.map((b) => String(b.label || b.key || '').length)) * labelCh + 12));
       const valueW = view.showSwing !== false ? 86 : 0;
       const box = { x0: 12 + labelW, x1: W - 12 - valueW, y0: mTop, y1: mTop + bodyH };
 
@@ -1996,7 +2118,9 @@ export function chartKinds(lib) {
           out.push(`<line x1="${r(x)}" y1="${r(box.y0)}" x2="${r(x)}" y2="${r(box.y1)}" stroke="${GRID}" stroke-width="1"/>`);
         }
         out.push(`<line x1="${r(x)}" y1="${r(box.y1)}" x2="${r(x)}" y2="${r(box.y1 + 5)}" stroke="${AXIS}" stroke-width="1"/>`);
-        out.push(text(x, box.y1 + 18, fmtNum(t), { size: 11, anchor: 'middle', fill: AXIS }));
+        out.push(text(x, box.y1 + 7 + xTick, fmtNum(t), {
+          size: xTick, anchor: 'middle', fill: AXIS, weight: tickWeightOf(view, 'x'),
+        }));
       }
       out.push(`<line x1="${r(box.x0)}" y1="${r(box.y1)}" x2="${r(box.x1)}" y2="${r(box.y1)}" stroke="${AXIS}" stroke-width="1"/>`);
 
@@ -2011,7 +2135,9 @@ export function chartKinds(lib) {
         const x0 = xScale(Math.min(b.lo, b.hi));
         const x1 = xScale(Math.max(b.lo, b.hi));
         out.push(`<rect x="${r(x0)}" y="${r(y + 3)}" width="${r(Math.max(1, x1 - x0))}" height="${r(rowH - 8)}" fill="${colour}" fill-opacity="0.85"/>`);
-        out.push(text(12, cy + 4, esc(clip(b.label || b.key || '', Math.floor(labelW / 6.2))), { size: 11, fill: '#333' }));
+        out.push(text(12, cy + yTick / 2.8, esc(clip(b.label || b.key || '', Math.floor(labelW / labelCh))), {
+          size: yTick, fill: '#333', weight: tickWeightOf(view, 'y'),
+        }));
         if (view.showSwing !== false) {
           out.push(text(W - 12, cy + 4, fmtNum(b.swing), { size: 10.5, anchor: 'end', fill: '#555' }));
         }
@@ -2325,7 +2451,9 @@ export function chartKinds(lib) {
     // word wrapping: a panel is ~130px tall and those captions do not fit on one line, so
     // clipping them to the panel height (the first attempt) truncated every real label.
     const caseLabelAt = view.caseLabel || (panels.length > 1 ? 'axis' : 'panel');
-    const LAB_SIZE = 10;
+    // The case/context labels down the left are this chart's row identity — y.
+    const LAB_SIZE = tickSizeOf(view, 'y', 10);
+    const scedXTick = tickSizeOf(view, 'x', 11);
     const labWidth = Math.max(1, Math.floor((panelH - 6) / (LAB_SIZE * 0.56))); // chars per line
     // `wrapToWidth` always yields at least one line, blank if there was no text — the
     // legend needs that, because an unlabelled entry still has a swatch sitting on its
@@ -2342,7 +2470,7 @@ export function chartKinds(lib) {
     const yTitleW = yTitle ? 18 : 0;
     const contextGutter = gutterFor(contextLines);
     const caseGutter = gutterFor(caseLines);
-    const mLeft = 54 + yTitleW + contextGutter + caseGutter;
+    const mLeft = 54 + yTitleW + contextGutter + caseGutter + tickRoom(view, 'y', 10, 0.6);
     const topPad = view.phaseLabels === 'none' ? 0 : 14;
     const totalH = mTop + topPad + panels.length * (panelH + gap) - gap + mBottom;
 
@@ -2387,7 +2515,9 @@ export function chartKinds(lib) {
         const y = yScale(t);
         if (view.gridlines) out.push(`<line x1="${r(mLeft)}" y1="${r(y)}" x2="${r(W - mRight)}" y2="${r(y)}" stroke="${GRID}" stroke-width="1"/>`);
         out.push(`<line x1="${r(mLeft - 5)}" y1="${r(y)}" x2="${r(mLeft)}" y2="${r(y)}" stroke="${AXIS}" stroke-width="1"/>`);
-        out.push(text(mLeft - 8, y + 4, fmtNum(t), { size: 10.5, anchor: 'end', fill: AXIS }));
+        out.push(text(mLeft - 8, y + LAB_SIZE / 2.6, fmtNum(t), {
+          size: Math.max(1, LAB_SIZE + 0.5), anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
+        }));
       }
       out.push(`<line x1="${r(mLeft)}" y1="${r(y1)}" x2="${r(mLeft)}" y2="${r(y0)}" stroke="${AXIS}" stroke-width="1"/>`);
       out.push(`<line x1="${r(mLeft)}" y1="${r(y0)}" x2="${r(W - mRight)}" y2="${r(y0)}" stroke="${AXIS}" stroke-width="1"/>`);
@@ -2397,7 +2527,11 @@ export function chartKinds(lib) {
         const x = xScale(t);
         if (x < mLeft - 0.5 || x > W - mRight + 0.5) continue;
         out.push(`<line x1="${r(x)}" y1="${r(y0)}" x2="${r(x)}" y2="${r(y0 + 4)}" stroke="${AXIS}" stroke-width="1"/>`);
-        if (isLast) out.push(text(x, y0 + 17, fmtNum(t), { size: 11, anchor: 'middle', fill: AXIS }));
+        if (isLast) {
+          out.push(text(x, y0 + 6 + scedXTick, fmtNum(t), {
+            size: scedXTick, anchor: 'middle', fill: AXIS, weight: tickWeightOf(view, 'x'),
+          }));
+        }
       }
 
       // Phase-change lines sit BETWEEN the adjacent sessions, not on a data point.
@@ -2743,10 +2877,14 @@ export function chartKinds(lib) {
         return errorSvg('Dendrogram: needs a merge structure from hierarchical clustering.');
       }
 
+      // Leaf names are this chart's categories (x); the distance ticks are y.
+      const xTick = tickSizeOf(view, 'x', 10.5);
+      const yTick = tickSizeOf(view, 'y', 11);
+      // Leaf labels are rotated -60deg, so their depth is a function of length AND size.
       const labelH = view.leafLabels === false
         ? 18
-        : Math.min(160, 14 + Math.max(...leaves.map((l) => (l.label || l.key).length)) * 5.4);
-      const box = scalePlot({ x0: 54, x1: W - 18, y0: H - labelH, y1: 26 }, view);
+        : Math.min(160 * (xTick / 10.5), 14 + Math.max(...leaves.map((l) => (l.label || l.key).length)) * 5.4 * (xTick / 10.5));
+      const box = scalePlot({ x0: 54 + tickRoom(view, 'y', 11, 0.6), x1: W - 18, y0: H - labelH, y1: 26 }, view);
       const top = Math.max(...height, 1e-9);
       const yScale = (h) => box.y0 - (h / top) * (box.y0 - box.y1);
       const slot = (box.x1 - box.x0) / leaves.length;
@@ -2770,7 +2908,9 @@ export function chartKinds(lib) {
         const y = yScale(t);
         if (view.gridlines) out.push(`<line x1="${r(box.x0)}" y1="${r(y)}" x2="${r(box.x1)}" y2="${r(y)}" stroke="${GRID}" stroke-width="1"/>`);
         out.push(`<line x1="${r(box.x0 - 5)}" y1="${r(y)}" x2="${r(box.x0)}" y2="${r(y)}" stroke="${AXIS}" stroke-width="1"/>`);
-        out.push(text(box.x0 - 8, y + 4, fmtNum(t), { size: 11, anchor: 'end', fill: AXIS }));
+        out.push(text(box.x0 - 8, y + yTick / 2.8, fmtNum(t), {
+          size: yTick, anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
+        }));
       }
       out.push(`<line x1="${r(box.x0)}" y1="${r(box.y1)}" x2="${r(box.x0)}" y2="${r(box.y0)}" stroke="${AXIS}" stroke-width="1"/>`);
 
@@ -2798,7 +2938,9 @@ export function chartKinds(lib) {
       if (view.leafLabels !== false) {
         leaves.forEach((l, i) => {
           const x = leafX(i);
-          out.push(`<text x="${r(x)}" y="${r(box.y0 + 12)}" font-size="10.5" fill="${AXIS}" text-anchor="end" transform="rotate(-60 ${r(x)} ${r(box.y0 + 12)})">${esc(clip(l.label || l.key, 24))}</text>`);
+          const lw = tickWeightOf(view, 'x') ? ' font-weight="600"' : '';
+          const ly2 = box.y0 + 1.5 + xTick;
+          out.push(`<text x="${r(x)}" y="${r(ly2)}" font-size="${xTick}" fill="${AXIS}" text-anchor="end"${lw} transform="rotate(-60 ${r(x)} ${r(ly2)})">${esc(clip(l.label || l.key, 24))}</text>`);
         });
       }
 
@@ -3025,9 +3167,13 @@ export function chartKinds(lib) {
       // Row labels need width; column labels need height. Measured from the text rather
       // than guessed, because a correlation matrix of variable LABELS is the common case
       // and "Household income before tax" is not a short string.
-      const size = 11;
-      const rowLabelW = Math.min(220, 10 + Math.max(...rows.map((r) => (r.label || r.key).length)) * size * 0.56);
-      const colLabelH = Math.min(140, 10 + Math.max(...cols.map((c) => (c.label || c.key).length)) * size * 0.5);
+      // Both gutters were already derived from the type size rather than hardcoded, so
+      // making them answer to the control is only a matter of splitting the one `size`
+      // into the two axes it was always serving: rows are y, columns are x.
+      const yTick = tickSizeOf(view, 'y', 11);
+      const xTick = tickSizeOf(view, 'x', 11);
+      const rowLabelW = Math.min(220 * (yTick / 11), 10 + Math.max(...rows.map((r) => (r.label || r.key).length)) * yTick * 0.56);
+      const colLabelH = Math.min(140 * (xTick / 11), 10 + Math.max(...cols.map((c) => (c.label || c.key).length)) * xTick * 0.5);
       const box = scalePlot({
         x0: rowLabelW + 8, x1: W - 150, y0: H - 24, y1: colLabelH + 8,
       }, view);
@@ -3068,8 +3214,8 @@ export function chartKinds(lib) {
 
       // Row labels, right-aligned against the grid.
       rows.forEach((rw, i) => {
-        out.push(text(box.x0 - 6, box.y1 + ch * (i + 0.5) + 4, esc(clip(rw.label || rw.key, 34)), {
-          size, anchor: 'end', fill: AXIS,
+        out.push(text(box.x0 - 6, box.y1 + ch * (i + 0.5) + yTick / 2.8, esc(clip(rw.label || rw.key, 34)), {
+          size: yTick, anchor: 'end', fill: AXIS, weight: tickWeightOf(view, 'y'),
         }));
       });
       // Column labels, rotated: a matrix is usually square and its columns are the same
@@ -3077,7 +3223,8 @@ export function chartKinds(lib) {
       cols.forEach((cl, j) => {
         const cx = box.x0 + cw * (j + 0.5);
         const cy = box.y1 - 6;
-        out.push(`<text x="${r(cx)}" y="${r(cy)}" font-size="${size}" fill="${AXIS}" text-anchor="start" transform="rotate(-60 ${r(cx)} ${r(cy)})">${esc(clip(cl.label || cl.key, 28))}</text>`);
+        const cw2 = tickWeightOf(view, 'x') ? ' font-weight="600"' : '';
+        out.push(`<text x="${r(cx)}" y="${r(cy)}" font-size="${xTick}" fill="${AXIS}" text-anchor="start"${cw2} transform="rotate(-60 ${r(cx)} ${r(cy)})">${esc(clip(cl.label || cl.key, 28))}</text>`);
       });
 
       out.push(LAYER_CLOSE);

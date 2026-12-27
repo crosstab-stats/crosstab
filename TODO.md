@@ -3300,6 +3300,50 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#221 — tick and category labels are editable, in every chart kind. 2026-12-26,
+      owner: "those axis labels are kinda small, and oddly there isn't a setting for
+      them in the chart options. I can edit the value labels, but not the chart
+      criterion labels."** Correct, and not a radar gap: `valueLabelFormatControls` has
+      governed the numbers ON the marks for as long as it has existed, while the tick
+      and category labels were a hardcoded 11 (and 10.5, and 10) at three dozen sites
+      and settable from nowhere.
+
+      Two rows added to the shared `axisControls`, so every kind gained them at once:
+      **X/Y tick label size** and **bold**. Honoured by `bandFrame` and `xyFrame` (which
+      between them draw most kinds) plus the hand-rolled axes in categorical, radar,
+      scatter, forest, tornado, sced, dendrogram and heatmap. Pie, path and word cloud
+      have no axes and correctly do not offer it.
+
+      **Three things that made this more than a number box:**
+
+      1. **Per-kind defaults, not one number.** A kind's current literal becomes its
+         control default, so a chart nobody has touched renders byte-identically — the
+         same reasoning `pointSizeControl` already carried, and pinned by a negative
+         control over every kind. The one deliberate exception is the radar's ring
+         values, 10 → 11: one control cannot honestly carry two defaults, since the
+         Y-size box is built from the model and cannot know the mark is a radar. A
+         control displaying a number the SVG does not use is the `legendSizeOf` lie.
+      2. **Margins grow from the setting** (`tickRoom`), or enlarging a label just
+         pushes it off the canvas — which looks more broken than small type. Zero at
+         each kind's default, so no existing gutter was re-tuned.
+      3. **The radar needed a policy, not a reserve.** A flat 2.2px-per-point reserve
+         passed every test in the file and still clipped at 24pt, because what a spoke
+         label needs is a function of its LENGTH as much as its size. Found with
+         `getBBox` in the browser. Shrinking the ring cannot save a label wider than
+         half the canvas, so the order is now: keep it on one line; buy that with ring
+         radius down to a floor of 45%; wrap only then. Wrapping FIRST was tried and is
+         worse — a name in three lines with half the canvas empty, technically
+         on-canvas and obviously wrong to look at.
+
+      Also fixed in passing: the **X axis title box was offered on a radar** and
+      `renderRadar` never drew it, so it accepted text that went nowhere. Hidden by
+      mark, via a new `titleVisibleWhen`.
+
+      Verified in the browser at 11/17/24/30/40pt with `getBBox` on both axes: no text
+      leaves the canvas at any size. `test/chart-models.mjs` was extracted so the
+      tick-label tests and the options-consistency tests share one model per kind rather
+      than drifting apart.
+
 - [x] **#219 — the matches data type: when, against whom, where, and in what weather.
       2026-12-26, owner's call: "if it's worth doing, it's worth doing right."** Shipped.
 

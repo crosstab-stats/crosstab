@@ -3177,6 +3177,27 @@ works. **The one bug that mattered here was in the form, not the network** — s
       a plausible wrong answer.
 
 
+### Axis tick / category label size (#221)
+
+Every chart's ⚙ Chart options now has **X/Y tick label size** and **bold** under the
+axis sections. The suite covers the arithmetic; what it cannot see is whether text is
+actually clipped, because that is a measured property of the rendered SVG.
+
+- [x] **Nothing leaves the canvas at any size** — verified 2026-12-26 at 11, 17, 24, 30
+      and 40pt on an 8-criterion radar, measured with `getBBox()` on each `<text>`
+      against the `viewBox`, both axes. Recipe is in `docs/AUTOMATION.md`.
+      The estimator in `test/chart-tick-labels.test.mjs` approximates character widths;
+      `getBBox` is the real thing and is what found the 24pt clipping the tests missed.
+- [ ] **A kind not in the list above.** The sweep touched categorical, radar, scatter,
+      forest, tornado, sced, dendrogram, heatmap and everything drawn through
+      `bandFrame`/`xyFrame`. Pie, path and word cloud have no axes and do not offer the
+      control. If a new kind hand-rolls an axis, it needs `tickSizeOf` AND a `tickRoom`
+      on its gutter — the second is the one that gets forgotten, and the test file's
+      canvas check is what catches it.
+- [ ] **A saved chart from before this change** still renders identically. Defaults are
+      per-kind for this reason. The one intended difference is a radar's ring values,
+      10pt → 11pt.
+
 ## 39. Known-legitimate differences from SPSS
 
 Check this list before filing an arithmetic finding. Every row is a case where CrossTab
