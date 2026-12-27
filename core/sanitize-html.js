@@ -68,6 +68,17 @@ const ALLOWED_ATTRS = new Set([
   // sanitised. Same safety class as `stroke-linejoin` above: no URL, no execution, no
   // network, purely how existing paint is ordered.
   'paint-order',
+  // `dx`/`dy` so a MULTI-LINE text run stacks. `tspan` was already an allowed tag and
+  // `x` an allowed attribute, so a wrapped label survived sanitising as the right number
+  // of tspans at the right x and ALL AT THE SAME y — every line painted over the one
+  // before it. Worse than not wrapping, which at least leaves one readable string.
+  //
+  // Found in the app (#220): a chart legend whose series label was long enough to wrap
+  // rendered as overlapping glyph soup. It had been that way for every chart kind, since
+  // `textLines` is shared — the labels in the test fixtures were simply all short.
+  // Exactly the `paint-order` story one attribute along, and the same safety class:
+  // pure geometry, no URL, no execution, no network.
+  'dx', 'dy',
   'gradientunits', 'gradienttransform', 'offset', 'stop-color', 'stop-opacity', 'clip-path',
 ]);
 

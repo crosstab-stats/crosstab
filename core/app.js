@@ -150,6 +150,11 @@ const BUILTIN_PLUGINS = [
   './plugins/builtin-epi/index.js',
   './plugins/builtin-inequality/index.js',
   './plugins/builtin-trend/index.js',
+  // Change detection (#220) — WHERE a trend changed, as opposed to whether it trends
+  // at all (builtin-trend) or what it will do next (builtin-timeseries). Its own
+  // plugin because strucchange + segmented are a package closure nobody running a
+  // correlogram should have to carry.
+  './plugins/builtin-changepoint/index.js',
   './plugins/builtin-ecology/index.js',
   './plugins/builtin-detection/index.js',
   './plugins/builtin-ordination/index.js',

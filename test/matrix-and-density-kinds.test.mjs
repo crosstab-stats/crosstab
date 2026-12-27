@@ -361,7 +361,14 @@ const TRIANGLE = {
 
 test('the mediation triangle draws three directed arms and its boxes', () => {
   const svg = draw(TRIANGLE);
-  assert.equal((svg.match(/marker-end/g) || []).length, 3, 'every path is directed');
+  // Arrowheads are POLYGONS, not `marker-end="url(#ct-arrow)"`. The marker version is
+  // what this line used to assert, and it passed for as long as the feature was broken:
+  // the host sanitiser allows neither `<marker>` nor `marker-end`, so every one of these
+  // diagrams rendered with undirected lines while the test checked the string BEFORE
+  // sanitising. A triangle needs no `id` and no `url()`, so nothing strips it.
+  assert.equal((svg.match(/<polygon/g) || []).length, 3, 'every path is directed');
+  assert.ok(!svg.includes('marker-end'), 'and not via a marker the sanitiser drops');
+  assert.ok(!svg.includes('<marker'), 'nor a marker def that renders nothing');
   assert.ok(svg.includes('Stress') && svg.includes('Sleep') && svg.includes('Mood'));
   assert.ok(svg.includes('stroke-dasharray'), 'the direct effect is dashed');
   assert.ok(!draw(TRIANGLE, { pathLabels: false }).includes('a = .40*'));
@@ -381,7 +388,7 @@ test('a latent variable is drawn as a rounded box, an observed one square', () =
   // The latent's rx is half its height; the observed boxes use rx="3".
   assert.match(svg, /rx="17"/);
   assert.match(svg, /rx="3"/);
-  assert.equal((svg.match(/marker-end/g) || []).length, 2);
+  assert.equal((svg.match(/<polygon/g) || []).length, 2, 'both loadings are directed');
 });
 
 test('it declines rather than guessing when there is nothing to lay out', () => {

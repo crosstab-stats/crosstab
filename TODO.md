@@ -3300,6 +3300,70 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#220 — change detection: "where did the slope kick up?" SHIPPED as
+      `builtin-changepoint`.** The coach's headline question, and the same question
+      sales, symptom diaries and river gauges ask, so it is a general Time Series
+      plugin that the sports side will call rather than a private copy inside it.
+
+      Two analyses, and the choice between them is not a preference:
+      **Change in slope (segmented)** fits lines that JOIN — right whenever the series
+      cannot jump (a cumulative count, a rate) — and **Structural breaks (Bai–Perron)**
+      fits segments that may STEP, right for a regime change. Its own plugin because
+      `strucchange` + `segmented` is a closure nobody running a correlogram should carry.
+
+      **Validated against desktop R**, and the result is worth recording precisely.
+      `segmented` is pure R and agrees to every digit either side prints (psi 38.466494,
+      SE 1.537825, slopes 0.016041 / 0.359270, R² 0.964371). `strucchange` ships
+      compiled C and agrees on every reported quantity while differing by 3e-8 in the
+      raw supF double — emscripten's libm against MSVC's. The breakpoint index, its
+      interval and all six BIC values are identical. CrossTab prints supF to three
+      decimals, where the two are the same number.
+
+      **The fixture demonstrates the method choice rather than asserting it.** On a
+      series with a continuous kink at x = 40, segmented gives 38.5 ± 1.5 (contains the
+      truth) and Bai–Perron gives 35 with an interval of [34, 36] — confidently,
+      precisely wrong, because a step plus a shallower slope mimics a kink for less RSS.
+      Both reports look alike, so each says which model the reader is in.
+
+      Three things the running app found that the suite could not:
+
+      1. **`slope()` and `psi` spell the same column two ways** in the same object —
+         "St.Err." and "St.Err". The wrapper read one with the other's spelling and
+         died inside R. The validation run had not caught it because it asked only for
+         `Est.`. Now read by normalised name.
+      2. **A non-significant Davies result printed a location with no warning**, while
+         the Bai–Perron path warned in the same situation. Found by running the negative
+         control through the real plugin: on a straight line it reported a change at
+         minute 11.5 with an interval of [-1.8, 24.8] and said nothing.
+      3. **A backslash in R inside a JS template literal** — `sub("\.$", ...)` arrives
+         as `sub(".$", ...)`, stripping the last character of every column name. The
+         rule is now "write R that needs no backslashes" and a test enforces it.
+
+- [x] **#222 — two sanitiser bugs that had silently broken every chart that hit them.**
+      Found by a guard written while building [[#220]], not by looking: the chart code
+      emits SVG attributes the host sanitiser was dropping, so the TAG survived, the
+      markup looked right, nothing errored, and the picture was wrong.
+
+      - **`dy` was not allowed**, while `tspan` and `x` were. A wrapped label arrived as
+        the right number of lines at the right x and all at the same y, every line
+        painted over the one before it. Worse than no wrapping. True for every chart
+        kind since `textLines` was written; the fixtures just never used a label long
+        enough to wrap. Now allowed — pure geometry, same safety class as `x`.
+      - **Path and mediation diagrams had no arrowheads.** The kind defined an SVG
+        `<marker>` in `<defs>` and referenced it with `marker-end="url(#ct-arrow)"`;
+        the sanitiser allows neither, so the marker was unwrapped to an orphan path
+        inside `<defs>` and the reference stripped. Every mediation diagram rendered
+        undirected, which on a mediation diagram loses the entire claim. **Not fixed by
+        widening the allowlist** — a marker needs an `id` and the sanitiser refuses `id`
+        deliberately (DOM clobbering). Arrowheads are now polygons: no id, no `url()`,
+        no defs, same picture.
+
+      Two tests had asserted `marker-end` appeared and passed throughout, because they
+      checked the renderer's string and never the sanitised DOM — the same shape as
+      [[#211]]. `test/chart-sanitiser-contract.test.mjs` now derives the check from both
+      sources: every SVG attribute the charts emit must be one the sanitiser keeps. It
+      found the arrowhead bug on its first run, which is the argument for it.
+
 - [x] **#221 — tick and category labels are editable, in every chart kind. 2026-12-26,
       owner: "those axis labels are kinda small, and oddly there isn't a setting for
       them in the chart options. I can edit the value labels, but not the chart

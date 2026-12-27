@@ -95,6 +95,7 @@ test('no plugin defines its own copy of a shared formatter', () => {
     ['builtin-margins', ['ci']],
     ['builtin-meta', ['ci']],
     ['builtin-trend', ['ci']],
+    ['builtin-changepoint', ['ci']],
     ['builtin-var', ['labelOf']],
     ['builtin-mixture', ['labelOf']],
     ['builtin-compare', ['metaMap']],

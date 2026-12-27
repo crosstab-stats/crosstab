@@ -3198,6 +3198,38 @@ actually clipped, because that is a measured property of the rendered SVG.
       per-kind for this reason. The one intended difference is a radar's ring values,
       10pt → 11pt.
 
+### Change detection (#220)
+
+- [x] **Against desktop R** — verified 2026-12-27 with `spike/validate-changepoint-R.R`
+      and the same listing through `app.webr.run`. `segmented` matches to every printed
+      digit; `strucchange` matches every reported quantity and differs by 3e-8 in the
+      raw supF (it ships compiled C, segmented is pure R). Reference values and the
+      comparison live in `test/changepoint-reference.test.mjs`.
+- [x] **The negative control** — a straight line with the same noise must give
+      supF p = .11, Davies p = .24, and **zero** breaks from BIC. Run it; a detector
+      that always fires looks exactly like one that works on data that always has a
+      break in it.
+- [ ] **A cumulative total** should trigger the Durbin-Watson warning. Build a running
+      total of anything and run Change in slope on it: expect the ⚠️ naming the
+      cumulative total as the cause and differencing as the fix.
+
+### What the sanitiser keeps (#222)
+
+Two chart bugs hid here, both invisible to the suite because it compares the renderer's
+string and the sanitiser runs after it. If a chart looks subtly wrong and the SVG looks
+right, this is the first place to check.
+
+- [x] **A wrapped label stacks** — verified 2026-12-27. Give a chart a series label long
+      enough to wrap and read the legend. Expect separate lines; overlapping glyphs mean
+      `dy` is being stripped again. Check in the DOM, not the source:
+      `[...svg.querySelectorAll('tspan')].filter(t => t.hasAttribute('dy')).length`.
+- [x] **Path and mediation diagrams have arrowheads** — verified 2026-12-27, 3 lines and
+      3 `<polygon>` in the DOM. They are polygons on purpose: an SVG `<marker>` needs an
+      `id`, and the sanitiser refuses `id` deliberately.
+- [ ] **Any NEW SVG attribute a chart starts emitting.**
+      `test/chart-sanitiser-contract.test.mjs` derives this from both sources and should
+      catch it, but the failure mode is visual and silent, so look at the chart too.
+
 ## 39. Known-legitimate differences from SPSS
 
 Check this list before filing an arithmetic finding. Every row is a case where CrossTab

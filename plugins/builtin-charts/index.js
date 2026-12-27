@@ -2757,8 +2757,6 @@ export function chartKinds(lib) {
       const out = [
         svgOpen(chartAltText(model, view, `${plural(nodes.length, 'variable')}, ${plural(paths.length, 'path')}.`, 'Path diagram'), view),
         layerOpen('plot', view),
-        '<defs><marker id="ct-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-        + '<path d="M0,0 L10,5 L0,10 z" fill="#45596b"/></marker></defs>',
       ];
 
       const NODE_W = 112;
@@ -2777,13 +2775,40 @@ export function chartKinds(lib) {
         };
       };
 
+      /**
+       * The arrowhead, as an explicit triangle at the line's end.
+       *
+       * This was an SVG `<marker>` in `<defs>`, referenced with
+       * `marker-end="url(#ct-arrow)"`, and it had NEVER drawn an arrowhead in the app.
+       * The host sanitiser does not allow `<marker>`, so the element was unwrapped and
+       * its inner path left orphaned inside `<defs>` where nothing renders it; and
+       * `marker-end` was not an allowed attribute, so the reference went too. The lines
+       * came out undirected — on a mediation diagram, where the direction IS the claim.
+       *
+       * The fix is not to widen the allowlist. A marker needs an `id` to be referenced
+       * and the sanitiser refuses `id` deliberately (DOM clobbering, see its comment on
+       * `isAccessibilityAttr`), so asking for markers means asking to undo that. A
+       * polygon needs no id, no `url()` and no defs, and is the same picture.
+       */
+      const arrowHead = (x1, y1, x2, y2) => {
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        const L = 9;            // length along the line
+        const W = 3.4;          // half-width across it
+        const bx = x2 - Math.cos(ang) * L;
+        const by = y2 - Math.sin(ang) * L;
+        const nx = -Math.sin(ang) * W;
+        const ny = Math.cos(ang) * W;
+        return `<polygon points="${r(x2)},${r(y2)} ${r(bx + nx)},${r(by + ny)} ${r(bx - nx)},${r(by - ny)}" fill="#45596b"/>`;
+      };
+
       for (const p of paths) {
         const a = at.get(p.from);
         const b = at.get(p.to);
         if (!a || !b) continue;
         const e = edge(a, b);
         out.push(`<line x1="${r(e.x1)}" y1="${r(e.y1)}" x2="${r(e.x2)}" y2="${r(e.y2)}" stroke="#45596b" stroke-width="1.6"`
-          + `${p.dashed ? ' stroke-dasharray="5 4"' : ''} marker-end="url(#ct-arrow)"/>`);
+          + `${p.dashed ? ' stroke-dasharray="5 4"' : ''}/>`);
+        out.push(arrowHead(e.x1, e.y1, e.x2, e.y2));
         if (view.pathLabels !== false && p.label) {
           // Off the line rather than on it, on the side the line is leaning away from.
           const mx = (e.x1 + e.x2) / 2;
