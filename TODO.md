@@ -2587,14 +2587,26 @@ missing line is worse, but it is to be read as "look here", never as "this is op
          describes a scale nobody has. It has always done this and never said so. Both
          models now print the order they used, which turns it into a visibly wrong
          answer: *"Categories were ordered fair < good < poor."*
-      2. **`lme4` Poisson standard errors differ between versions.** Desktop 2.1.0
-         against WebR's pinned 1.1-37: estimates agree to six decimals, SEs differ by
-         0.43% — enough to move the third decimal and the second decimal of z. Not the
-         optimizer (bobyqa and Nelder_Mead both give the desktop figure) and not the
-         offset (same gap without one). `lmer` is exact and binomial `glmer` differs by
-         0.0014%, so it is specific to the family. Recorded in
-         `test/glmm-reference.test.mjs` and `docs/TESTING.md`; `ordinal` and `mclogit`
-         match exactly despite their own version gaps.
+      2. **`lme4` Poisson standard errors differ, and it is the lme4 VERSION rather
+         than WebR** — which took a second pass to establish, because the first
+         explanation was wrong. It claimed a major gap, "WebR pins 1.1-37 against
+         desktop 2.1.0", read off the R 4.4 contrib path by mistake and never checked,
+         since the browser redacts a dotted version string as a suspected token.
+         **WebR runs R 4.6.0 with lme4 2.0-6** — the same R, one minor version behind.
+
+         Settled by installing lme4 2.0-6 locally from a dated Posit binary snapshot
+         (no toolchain needed, which matters: this machine has no `make`). Same
+         machine, same data, **WebR and desktop agree to twelve digits at the same
+         version**. The platform contributes nothing; lme4 2.1.0 converges slightly
+         differently and changed the variance-covariance computation, worth 0.43% on
+         the SE. It goes away when the WebR repo ships 2.1.0.
+
+         The general rule, now measured across five packages: same version and pure R
+         is exact; same version and compiled C is ~1e-8 (`strucchange` 1.6-0, which
+         both sides run — so the earlier "emscripten vs MSVC" note on the changepoint
+         work was right about the cause and wrong about the versions); a version
+         difference is worth whatever the authors changed. **Check versions before
+         diagnosing a numeric disagreement as a CrossTab bug.**
       3. **`ordinal::VarCorr` returns a list, not lme4's data frame.** Read the lme4
          way it gives `numeric(0)`, and `if()` on a zero-length condition is an error
          rather than FALSE — so the fallback never ran and the analysis died. Every

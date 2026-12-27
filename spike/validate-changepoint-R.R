@@ -6,7 +6,7 @@
 # named rather than shrugged at.
 #
 #   desktop: strucchange 1.6.0, segmented 2.3.0
-#   WebR:    strucchange 1.5-4, segmented 2.1-4
+#   WebR:    strucchange 1.6-0, segmented 2.2-2  (R 4.6.0, same as desktop)
 #
 # Run:  Rscript spike/validate-changepoint-R.R
 # The numbers it prints are pasted into test/changepoint-reference.test.mjs.

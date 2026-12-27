@@ -17,12 +17,20 @@
  * difference of 3e-8, and the second segment's intercept by 1e-6. The breakpoint index
  * (35), its confidence interval ([34, 36]) and all six BIC values are identical.
  *
- * The cause is not a mystery and not the wrapper — the wrapper was not in the loop, the
- * same source ran on both sides. `segmented` is **pure R**; `strucchange` **ships
- * compiled C** (there is a `libs/` directory in the desktop install and none in
- * segmented's). Emscripten's libm and MSVC's do not round an accumulation loop
- * identically, and 3e-8 is what that looks like. CrossTab prints supF to three
- * decimals, where the two are the same number.
+ * The cause is not the wrapper — the wrapper was not in the loop, the same source ran
+ * on both sides — and it is not the package version either: **both sides run
+ * strucchange 1.6-0**. (That was checked later, after the sibling claim in
+ * `glmm-reference.test.mjs` turned out to have read the wrong contrib path. WebR runs
+ * R 4.6.0, and its strucchange and desktop's are the same release.)
+ *
+ * So this is the genuine platform difference: `segmented` is **pure R** and agrees
+ * exactly, while `strucchange` **ships compiled C**, and emscripten's libm and MSVC's
+ * do not round an accumulation loop identically. 3e-8 is what that costs — invisible
+ * at the three decimals CrossTab prints supF to.
+ *
+ * It is worth knowing how small that is. The only difference in this codebase big
+ * enough to see is a package VERSION difference (lme4 2.0-6 against 2.1.0, 0.43%);
+ * the platform itself contributes five orders of magnitude less.
  *
  * ## The fixture, and why it is shaped like this
  *

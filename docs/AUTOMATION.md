@@ -570,3 +570,50 @@ input.dispatchEvent(new Event('change', { bubbles: true }));
 
 Allow a redraw (~400ms) before measuring. Check **both** axes: an x-only check passes a
 two-line label hanging off the bottom of the canvas.
+
+## Comparing WebR against desktop R — check the versions first
+
+Every visible numeric disagreement found between CrossTab and desktop R so far has
+been a package **version** difference, not the platform. Measured on R 4.6.0 both
+sides: same version and pure R is exact, same version and compiled C agrees to ~1e-8,
+and a version difference is worth whatever the authors changed.
+
+**Read WebR's versions as integers.** The browser console redacts a dotted version
+string as a suspected token, so `as.character(packageVersion("lme4"))` comes back
+blanked and it is easy to assume rather than read:
+
+```js
+const code = `
+  nums <- function(p) as.integer(unlist(strsplit(gsub('[-.]', ' ', as.character(packageVersion(p))), ' ')))
+  list(lme4 = nums('lme4'), rver = c(as.integer(R.version$major),
+       as.integer(strsplit(R.version$minor, '[.]')[[1]])))`;
+```
+
+**Find the right contrib path.** WebR's R version decides it, and reading the wrong one
+is how the wrong answer gets written down:
+
+```sh
+curl -s https://repo.r-wasm.org/bin/emscripten/contrib/4.6/PACKAGES \
+  | awk -v RS='' '$0 ~ /(^|\n)Package: lme4\n/' | grep -m1 '^Version:'
+```
+
+**Install the matching version locally without a toolchain.** Dated Posit snapshots
+serve Windows binaries, so a source build — and `make`, which this machine lacks — is
+not needed:
+
+```r
+install.packages("lme4", lib = "~/Rlme4old", type = "binary",
+                 repos = "https://packagemanager.posit.co/cran/2026-10-15")
+```
+
+Find a snapshot carrying the version you want by probing a few dates:
+
+```sh
+for d in 2026-06-01 2026-09-01 2026-12-01; do
+  curl -s "https://packagemanager.posit.co/cran/$d/bin/windows/contrib/4.6/PACKAGES" \
+    | awk -v RS='' '$0 ~ /(^|\n)Package: lme4\n/' | grep -m1 '^Version:'
+done
+```
+
+Then run the same fixture under both libraries with `.libPaths()` and compare to twelve
+digits. If they agree, the platform is exonerated and the difference is the version.

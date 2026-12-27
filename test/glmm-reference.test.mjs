@@ -12,28 +12,52 @@
  * ## The result, including the part that does not match
  *
  * **`ordinal::clmm` and `mclogit::mblogit` agree exactly** — every coefficient,
- * standard error and the log-likelihood, to all seven printed digits, despite version
- * gaps in both (ordinal 2023.12 against 2026.7, mclogit 0.9.6 against 0.9.15).
+ * standard error and the log-likelihood, to all printed digits.
  *
- * **`lme4` does not, and the size depends on the family:**
+ * **`lme4` Poisson does not**: SE 0.0733 here against 0.0736 on desktop, 0.43%, which
+ * moves the third decimal of the SE and the second of z.
  *
- * | model | estimate | standard error |
- * |---|---|---|
- * | `lmer` (linear) | exact | **exact** |
- * | `glmer` binomial | exact to 7dp | 0.0014% — same to 3dp |
- * | `glmer` **Poisson** | exact to 6dp | **0.43% — DIFFERENT at 3dp** |
+ * ## What causes it — measured, after a first explanation that was wrong
  *
- * The Poisson case is visible to a reader: SE 0.0736 on desktop against 0.0733 here,
- * and z 4.41 against 4.43. It is not the optimizer — bobyqa and Nelder_Mead both give
- * the desktop figure — and it is not the offset, since the gap is the same size
- * without one. The point estimates and the variance component agree to six decimals,
- * so the models are fitting the same thing; what changed between lme4 1.1-37 (pinned
- * by WebR) and 2.1.0 is how the standard error comes out of that fit for this family.
+ * The first version of this file blamed a major version gap, "WebR pins lme4 1.1-37
+ * against desktop 2.1.0". That was read off the wrong contrib path (R 4.4 rather than
+ * 4.6) and never checked, because the browser redacts a dotted version string as a
+ * suspected token. **WebR runs R 4.6.0 with lme4 2.0-6** — the same R, one minor
+ * version behind.
  *
- * Neither number is wrong and CrossTab cannot pick the other one: WebR ships 1.1-37.
- * It is recorded here, and in `docs/TESTING.md`, because a user checking CrossTab
- * against a current desktop R will see the third decimal move and deserves to know it
- * is the package version rather than the wrapper.
+ * Installing lme4 2.0-6 from a dated Posit binary snapshot settles it. On the same
+ * machine, same R, same data:
+ *
+ * | | est | se | z |
+ * |---|---|---|---|
+ * | desktop lme4 2.0-6 | 0.324629105940 | 0.073292451559 | 4.429229737 |
+ * | **WebR lme4 2.0-6** | **0.324629105940** | **0.073292451559** | **4.429229737** |
+ * | desktop lme4 2.1.0 | 0.324629230257 | 0.073610062612 | 4.410120284 |
+ *
+ * **WebR and desktop are identical to twelve digits at the same version.** There is no
+ * platform difference: emscripten and MSVC agree bit for bit. The whole gap is lme4
+ * 2.0-6 → 2.1.0, which converges to a slightly different point (theta 0.3902374 against
+ * 0.3902448, logLik differing at the fifth decimal) and changed the standard error by
+ * 0.43% — disproportionately more than the fit moved, so the variance-covariance
+ * computation changed too.
+ *
+ * It will disappear when the WebR repo ships lme4 2.1.0. Until then a user comparing
+ * against a current desktop R sees the third decimal move, and that is the reason.
+ *
+ * ## The general rule this establishes
+ *
+ * Checked across five packages, WebR against desktop on R 4.6.0:
+ *
+ *  - **Same version, pure R** (`ordinal`, `mclogit`) — exact.
+ *  - **Same version, compiled C** (`strucchange` 1.6-0 both sides) — agrees to ~1e-8,
+ *    which is float noise from two compilers and is invisible at display precision.
+ *  - **Different version** (`lme4`, `segmented`) — whatever the authors changed.
+ *    `segmented` 2.2-2 against 2.3.0 happens to change nothing observable; lme4
+ *    2.0-6 against 2.1.0 changes a standard error by 0.43%.
+ *
+ * So the platform is not a source of error worth worrying about. The package version
+ * is, and it is worth checking before diagnosing anything as a CrossTab bug.
+ *
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,7 +78,7 @@ const DESKTOP = {
   mblogit: { est: [0.248461, -0.572519, -0.290134, 0.177206], se: [0.213639, 0.266638, 0.295510, 0.349008] },
 };
 
-/** The same R through `app.webr.run`, 2026-12-27 — lme4 1.1-37, ordinal 2023.12-4.1, mclogit 0.9.6. */
+/** The same R through `app.webr.run`, 2026-12-27 — R 4.6.0, lme4 2.0-6, ordinal 2026.7.26, mclogit 0.9.15. */
 const WEBR = {
   poisson: {
     est: 0.32462910594014416, se: 0.07329245155932708, z: 4.429229736944614,
@@ -95,6 +119,7 @@ test('multinomial mblogit matches desktop R exactly', () => {
 test('the linear mixed model is exact too — so the gap below is lme4 and not WebR', () => {
   // Pinned because it is the control for the Poisson finding. If lmer also drifted,
   // the explanation would be the platform; it does not, so the explanation is narrower.
+  // Confirmed directly since: at lme4 2.0-6 on both sides, even Poisson is identical.
   assert.equal(at(WEBR.linear.est, 7), DESKTOP.linear.est);
   assert.equal(at(WEBR.linear.se, 7), DESKTOP.linear.se);
 });
@@ -118,6 +143,29 @@ test('Poisson glmer AGREES on the estimate and DIFFERS on the standard error', (
   assert.notEqual(at(WEBR.poisson.z, 2), at(DESKTOP.poisson.z, 2), 'and the second decimal of z');
 });
 
+/**
+ * lme4 2.0-6 on DESKTOP — installed from the Posit snapshot of 2026-10-15, which is the
+ * version WebR ships. Same machine, same R 4.6.0, same fixture as everything above.
+ */
+const DESKTOP_SAME_VERSION = { est: 0.324629105940, se: 0.073292451559, z: 4.429229737 };
+
+test('at the SAME lme4 version, WebR and desktop are identical', () => {
+  // The test that replaced a guess. The gap is not the platform — emscripten and MSVC
+  // agree to twelve digits — it is lme4 2.0-6 against 2.1.0, and it will go away when
+  // the WebR repo ships 2.1.0.
+  assert.equal(at(WEBR.poisson.est, 12), DESKTOP_SAME_VERSION.est);
+  assert.equal(at(WEBR.poisson.se, 12), DESKTOP_SAME_VERSION.se);
+  assert.equal(at(WEBR.poisson.z, 9), DESKTOP_SAME_VERSION.z);
+
+  // NEGATIVE CONTROL: the two DESKTOP versions of lme4 differ from each other by the
+  // same amount WebR appeared to differ from desktop. Without this the equality above
+  // could just mean the fixture is insensitive.
+  assert.notEqual(at(DESKTOP_SAME_VERSION.se, 3), at(DESKTOP.poisson.se, 3),
+    'lme4 2.0-6 and 2.1.0 really do disagree at display precision');
+  assert.ok(rel(DESKTOP_SAME_VERSION.se, DESKTOP.poisson.se) > 1e-3,
+    'and by the same ~0.4% the cross-platform comparison showed');
+});
+
 test('the Poisson gap is NOT caused by the offset', () => {
   // Checked because the offset was the obvious suspect and is the thing this plugin
   // added. Without one the gap is the same size, so it belongs to the family.
@@ -128,8 +176,8 @@ test('the Poisson gap is NOT caused by the offset', () => {
 });
 
 test('binomial glmer is two orders of magnitude closer than Poisson', () => {
-  // The shipped logistic mixed model has the same version gap and barely moves, which
-  // is what makes "it is the Poisson family" a measurement rather than a guess.
+  // Same version gap, far smaller effect — so lme4 2.1.0 changed something specific to
+  // the Poisson family rather than to GLMM standard errors in general.
   const bin = rel(WEBR.logistic.se, DESKTOP.logistic.se);
   const poi = rel(WEBR.poisson.se, DESKTOP.poisson.se);
   assert.ok(bin < 1e-4, `binomial drift ${bin} is negligible`);

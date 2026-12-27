@@ -3,10 +3,12 @@
 # CrossTab WRAPS lme4, ordinal and mclogit, so CLAUDE.md asks for exact agreement.
 # Version gaps to keep in view when reading the comparison:
 #
-#   desktop: lme4 2.1.0,  ordinal 2026.7.26, mclogit 0.9.15
-#   WebR:    lme4 1.1-37, ordinal 2023.12-4.1, mclogit 0.9.6
+#   desktop: lme4 2.1.0, ordinal 2026.7.26, mclogit 0.9.15   (R 4.6.0)
+#   WebR:    lme4 2.0-6, ordinal 2026.7.26, mclogit 0.9.15   (R 4.6.0)
 #
-# lme4 across a major version is the one to watch. Run:
+# Only lme4 differs, by one minor version, and that is the only thing that shows up in
+# the numbers. Installing lme4 2.0-6 from the Posit snapshot of 2026-10-15 makes desktop
+# and WebR identical to twelve digits, so the platform contributes nothing here. Run:
 #   Rscript spike/validate-glmm-R.R
 .libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths()))
 suppressMessages(library(lme4))

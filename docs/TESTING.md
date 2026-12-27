@@ -3235,19 +3235,46 @@ right, this is the first place to check.
 - [x] **Against desktop R** — verified 2026-12-27 via `spike/validate-glmm-R.R` and the
       same R through `app.webr.run`. `ordinal::clmm` and `mclogit::mblogit` match
       **exactly** despite version gaps. `lmer` matches exactly.
-- [x] **`lme4` Poisson standard errors do NOT match current desktop R**, and this is
-      expected rather than a defect. WebR pins lme4 1.1-37; desktop is 2.1.0. Estimates
-      and variance components agree to six decimals; SEs differ by **0.43%**, enough to
-      move the third decimal of the SE and the second of z. Checked: not the optimizer,
-      not the offset, and binomial `glmer` differs by only 0.0014% — so it is specific
-      to the Poisson family. Full numbers in `test/glmm-reference.test.mjs`.
-      **If a user reports CrossTab disagreeing with their desktop GLMM, check the
-      family and the lme4 version before looking for a bug.**
+- [x] **`lme4` Poisson standard errors do NOT match current desktop R, and the cause is
+      the lme4 VERSION, not WebR** — settled 2026-12-27 by installing the matching
+      version locally. WebR runs **R 4.6.0 with lme4 2.0-6**; desktop has 2.1.0.
+      Installing lme4 2.0-6 from the Posit snapshot of 2026-10-15 into a side library
+      makes desktop and WebR **identical to twelve digits**, so the platform
+      contributes nothing. lme4 2.1.0 converges slightly differently and changed the
+      variance-covariance computation: SE 0.0733 → 0.0736, 0.43%, which moves the third
+      decimal and the second decimal of z. It will disappear when the WebR repo ships
+      2.1.0.
+      **If a user reports CrossTab disagreeing with their desktop GLMM, compare package
+      versions first — that is where every visible difference has come from.**
+      To repeat the check:
+      ```r
+      install.packages("lme4", lib = "~/Rlme4old", type = "binary",
+                       repos = "https://packagemanager.posit.co/cran/2026-10-15")
+      ```
+      Dated Posit snapshots serve Windows BINARIES, so no toolchain is needed — which
+      matters here, because this machine has no `make` and a source build fails.
 - [ ] **The category order an ordinal model used.** Both ordinal models now print it.
       Run one on a TEXT outcome like poor/fair/good and expect *"Categories were
       ordered fair < good < poor"* — alphabetical, which is almost never the scale.
       That is the long-standing convention, not a regression; the disclosure is the
       fix. Re-run with a numeric coding and expect "1 < 2 < 3".
+
+### How much WebR differs from desktop R, in general
+
+Measured across five packages on 2026-12-27, both sides on R 4.6.0. Useful before
+diagnosing any numeric disagreement:
+
+| situation | difference |
+|---|---|
+| same version, pure R (`ordinal`, `mclogit`, `segmented`) | **exact** |
+| same version, compiled C (`strucchange` 1.6-0) | ~1e-8 — invisible at display precision |
+| different version (`lme4` 2.0-6 vs 2.1.0) | **whatever the authors changed** — here 0.43% |
+
+**The platform is not a meaningful source of error.** Every visible difference found so
+far has been a package version. Check `packageVersion()` on both sides before anything
+else — and note the browser console redacts a dotted version string as a suspected
+token, so return it as integers (`as.integer(unlist(strsplit(...)))`) or you will read
+nothing and assume.
 - [ ] **Overdispersion fires, and stays quiet when it should.** The dispersion row is
       always printed; the warning is gated at 1.5. A well-specified Poisson fit on the
       validation fixture gives 0.81 and must NOT warn; negative-binomial data through
