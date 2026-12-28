@@ -52,3 +52,4 @@ testing.html
 # app plus a few hundred MB of mirrored R packages; it is published to a dated URL from
 # wherever it was built, not carried in this repo's history.
 snapshot/
+spike/real-questions.tsv

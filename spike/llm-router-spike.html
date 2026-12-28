@@ -246,6 +246,40 @@ const SYSTEM = [
  *  adding a question to either block cannot silently mislabel the split. */
 const SPORT_COUNT = QUESTIONS.findIndex(([q]) => q === 'what share of respondents answered each category');
 
+/**
+ * Held-out questions: written by strangers, labelled here.
+ *
+ * Loaded from `real-questions.tsv` if it is present (run
+ * `node scripts/harvest-real-questions.mjs` to produce it; it is gitignored because the
+ * titles are CC BY-SA and this repo is not). Absent, the spike runs on the authored set
+ * alone and says so — the held-out number is the honest one and its absence should be
+ * visible, not silent.
+ */
+let HELD_OUT = [];
+async function loadHeldOut() {
+  try {
+    const [tsv, labels] = await Promise.all([
+      fetch('real-questions.tsv').then((r) => (r.ok ? r.text() : '')),
+      fetch('real-questions-labels.json').then((r) => (r.ok ? r.json() : { labels: {} })),
+    ]);
+    if (!tsv) return [];
+    const byId = labels.labels || {};
+    const out = [];
+    // String.fromCharCode rather than a backslash escape: a shell heredoc has turned
+    // those into real line breaks inside this file three times today, including once
+    // inside the comment that was warning about it. Indexing cannot be mangled.
+    for (const line of tsv.split(String.fromCharCode(10))) {
+      if (!line || line.startsWith('#')) continue;
+      const [, title, link] = line.split(String.fromCharCode(9));
+      const id = (link || '').split('/')[4];
+      if (byId[id]) out.push([title.trim(), byId[id]]);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 const $ = (s) => document.querySelector(s);
 const log = (m) => { const el = $('#log'); el.textContent = (el.textContent === 'idle' ? '' : `${el.textContent}\n`) + m; el.scrollTop = el.scrollHeight; };
 const ms = (n) => (n >= 10000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
@@ -354,6 +388,19 @@ function scoreRouter(name, rankFor, perMs) {
     t1: tally.all[0], t3: tally.all[1], n: tally.all[2],
     split: tally,
   };
+}
+
+/** The same scoring over the held-out questions, which are ranked separately. */
+function scoreHeldOut(rankFor) {
+  if (!HELD_OUT.length) return null;
+  let t1 = 0; let t3 = 0;
+  const misses = [];
+  HELD_OUT.forEach(([q, accepted], i) => {
+    const ranked = rankFor(i);
+    if (hit(ranked, accepted, 1)) t1 += 1; else misses.push(`[held-out] ${q}  →  got ${DOCS[ranked[0]?.i]?.key || '(none)'}`);
+    if (hit(ranked, accepted, 3)) t3 += 1;
+  });
+  return { t1, t3, n: HELD_OUT.length, misses };
 }
 
 // ---------------------------------------------------------------- transformers
@@ -466,11 +513,13 @@ async function run() {
       // matching question. Max rather than mean: one apt phrasing should win, not be
       // diluted by the two less apt ones beside it.
       let qRanked = null;
+      let qIdxData = null;
       const flat = [];
       DOCS.forEach((d, di) => d.questions.forEach((qq) => flat.push({ di, qq })));
       if (flat.length) {
         const tq = performance.now();
         const qIdx = await pipe(flat.map((f) => `${m.dPrefix || ''}${f.qq}`), { pooling, normalize: true });
+        qIdxData = qIdx.data;
         log(`  question index: ${flat.length} phrasings in ${ms(performance.now() - tq)}`);
         qRanked = [];
         for (let qi = 0; qi < QUESTIONS.length; qi += 1) {
@@ -485,9 +534,59 @@ async function run() {
         }
       }
 
+      // The held-out questions, ranked against BOTH indexes. This is the number that
+      // is not bounded by one author having written both sides.
+      const rankHeld = async (useQuestions) => {
+        if (!HELD_OUT.length) return null;
+        const out = [];
+        for (const [q] of HELD_OUT) {
+          const qe = await pipe(`${m.qPrefix || ''}${q}`, { pooling, normalize: true });
+          if (useQuestions && qIdxData) {
+            const best = new Array(DOCS.length).fill(-2);
+            for (let f = 0; f < flat.length; f += 1) {
+              let sc = 0;
+              for (let k = 0; k < dim; k += 1) sc += qe.data[k] * qIdxData[f * dim + k];
+              if (sc > best[flat[f].di]) best[flat[f].di] = sc;
+            }
+            out.push(best.map((score, i) => ({ i, score })).sort((a, b) => b.score - a.score));
+          } else {
+            const sc = [];
+            for (let i = 0; i < DOCS.length; i += 1) {
+              let v = 0;
+              for (let k = 0; k < dim; k += 1) v += qe.data[k] * DE[i * dim + k];
+              sc.push({ i, score: v });
+            }
+            out.push(sc.sort((a, b) => b.score - a.score));
+          }
+        }
+        return out;
+      };
+      const heldDesc = await rankHeld(false);
+      const heldQ = await rankHeld(true);
+
+      // BOTH indexes, scored as the max over an item's description and its questions.
+      //
+      // The held-out numbers say the two serve different askers. A novice says "is this
+      // related to that" and the question index finds it; an expert says "over-dispersed
+      // poisson GLMM" and only the description carries that vocabulary, because the
+      // keywords and hints are where the jargon lives. Neither index is wrong; each is
+      // missing the other's population.
+      const unionRank = (descList, qList) => {
+        if (!descList || !qList) return null;
+        return descList.map((d, qi) => {
+          const best = new Map();
+          for (const e of d) best.set(e.i, e.score);
+          for (const e of qList[qi]) if ((best.get(e.i) ?? -2) < e.score) best.set(e.i, e.score);
+          return [...best.entries()].map(([i, score]) => ({ i, score })).sort((a, b) => b.score - a.score);
+        });
+      };
+      const unionAuthored = unionRank(ranked, qRanked);
+      const unionHeld = unionRank(heldDesc, heldQ);
+
       embRanked = qRanked || ranked;
       const r = scoreRouter(`Embedder ${m.id.split('/')[1]}`, (i) => ranked[i], median(times));
       r.loadMs = loadMs; r.indexMs = indexMs; r.mb = m.mb; r.dtype = dtype;
+      r.held = heldDesc ? scoreHeldOut((i) => heldDesc[i]) : null;
       rows.push(r);
       log(`  top-1 ${pct(r.t1, r.n)}, top-3 ${pct(r.t3, r.n)}, median ${ms(r.perMs)}/question`);
 
@@ -511,9 +610,17 @@ async function run() {
       rows.push(rf);
       log(`  hybrid: top-1 ${pct(rf.t1, rf.n)}, top-3 ${pct(rf.t3, rf.n)}`);
 
+      if (unionAuthored) {
+        const ru = scoreRouter(`  + BOTH (description or question)`, (i) => unionAuthored[i], median(times));
+        ru.loadMs = 0; ru.mb = 0;
+        ru.held = unionHeld ? scoreHeldOut((i) => unionHeld[i]) : null;
+        rows.push(ru);
+        log(`  both: top-1 ${pct(ru.t1, ru.n)}, held-out ${ru.held ? pct(ru.held.t1, ru.held.n) : '—'}`);
+      }
       if (qRanked) {
         const rq = scoreRouter(`  + question index`, (i) => qRanked[i], median(times));
         rq.loadMs = 0; rq.mb = 0;
+        rq.held = heldQ ? scoreHeldOut((i) => heldQ[i]) : null;
         rows.push(rq);
         log(`  question index: top-1 ${pct(rq.t1, rq.n)}, top-3 ${pct(rq.t3, rq.n)}`);
       }
@@ -579,7 +686,7 @@ async function run() {
 function render(rows) {
   const t = document.createElement('table');
   t.innerHTML = '<thead><tr><th>Router</th><th class="num">MB</th><th class="num">Load</th>'
-    + '<th class="num">Index</th><th class="num">Per question</th><th class="num">Top-1 (sport/general)</th><th class="num">Top-3</th></tr></thead>';
+    + '<th class="num">Index</th><th class="num">Per question</th><th class="num">Top-1 (sport/general)</th><th class="num">Top-3</th><th class="num">HELD-OUT 1/3</th></tr></thead>';
   const tb = document.createElement('tbody');
   REPORT.push('Router                                 MB    Load     Index    /question  Top-1 (sport/general)  Top-3');
   for (const r of rows) {
@@ -590,7 +697,8 @@ function render(rows) {
     } else {
       const sp = r.split ? `${pct(r.split.sport[0], r.split.sport[2])} / ${pct(r.split.general[0], r.split.general[2])}` : '—';
       const cells = [r.name, r.mb || '—', r.loadMs ? ms(r.loadMs) : '—', r.indexMs ? ms(r.indexMs) : '—',
-        ms(r.perMs), `${pct(r.t1, r.n)} (${sp})`, pct(r.t3, r.n)];
+        ms(r.perMs), `${pct(r.t1, r.n)} (${sp})`, pct(r.t3, r.n),
+        r.held ? `${pct(r.held.t1, r.held.n)} / ${pct(r.held.t3, r.held.n)}` : '—'];
       tr.innerHTML = `<td>${cells[0]}</td>` + cells.slice(1).map((c, i) => `<td class="num${i >= 4 ? ' ok' : ''}">${c}</td>`).join('');
       REPORT.push(`${String(cells[0]).padEnd(38)} ${String(cells[1]).padStart(5)} ${String(cells[2]).padStart(8)} `
         + `${String(cells[3]).padStart(8)} ${String(cells[4]).padStart(10)} ${String(cells[5]).padStart(6)} ${String(cells[6]).padStart(6)}`);
@@ -640,10 +748,14 @@ function render(rows) {
     box.append(l);
   }
 
+  HELD_OUT = await loadHeldOut();
   CORPUS = await (await fetch('llm-corpus.json')).json();
   QUESTION_INDEX = (await (await fetch('llm-questions.json')).json()).questions || {};
   DOCS = buildDocs(CORPUS);
-  log(`corpus: ${CORPUS.counts.plugins} plugins, ${DOCS.length} routable menu items, ${QUESTIONS.length} questions`);
+  log(`corpus: ${CORPUS.counts.plugins} plugins, ${DOCS.length} routable menu items, ${QUESTIONS.length} authored questions`);
+  log(HELD_OUT.length
+    ? `held-out: ${HELD_OUT.length} real questions nobody here wrote`
+    : 'held-out: NONE — run scripts/harvest-real-questions.mjs. Every number below is an upper bound.');
 
   $('#run').addEventListener('click', () => { run().catch((e) => { log(`ERROR: ${e.message}`); $('#run').disabled = false; }); });
   $('#copy').addEventListener('click', async () => {

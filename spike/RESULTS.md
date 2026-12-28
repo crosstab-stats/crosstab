@@ -1467,19 +1467,60 @@ apart, that overstates what a stranger typing their own words would get. **Treat
 an upper bound, not an estimate.** The honest number needs test questions from real
 users — which is now the single most valuable thing to collect.
 
+### Held-out questions: the 76% was overfitting
+
+`scripts/harvest-real-questions.mjs` pulls real questions off Stack Exchange's stats
+site — people describing data they have and asking what to do with it, written by
+strangers years before this repo existed. 41 of them were labelled against our corpus
+(`spike/real-questions-labels.json`; ids and labels committed, titles not, because they
+are CC BY-SA and this repo is Unlicense).
+
+| Index | Authored set top-1/3 | **Held-out top-1/3** |
+|---|---|---|
+| Descriptions | 42% / 58% | **59% / 73%** |
+| Questions (402 authored) | 76% / 85% | **32% / 44%** |
+| Both (max of the two) | 76% / 85% | 56% / 66% |
+
+**The question index is half as good on questions its author did not write.** It is not
+merely that 76% was optimistic — the question index *loses* to plain descriptions on
+real input, and the union loses too. The 34-point gain was almost entirely one person
+recognising their own phrasing.
+
+**But the held-out set is not our users either, and the direction of its bias is
+knowable.** Cross Validated skews expert: "over-dispersed poisson outcomes", "lsmeans or
+glht". That vocabulary lives in our keywords and hints — in the DESCRIPTIONS — so the
+description index is playing at home. Our actual users write "did the player improve in
+passing", which is what the question index is for.
+
+So the two measurements bracket the answer rather than settling it:
+
+* on expert, jargon-shaped questions — descriptions win, ~59% top-1
+* on novice, intent-shaped questions — questions win, ~76% top-1
+* and **we do not know which our users are**, though "statistics for everyone" suggests
+  the second
+
+That is the honest state. Both numbers are real; neither is the number. Writing more
+authored questions would raise the first figure and, on this evidence, lower the second
+— so it cannot be the next step.
+
 ### Where this leaves it
 
-1. **Collect test questions from real users.** Everything above is bounded by the fact
-   that one person wrote both sides. This is now the cheapest and highest-value thing
-   to do, and it costs no engineering.
-2. **Put the questions on the how-to cards** (the owner's idea, and the reason this
-   content is worth having regardless of the router): a person reading the ANOVA card
-   sees whether their question sounds like the ones it is for. Same content, two
-   consumers — the arrangement the how-to corpus already uses. If the router is never
-   built, the cards are still better.
-3. **The generative tier is no longer obviously needed.** It was the plan for crossing
-   the intent gap; a 22 MB encoder over the right corpus crossed it instead. Worth
-   measuring at some point for the residual 24%, but it is no longer on the critical
-   path, and 260 MB–1.1 GB to chase it looks a poor trade.
+**One thing is worth more than any further engineering: thirty questions from real
+CrossTab users**, in their own words, before anyone touches the index again. A
+colleague, a class, a single afternoon. Until then every change is being tuned against
+a proxy whose bias we can name but not correct.
+
+Everything else waits on that:
+
+1. **Put the questions on the how-to cards anyway.** They were written to be read by a
+   person — "questions that typically use this" on the ANOVA card is useful whether or
+   not a router ever ships, and the card is the one artefact here that cannot overfit.
+2. **The generative tier stays untested** and is now less attractive: it was meant to
+   cross the intent gap, and the gap turns out to be a population question, not a
+   capability one.
+3. **Fine-tuning our own encoder would amplify exactly this failure.** The only training
+   data available is the authored questions, and the held-out result is what happens
+   when you fit to one author's voice. Train on it and the overfitting moves from the
+   index into the weights, where it cannot be inspected or edited by a plugin author.
 
 *Not yet run: any generative model; any phone or tablet; WebNN anywhere.*
