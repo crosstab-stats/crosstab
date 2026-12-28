@@ -23,6 +23,7 @@
  */
 
 import { debug } from './debug.js';
+import { PROJECT_FORMAT, assertReadableFormat } from './project-format.js';
 
 import { OpfsDriver, FsaFolderDriver, capabilitiesOf } from './storage-driver.js';
 import { deriveKey, encryptWithKey, decryptWithKey, isEnveloped, newSalt, DEFAULT_ITERATIONS } from './crypto-envelope.js';
@@ -739,6 +740,13 @@ export class ProjectStore {
     debug('project-store', 'load: manifest read', {
       id, ms: Date.now() - t0, ops: manifest?.log?.length ?? null,
     });
+    // Before anything is materialised (#236). A project from a newer build throws here
+    // with `code: 'format-too-new'` so the caller can say which it is — the recovery
+    // path's other message tells the user their data may be damaged, which for this
+    // case is false and invites them to delete a perfectly good project.
+    const format = assertReadableFormat(manifest?.formatVersion, {
+      current: PROJECT_FORMAT, what: 'project',
+    });
     // Reconcile the index against what was just read. A catalog entry left stale by a
     // lost flush would otherwise STAY stale for a project nobody edits: opening one to
     // read its output stamps `lastOpenedAt` and nothing else, and without an edit there
@@ -775,6 +783,10 @@ export class ProjectStore {
     return {
       id,
       name: manifest.name,
+      // Empty unless this project predates the running build's format. The caller
+      // surfaces it; saying it at OPEN time is the point, because by the time the
+      // autosave has run the migration has already happened.
+      formatNotice: format.state === 'older' ? format.message : '',
       bundle: {
         activeId: manifest.activeId,
         activePlugins: Array.isArray(manifest.activePlugins) ? manifest.activePlugins : null,
@@ -1534,6 +1546,10 @@ export function buildManifest({ name, savedAt, bundle }) {
   return {
     name,
     savedAt,
+    // What shape this is (#236). Written so a FUTURE build can tell whether it is the
+    // older party and say so, instead of parsing a manifest it half-understands and
+    // reporting the result as damage. Nothing read it before, because nothing wrote it.
+    formatVersion: PROJECT_FORMAT,
     // Travels with the project rather than living only in this device's catalog: it is a
     // fact about the data, so a project copied to another machine should still be able to
     // say how big it is without being opened.

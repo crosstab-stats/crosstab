@@ -75,15 +75,6 @@ bottom; they are the project's memory and are not summarised away.
       promised. An institution vendoring its own copy has no such exposure, which is a
       reason to point serious users there.
 
-- [ ] **#236 — warn when a project is migrated to a newer format.** "This project will
-      not open in older versions of CrossTab." Accepted known risk, recorded rather
-      than engineered around: OPFS is ORIGIN-scoped, not path-scoped, so a pinned build
-      at `/crosstab/2026-fall/` shares projects and DuckDB storage with the live build
-      on the same origin. Judged unlikely to bite in the wild, and a person who really
-      needs two versions at once can run one in a second browser. The warning plus a
-      format-version guard that refuses clearly — rather than failing oddly — is the
-      mitigation.
-
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
       it is a scope question and not a gap.
@@ -2576,6 +2567,47 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#236 — project format: a one-way-door warning, and a guard that refuses
+      clearly. SHIPPED 2026-12-27.** `core/project-format.js` owns both directions.
+
+      **The guard.** `.crosstab` bundles had written a `formatVersion` since they
+      existed and **nothing ever read it**; stored projects wrote none at all. So a
+      project from a newer build parsed far enough to look like a project, failed
+      somewhere downstream, and came out of the recovery path as "its data may be
+      damaged" — false, and the worst possible advice, because the natural response is
+      to delete the file. Now `buildManifest` stamps `formatVersion` and both readers
+      check it before materialising anything, throwing `code: 'format-too-new'` so the
+      open path can say which failure it is.
+
+      **The warning.** An older project says, at OPEN rather than at save, that it will
+      be updated and will then not open in older versions — with "export a copy first".
+      At save time the door has already closed.
+
+      **Absent means different things per format and that is deliberate:** a stored
+      project without the field is not an older SHAPE (nothing changed; the field is
+      new), so it reads as current and warns about nothing. A bundle without one is a
+      genuine v1 export. Backwards, every existing project would announce a migration
+      that never happened — which is how a warning teaches people to ignore warnings.
+
+      **Two real bugs fell out of driving it**, neither visible to the suite:
+      the open-failure message was appended BEFORE the recovery, and the recovery's
+      `#applyOutput([])` wiped the pane it had just been written into — so a project
+      that would not open reported itself only to the console. And the notice first
+      called `appendNotice`, which `results.api` (the PLUGIN-facing facade ProjectSync
+      is handed) deliberately omits; it threw, and the throw was then reported as data
+      damage. Both are now pinned by tests.
+
+      Verified in the browser both ways on a real stored project: `formatVersion: 99`
+      refused with the named sentence and changed nothing; `formatVersion: 0` opened,
+      warned, and really did migrate to 1 on the autosave. The bundle guard was
+      exercised the same way — v99 refused, v1 and v2 passed through untouched.
+
+      Known exposure, accepted rather than engineered around: OPFS is ORIGIN-scoped, so
+      a pinned build at `/crosstab/2026-fall/` shares project storage with the live
+      build on the same origin. Judged unlikely to bite in the wild, and a person who
+      really needs two versions at once can run one in a second browser — the guard
+      above is what makes the collision legible instead of silent.
 
 - [x] **#235 — an updatedness indicator on the start screen. SHIPPED 2026-12-27.**
       One line in the launcher header, computed by `core/update-state.js` from facts

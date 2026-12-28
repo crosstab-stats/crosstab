@@ -978,6 +978,21 @@ referenced*. "Loaded" and "active" are not states.
       Expect: the grammar, plus a **live** call list that reflects the plugins you
       actually have activated — the deactivated one is gone.
 
+- [ ] **A project from a newer build is refused, not called damaged** (#236)
+      Recipe: in DevTools, edit a stored project's `project.json` under OPFS
+      (`projects/<id>/project.json`) and set `"formatVersion": 99`. Open it.
+      Expect: an Output message naming both numbers — "saved by a newer version of
+      CrossTab (format 99; this build reads N)" — and saying **nothing is wrong with
+      it**. The words "damaged", "corrupt" and "delete" must not appear; the project
+      on disk must be untouched. A message that only reaches the console is a failure.
+
+- [ ] **An older project warns before the one-way migration** (#236)
+      Recipe: same file, `"formatVersion": 0`. Open it, then let it autosave.
+      Expect: it opens normally, with "**Older project format.** … will not open in
+      older versions of CrossTab … Export a copy first", and the file's
+      `formatVersion` really is 1 afterwards. A project with **no** `formatVersion`
+      (every project saved before this shipped) must say nothing at all.
+
 - [ ] **The start screen's updatedness line** (#235)
       Recipe: open the launcher online and watch the line under the version date. Then
       tick several plugins you have never used.

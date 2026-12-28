@@ -30,6 +30,7 @@ import { rememberFolder, rememberRemote, listLocations, forgetLocation, ensureRe
 import { passphraseFor, shouldEncrypt, PASSPHRASE_ABORT } from './at-rest.js';
 import { syncFolderProject, manifestsEqual } from './folder-sync.js';
 import { PLUGIN_STATE, pluginOpsOf, isPluginOp, pluginTarget, foldPluginOpinions, migrateLegacyActivePlugins } from './plugin-state.js';
+import { isFormatError } from './project-format.js';
 import { isChartViewOp } from './chart-view-log.js';
 import { SHARE_STATE, isShareOp, shareOpsOf, shareOp, foldSharing } from './share-state.js';
 import { isAuthError } from './storage-driver.js';
@@ -1970,7 +1971,7 @@ export class ProjectSync {
     this.#loading = true;
     let projName = null;
     try {
-      const { name, bundle } = await this.#store.load(id);
+      const { name, bundle, formatNotice } = await this.#store.load(id);
       projName = name;
       this.#collabId = bundle.collabId ?? null; // #148 — carry the live-room identity
       this.#collabSecret = bundle.collabSecret ?? null;
@@ -2005,16 +2006,22 @@ export class ProjectSync {
       this.#dirty = false;
       this.#setStatus('saved');
       this.#emitProject();
+      // The one-way-door notice (#236). Said at OPEN, not at save: by the time the
+      // autosave has run the migration has happened, and "that file you just shared is
+      // now unopenable on your colleague's build" is not news anyone can act on.
+      // `appendText`, not `appendNotice`: the facade ProjectSync is handed is
+      // `results.api`, which is the plugin-facing surface and deliberately omits
+      // appendNotice. Widening it to reach one message here would widen what every
+      // sandboxed plugin can call. (Found the hard way — the first version threw
+      // "appendNotice is not a function" for every older project, and the thrown
+      // error was then reported as data damage.)
+      if (formatNotice) this.#results.appendText(`**Older project format.** ${formatNotice}`);
       // On opening, because a project synced in from a folder is at its most likely to
       // be mid-delivery right now, and a dataset that came back short should say why
       // before the user wonders what they did wrong.
       void this.refreshHealth();
     } catch (err) {
       console.error('[project] load failed', err);
-      this.#results.appendError(
-        `Couldn't open ${projName ? `"${projName}"` : 'the project'} — its data may be damaged (${err.message}). ` +
-          `Starting a fresh project instead; the damaged one is left untouched so you can delete or re-import it.`,
-      );
       // The failed load left the dataset half-torn-down and the binding still
       // pointing at whatever was open before. Detach the binding and clear dirty
       // FIRST so the recovery can't autosave this broken state over any project,
@@ -2036,6 +2043,24 @@ export class ProjectSync {
       } catch (e2) {
         console.error('[project] recovery load failed', e2);
       }
+      // AFTER the recovery, and that ordering is the whole of a bug found while
+      // testing #236: the message used to be appended first, and `#applyOutput([])`
+      // two lines later cleared the Output pane it had just been written into. So a
+      // project that would not open reported itself ONLY to the console — the one
+      // place the user is not looking. The guard fired correctly and said nothing.
+      //
+      // Two different failures, and telling them apart is the point of the guard. A
+      // project from a NEWER build is not damaged and must never be described as such:
+      // the natural response to "your data may be damaged" is to delete the file,
+      // which here would destroy a perfectly good project because this copy of
+      // CrossTab is the out-of-date one.
+      this.#results.appendError(
+        isFormatError(err)
+          ? `Couldn't open ${projName ? `"${projName}"` : 'the project'}. ${err.message} `
+            + 'Nothing has been changed, and the project is left exactly as it was.'
+          : `Couldn't open ${projName ? `"${projName}"` : 'the project'} — its data may be damaged (${err.message}). `
+            + 'Starting a fresh project instead; the damaged one is left untouched so you can delete or re-import it.',
+      );
       this.#setStatus();
       this.#emitProject();
     } finally {

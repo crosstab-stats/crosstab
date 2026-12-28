@@ -23,9 +23,13 @@
 
 import { pickFile } from './pick-file.js';
 import { makeZip, readZip } from './zip.js';
+import { BUNDLE_FORMAT, assertReadableFormat } from './project-format.js';
 
 const FORMAT = 'crosstab-project';
-const FORMAT_VERSION = 2; // v2 carries the raw op log (faithful clone); v1 was a derived snapshot
+// Lives in project-format.js with its guard (#236). It was declared here and written
+// into every manifest, and NOTHING ever read it back — so a bundle from a newer build
+// was parsed as far as it went and the gaps reported as damage.
+const FORMAT_VERSION = BUNDLE_FORMAT;
 const dec = new TextDecoder();
 const SOURCE_TYPES = new Set(['load', 'append', 'join']);
 const isSourceOp = (op) => SOURCE_TYPES.has(op?.type);
@@ -161,6 +165,11 @@ export function importProjectBundle(buf) {
   if (!mf) throw new Error('Not a CrossTab bundle (no manifest.json).');
   const manifest = JSON.parse(dec.decode(mf));
   if (manifest.format !== FORMAT) throw new Error('Unrecognised bundle format.');
+  // A bundle from a newer CrossTab stops here, named as such (#236). Absent means a
+  // genuine v1 export — the derived-snapshot shape the branch below still reads.
+  assertReadableFormat(manifest.formatVersion, {
+    current: FORMAT_VERSION, whenAbsent: 1, what: 'bundle',
+  });
   const plugins = Array.isArray(manifest.plugins) ? manifest.plugins : [];
 
   let log;
