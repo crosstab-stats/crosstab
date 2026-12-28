@@ -51,6 +51,18 @@ test('every vendored runtime version is the one the CDN build loads', () => {
   }
 });
 
+test('the vendored WebR is the WebR the CDN build loads', () => {
+  // Added after the vendor script was found pulling 'latest' (0.6.1) while assets.js
+  // pinned v0.6.0 — so an air-gapped build ran a different R runtime from the hosted
+  // one, silently, on the deployment least able to notice. The npm version and the
+  // webr.r-wasm.org path version are the same number.
+  const v = constOf('WEBR_VERSION');
+  assert.ok(ASSETS.includes(`webr.r-wasm.org/v${v}/`),
+    `vendor pins webr ${v}, but core/assets.js does not load /v${v}/`);
+  assert.ok(!VENDOR.includes("fetchNpmPackage('webr', 'latest'"),
+    "webr must be pinned, not 'latest' — that is how the two drifted apart");
+});
+
 test('the transcription model and library versions match too', () => {
   // Added later than the other three (#201) and therefore the likeliest to drift:
   // transcription is the one asset group a casual air-gap test would not exercise.

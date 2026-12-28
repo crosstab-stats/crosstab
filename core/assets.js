@@ -94,18 +94,28 @@ const LOCAL = Object.freeze({
   // it's inherently non-offline; this mirror only keeps the import resolvable.
   trysteroUrl: './vendor/trystero/mqtt.mjs',
   // A local DuckDB bundle (mvp + eh builds); selectBundle() picks per browser
-  // features from whatever we provide. Returned as a function so the worker/wasm
-  // URLs are produced lazily (and stay relative to the document).
-  duckdbBundles: () => ({
-    mvp: {
-      mainModule: './vendor/duckdb/dist/duckdb-mvp.wasm',
-      mainWorker: './vendor/duckdb/dist/duckdb-browser-mvp.worker.js',
-    },
-    eh: {
-      mainModule: './vendor/duckdb/dist/duckdb-eh.wasm',
-      mainWorker: './vendor/duckdb/dist/duckdb-browser-eh.worker.js',
-    },
-  }),
+  // features from whatever we provide. Returned as a function so the URLs are
+  // produced lazily, against the document that is actually open.
+  //
+  // **ABSOLUTE, and that is the whole point.** `duckdb-manager` starts the worker by
+  // building a Blob whose body is `importScripts("<mainWorker>")`. Inside a `blob:`
+  // worker a RELATIVE url has no base to resolve against, so `./vendor/...` resolved
+  // to nothing, the worker never finished starting, and DuckDB waited for a reply
+  // that could not come — a hang with no error anywhere, because nothing threw.
+  // CDN mode never hit it: jsDelivr bundles are absolute already.
+  duckdbBundles: () => {
+    const at = (p) => new URL(p, document.baseURI).href;
+    return {
+      mvp: {
+        mainModule: at('./vendor/duckdb/dist/duckdb-mvp.wasm'),
+        mainWorker: at('./vendor/duckdb/dist/duckdb-browser-mvp.worker.js'),
+      },
+      eh: {
+        mainModule: at('./vendor/duckdb/dist/duckdb-eh.wasm'),
+        mainWorker: at('./vendor/duckdb/dist/duckdb-browser-eh.worker.js'),
+      },
+    };
+  },
 });
 
 /**

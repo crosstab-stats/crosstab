@@ -30,6 +30,21 @@ import { parseVarRef } from './var-ref.js';
 import { getAssets } from './assets.js';
 import { debug } from './debug.js';
 
+/**
+ * R packages the HOST itself needs, as opposed to any plugin (#232).
+ *
+ * `nanoparquet` backs the parquet injection bridge and is installed lazily the first
+ * time a dataset crosses into R. No plugin declares it, which made it invisible to
+ * `rPackagesForKeys` and therefore to the launcher's background prefetch — so the one
+ * package the app reaches for on its own was the one guaranteed to stall on first use.
+ *
+ * Exported so there is a single owner: the launcher warms it, and
+ * `scripts/vendor-assets.mjs` reads it out of this file rather than keeping a third
+ * copy. `svglite` is deliberately NOT here — six plugins declare it in their own
+ * `rPackages`, so it is already covered by the plugin scan in both places.
+ */
+export const HOST_R_PACKAGES = ['nanoparquet'];
+
 /** Path in WebR's virtual filesystem where the Parquet injection snapshot is
  * written before R reads it. Overwritten each injecting run. */
 /** The console's own R environment — a child of globalenv, so it can READ what a
@@ -892,7 +907,7 @@ export class WebRManager {
     if (this.#nanoparquet === undefined) {
       this.#nanoparquet = (async () => {
         try {
-          await webR.installPackages(['nanoparquet'], { quiet: true });
+          await webR.installPackages([...HOST_R_PACKAGES], { quiet: true });
           const ok = await webR.evalRString(
             'tryCatch({ requireNamespace("nanoparquet", quietly=TRUE); "y" }, error=function(e) "n")',
           );

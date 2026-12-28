@@ -475,29 +475,91 @@ export class OfflineManager {
     }
   }
 
-  /** Cache the dependency closure of `wanted` R packages from the WebR binary repo,
-   * so an offline `installPackages` is served from cache. Downloads the .tgz files
-   * (and the PACKAGES index WebR resolves against) — never installs them. */
-  async #cachePackages(wanted, onProgress) {
-    debug('offline', 'warm: caching R packages', { wanted: wanted.length });
-    if (!wanted.length) return;
+  /**
+   * Fetch the dependency closure of `wanted` R packages so the first analysis that
+   * needs one does not stall on a download (#232).
+   *
+   * Public and separate from {@link enable} on purpose: this is the *launcher's*
+   * prefetch, which runs quietly while someone is still choosing plugins, and it must
+   * not set the offline marker or touch the app shell. "I warmed some packages" and
+   * "this device is prepared to go offline" are different claims and only the second
+   * one is a promise.
+   *
+   * **Already-cached packages are skipped without a request.** The page can read the
+   * worker's cache directly, so a returning device does no network work at all and the
+   * status can say so immediately rather than after a pointless pass. That matters:
+   * the common case is a user who has opened CrossTab before.
+   *
+   * `signal` supersedes an in-flight warm when the selection changes again — picking
+   * plugins is a rapid series of clicks and each one must not start its own download.
+   *
+   * @param {string[]} wanted package names (not the closure — that is computed here)
+   * @param {{onProgress?: (msg: string, done?: number, total?: number) => void,
+   *          signal?: AbortSignal}} [opts]
+   * @returns {Promise<{fetched: number, skipped: number, failed: number, ok: boolean}>}
+   */
+  async warmPackages(wanted, { onProgress = () => {}, signal } = {}) {
+    const stop = () => signal?.aborted;
+    const res = { fetched: 0, skipped: 0, failed: 0, ok: false };
+    if (!wanted?.length || stop()) return res;
+    const list = await this.#resolveClosure(wanted, onProgress);
+    if (!list || stop()) return res;
+
+    // What is already held? One cache open, then a membership test per URL — far
+    // cheaper than a fetch each, and it makes "nothing to do" instant.
+    let cache = null;
+    try { cache = await caches.open(await this.#cacheName()); } catch { /* no cache API */ }
+    const missing = [];
+    for (const { name, version } of list) {
+      const url = `${PKG_REPO}/${name}_${version}.tgz`;
+      if (cache && (await cache.match(url))) { res.skipped += 1; continue; }
+      missing.push(url);
+    }
+    if (!missing.length) { res.ok = true; onProgress('ready', 0, 0); return res; }
+
+    let done = 0;
+    const POOL = 6;
+    const queue = missing.slice();
+    const worker = async () => {
+      while (queue.length && !stop()) {
+        const url = queue.shift();
+        try { await fetch(url, { mode: 'cors' }); res.fetched += 1; } catch { res.failed += 1; }
+        onProgress('fetching', ++done, missing.length);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(POOL, missing.length) }, worker));
+    res.ok = !stop() && res.failed === 0;
+    return res;
+  }
+
+  /** The cache this manager writes to — the same one the worker serves from. */
+  async #cacheName() {
+    const names = await caches.keys();
+    return names.find((n) => n.startsWith(CACHE_PREFIX)) || `${CACHE_PREFIX}v4`;
+  }
+
+  /**
+   * The index, and the dependency closure of `wanted` within it.
+   *
+   * One implementation for the launcher prefetch and the offline warm, because they
+   * had already started to differ: a second copy of the closure walk is a second place
+   * for "base packages are not in the repo" to be got wrong.
+   */
+  async #resolveClosure(wanted, onProgress) {
     onProgress('Resolving R packages…');
     let index;
     try {
-      const txt = await (await fetch(`${PKG_REPO}/PACKAGES`, { cache: 'reload' })).text();
+      // Plain `fetch` — no `cache: 'reload'`. That directive bypasses the HTTP cache
+      // and NOT the service worker, so it used to serve the stale index back to this
+      // very function (#231). The worker now treats the index as the one mutable
+      // runtime asset and goes to the network for it, which is what makes a refresh
+      // actually refresh.
+      const txt = await (await fetch(`${PKG_REPO}/PACKAGES`)).text();
       index = parsePackages(txt);
     } catch {
       onProgress('Couldn’t reach the R package repo — packages will cache on first use.');
-      return;
+      return null;
     }
-    // Cache the index variants WebR reads at install time (it resolves against the
-    // binary .rds; the others are harmless to have).
-    await Promise.all(
-      ['PACKAGES', 'PACKAGES.gz', 'PACKAGES.rds'].map((f) => fetch(`${PKG_REPO}/${f}`, { cache: 'reload' }).catch(() => {})),
-    );
-
-    // Dependency closure over what the repo actually offers (base R packages like
-    // 'stats'/'methods' aren't in the repo and are skipped — they ship with WebR).
     const closure = new Set();
     const visit = (name) => {
       if (closure.has(name) || !index[name]) return;
@@ -505,19 +567,36 @@ export class OfflineManager {
       for (const dep of index[name].deps) visit(dep);
     };
     for (const w of wanted) visit(w);
-    const list = [...closure];
-    if (!list.length) return;
+    return [...closure].map((name) => ({ name, version: index[name].Version }));
+  }
 
-    // Fetch the .tgz files with a small concurrency pool (gentle on the repo, but
-    // faster than one-at-a-time for a big closure).
+  /** Cache the dependency closure of `wanted` R packages from the WebR binary repo,
+   * so an offline `installPackages` is served from cache. Downloads the .tgz files
+   * (and the PACKAGES index WebR resolves against) — never installs them. */
+  async #cachePackages(wanted, onProgress) {
+    debug('offline', 'warm: caching R packages', { wanted: wanted.length });
+    if (!wanted.length) return;
+    const list = await this.#resolveClosure(wanted, onProgress);
+    if (!list?.length) return;
+
+    // Every index variant R might read, so an offline install resolves whichever one
+    // available.packages() reaches for first. Verified 2026-12-27 that plain PACKAGES
+    // alone is sufficient — but holding all three costs a few MB and removes the
+    // question entirely, and this is the path that promises to work with no network.
+    await Promise.all(
+      ['PACKAGES', 'PACKAGES.gz', 'PACKAGES.rds'].map((f) => fetch(`${PKG_REPO}/${f}`).catch(() => {})),
+    );
+
+    // One shared fetch loop with the launcher prefetch (#232) would be a refactor too
+    // far: that one skips what is cached and reports counts, this one must touch every
+    // file so the promise "works offline" covers the whole closure.
     let done = 0;
     const POOL = 6;
     const queue = list.slice();
     const worker = async () => {
       while (queue.length) {
-        const name = queue.shift();
-        const { Version } = index[name];
-        await fetch(`${PKG_REPO}/${name}_${Version}.tgz`, { cache: 'reload' }).catch(() => {});
+        const { name, version } = queue.shift();
+        await fetch(`${PKG_REPO}/${name}_${version}.tgz`).catch(() => {});
         onProgress(`Caching R packages… ${++done}/${list.length}`);
       }
     };

@@ -30,6 +30,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = join(ROOT, 'vendor');
 
 // Keep these in sync with core/assets.js (CDN) and core/webr-manager.js.
+// Pinned, not 'latest'. Vendoring 'latest' meant the air-gapped build quietly ran a
+// DIFFERENT WebR from the hosted one — 0.6.1 against the 0.6.0 core/assets.js loads —
+// which is the whole class of bug the parity test exists for, in the one deployment
+// that cannot phone home to say so. Must match the /v<this>/ in core/assets.js.
+const WEBR_VERSION = '0.6.0';
 const DUCKDB_VERSION = '1.33.1-dev56.0';
 const ARROW_VERSION = '17.0.0';
 const HYPARQUET_VERSION = '0.16.1';
@@ -89,13 +94,26 @@ function untar(tgzPath, destDir) {
   if (r.status !== 0) throw new Error(`tar failed (status ${r.status}) on ${tgzPath}`);
 }
 
-/** Download an npm package tarball and return the extracted `package/` dir. */
+/**
+ * Download an npm package tarball and return the extracted `package/` dir.
+ *
+ * `work` is created HERE rather than assumed. Every caller passes a fresh
+ * subdirectory of the temp root that nothing else has made, so the first
+ * `writeFileSync` used to fail with ENOENT — and because each step is caught
+ * individually, the script carried on and printed "done" over a vendor folder with a
+ * complete R package mirror and **no WebR and no DuckDB in it**. The two steps that
+ * need a tarball are exactly the two that matter most.
+ *
+ * That is the air-gap failure mode in miniature: a build that looks finished, on the
+ * one deployment where nobody is watching the console.
+ */
 async function fetchNpmPackage(name, version, work) {
   const meta = JSON.parse(await fetchText(`https://registry.npmjs.org/${name}`));
   const ver = version === 'latest' ? meta['dist-tags'].latest : version;
   const v = meta.versions[ver];
   if (!v) throw new Error(`${name}@${ver} not found in registry`);
   log(`${name}@${ver} → ${v.dist.tarball}`);
+  mkdirSync(work, { recursive: true });
   const tgz = join(work, `${name.replace(/[@/]/g, '_')}-${ver}.tgz`);
   writeFileSync(tgz, await fetchBuffer(v.dist.tarball));
   untar(tgz, work);
@@ -104,15 +122,34 @@ async function fetchNpmPackage(name, version, work) {
 
 async function vendorWebR(work) {
   log('WebR runtime…');
-  const { dir, version } = await fetchNpmPackage('webr', 'latest', join(work, 'webr'));
+  const { dir, version } = await fetchNpmPackage('webr', WEBR_VERSION, join(work, 'webr'));
   const dist = join(dir, 'dist');
   if (!existsSync(dist)) throw new Error('webr package has no dist/ — unexpected layout');
   const out = join(VENDOR, 'webr', 'dist');
   rmSync(join(VENDOR, 'webr'), { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   cpSync(dist, out, { recursive: true });
+
+  // The npm tarball ships TWO loaders, and `main`/`import` point at the wrong one for
+  // a browser: `dist/webr.mjs` is the Node build and opens with
+  // `import { createRequire } from 'module'`, which a browser cannot resolve. The
+  // air-gapped app booted, reported WebR "ready", and then threw
+  // `Failed to resolve module specifier "module"` the first time anything ran R.
+  //
+  // The browser build is `dist/webr.js`, named by the package's own
+  // `exports['.'].browser`. It is byte-identical to what the CDN serves as webr.mjs
+  // (checked: 66672 bytes, same sha256), so copying it over that name gives a vendored
+  // build loading exactly the artefact core/assets.js loads in CDN mode. The R
+  // binaries beside it (R.js, R.wasm, libRblas.so, vfs/) are already correct and are
+  // served from the same paths by both.
+  const browserLoader = join(dist, 'webr.js');
+  if (!existsSync(browserLoader)) {
+    throw new Error("webr has no dist/webr.js — the browser build moved; check exports['.'].browser");
+  }
+  cpSync(browserLoader, join(out, 'webr.mjs'));
+
   writeFileSync(join(VENDOR, 'webr', 'VERSION'), `webr@${version}\n`);
-  log(`  → vendor/webr/dist/ (webr@${version})`);
+  log(`  → vendor/webr/dist/ (webr@${version}, browser loader as webr.mjs)`);
 }
 
 async function vendorDuckDB(work) {
@@ -135,16 +172,56 @@ async function vendorDuckDB(work) {
     if (existsSync(src)) cpSync(src, join(out, f));
     else log(`  ! missing ${f} in dist (kept going)`);
   }
-  log(`  → vendor/duckdb/dist/ (@duckdb/duckdb-wasm@${DUCKDB_VERSION})`);
+
+  // …then replace the LOADER with a self-contained bundle. The npm
+  // `duckdb-browser.mjs` imports the bare specifier `apache-arrow`, which a browser
+  // cannot resolve without an import map, so an air-gapped session died with
+  // `Failed to resolve module specifier "apache-arrow"` the moment any data was
+  // loaded. In CDN mode this never shows, because assets.js loads jsDelivr's `+esm`
+  // build, which has already resolved it.
+  //
+  // Same trick as arrow and hyparquet above — those were vendored as bundles from the
+  // start, and duckdb was the one that was not. The .wasm and worker files copied
+  // above stay: the app hands DuckDB their URLs explicitly, so only the loader needed
+  // to become self-contained.
+  await vendorEsmBundle('@duckdb/duckdb-wasm', DUCKDB_VERSION, 'duckdb/dist/duckdb-browser.mjs');
+
+  log(`  → vendor/duckdb/dist/ (@duckdb/duckdb-wasm@${DUCKDB_VERSION}, bundled loader)`);
 }
 
+/**
+ * A genuinely self-contained ESM bundle from esm.sh.
+ *
+ * **`?bundle` does not return the bundle.** It returns a one-line stub that re-exports
+ * from an ABSOLUTE path on esm.sh's own origin:
+ *
+ *     export * from "/apache-arrow@17.0.0/es2022/apache-arrow.bundle.mjs";
+ *
+ * Served from `./vendor/`, that path resolves against the local origin, where nothing
+ * is — so every "bundle" this function wrote was a 104-byte redirect to a 404. Arrow
+ * and hyparquet had been vendored that way since the air-gap work shipped, and it
+ * could not be noticed from the CDN build, which never loads these files.
+ *
+ * So: fetch the stub, follow the one hop it names, and write the real thing. Then
+ * refuse anything implausibly small, because a stub passing for a bundle is exactly
+ * how this went unseen — a guard that only checks content would pass on the stub too.
+ */
 async function vendorEsmBundle(pkg, version, outRel) {
   log(`${pkg}@${version} (esm.sh bundle)…`);
-  const code = await fetchText(`https://esm.sh/${pkg}@${version}?bundle&target=es2022`);
+  const url = `https://esm.sh/${pkg}@${version}?bundle&target=es2022`;
+  let code = await fetchText(url);
+  const hop = /export\s*\*\s*from\s*["'](\/[^"']+)["']/.exec(code);
+  if (hop) code = await fetchText(`https://esm.sh${hop[1]}`);
+  if (code.length < 20000) {
+    throw new Error(`${pkg}: esm.sh returned ${code.length} bytes — a stub, not a bundle`);
+  }
+  if (/from\s*["'][^."'/][^"']*["']/.test(code.slice(0, 4000))) {
+    throw new Error(`${pkg}: the bundle still carries a bare import — it is not self-contained`);
+  }
   const out = join(VENDOR, outRel);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, code);
-  log(`  → vendor/${outRel}`);
+  log(`  → vendor/${outRel} (${Math.round(code.length / 1024)} KB)`);
 }
 
 /** Parse a CRAN-style PACKAGES file into { name: { Version, deps:Set } }. */
@@ -173,8 +250,20 @@ function parsePackages(text) {
 }
 
 /** The R packages the bundled plugins declare (+ the host's implicit deps). */
+/** `HOST_R_PACKAGES` out of core/webr-manager.js — parsed, because a Node build script
+ * cannot import a browser module that touches `self`. Same seam technique as sw.js. */
+function hostRPackages() {
+  const src = readFileSync(join(ROOT, 'core', 'webr-manager.js'), 'utf8');
+  const m = src.match(/export const HOST_R_PACKAGES = \[([^\]]*)\]/);
+  if (!m) throw new Error('HOST_R_PACKAGES is gone from core/webr-manager.js');
+  return [...m[1].matchAll(/'([^']+)'/g)].map((q) => q[1]);
+}
+
 function declaredPackages() {
-  const wanted = new Set(['nanoparquet', 'svglite']); // host injection bridge + plots
+  // The host's own packages, read from their single owner rather than copied here —
+  // a third copy of this list is how the launcher prefetch came to miss nanoparquet.
+  // svglite is NOT seeded: six plugins declare it, so the scan below already has it.
+  const wanted = new Set(hostRPackages());
   const plugins = join(ROOT, 'plugins');
   for (const d of readdirSync(plugins, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;

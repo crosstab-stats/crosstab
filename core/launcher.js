@@ -27,6 +27,7 @@ import { showCaveats, showGettingAround } from './help.js';
 // (owner, 2026-10-01). Two renderings of one catalogue is where #177's missing tooltip came
 // from, and where five capabilities ended up on exactly one surface each.
 import { PluginPicker } from './plugin-picker.js';
+import { HOST_R_PACKAGES } from './webr-manager.js';
 import { deployConfig } from './deploy-config.js';
 import { el } from './plugin-stdlib.js';
 import { defineSetting } from './settings.js';
@@ -110,6 +111,8 @@ export class Launcher {
   #pickerHost = () => ({});
 
   #plugins; #datasets; #bus; #projects; #offline; #workspaceStore; #itemStore; #assetStore;
+  /** In-flight launcher package prefetch (#232) — superseded on every selection edit. */
+  #warmAbort = null; #warmTimer = null;
   #root = null;
   /** Selected plugin keys (the checked set). @type {Set<string>} */
   /** The plugin picker mounted in the centre column — the authority on what Start applies. */
@@ -371,8 +374,15 @@ export class Launcher {
       mode: 'select',
       selected: seed,
       headLead: indicator,
+      // Every tick re-aims the background prefetch (#232). Choosing plugins is a rapid
+      // series of clicks, so this debounces and supersedes rather than starting a
+      // download per click.
+      onChange: (sel) => this.#warmSelectedPackages(sel),
     });
     this.#picker.mount(overlay.querySelector('.ctl__picker'));
+    // And once for the seed, so the common case — open the launcher, press Start — has
+    // already fetched what the default selection needs while the user was reading.
+    this.#warmSelectedPackages(seed);
 
     // Library sources.
     overlay.querySelectorAll('[data-source]').forEach((btn) => {
@@ -697,6 +707,77 @@ export class Launcher {
     }
   }
 
+  /**
+   * Fetch the R packages the CURRENT selection needs, in the background (#232).
+   *
+   * The annoyance this removes, in the owner's words: the first click of a menu item
+   * stalls while its R packages download. Everything needed already existed —
+   * `rPackagesForKeys` turns selected plugins into package names and `OfflineManager`
+   * knows how to walk a dependency closure — it just only ever ran behind the
+   * "Make available offline" button. Here it runs while the launcher is still open,
+   * which is time the user was going to spend reading the start screen anyway.
+   *
+   * **Follows the selection, not the catalogue.** The curated default needs 11 packages
+   * (~25 MB, most of it stringi); every plugin at once would be 181 and far more. One
+   * is a reasonable thing to do quietly in the background and the other is not, so the
+   * prefetch is scoped to what the user has actually ticked.
+   *
+   * Three properties that keep it unobtrusive:
+   *
+   *  - **Superseded, not queued.** Each tick aborts the previous warm. Without that,
+   *    ticking six plugins starts six overlapping closure walks.
+   *  - **Debounced**, because a tick is a click and clicks come in bursts.
+   *  - **Silent when there is nothing to do.** Already-cached packages are skipped
+   *    without a request, so a returning device says "ready" immediately rather than
+   *    after a pointless pass over 11 URLs.
+   *
+   * Failure is not reported as failure. A device with no network is not broken, it is
+   * a device whose packages will download when first used — which is the behaviour
+   * that existed before this.
+   */
+  #warmSelectedPackages(selected) {
+    const box = this.#root?.querySelector('.ctl__pkgstatus');
+    if (!this.#offline?.warmPackages || !this.#plugins?.rPackagesForKeys) return;
+    this.#warmAbort?.abort();
+    clearTimeout(this.#warmTimer);
+    const ctrl = new AbortController();
+    this.#warmAbort = ctrl;
+
+    this.#warmTimer = setTimeout(async () => {
+      let wanted = [];
+      try {
+        // The selection's packages PLUS the host's own. nanoparquet is installed by
+        // the parquet bridge rather than declared by any plugin, so it is invisible to
+        // rPackagesForKeys — and it was the one package guaranteed to stall, because
+        // the app reaches for it the first time a dataset crosses into R.
+        wanted = [...new Set([
+          ...this.#plugins.rPackagesForKeys([...(selected || [])]),
+          ...HOST_R_PACKAGES,
+        ])];
+      } catch { return; }
+      if (!wanted.length) { if (box) box.textContent = ''; return; }
+      try {
+        const r = await this.#offline.warmPackages(wanted, {
+          signal: ctrl.signal,
+          onProgress: (kind, done, total) => {
+            if (ctrl.signal.aborted || !box) return;
+            box.textContent = kind === 'fetching' && total
+              ? `Fetching R packages in the background… ${done}/${total}`
+              : '';
+          },
+        });
+        if (ctrl.signal.aborted || !box) return;
+        // "Ready" is only claimed when nothing failed. A partial warm says nothing
+        // rather than promising something it did not do.
+        box.textContent = r.ok
+          ? (r.fetched ? 'R packages ready.' : 'R packages ready.')
+          : '';
+      } catch {
+        if (box) box.textContent = '';
+      }
+    }, 400);
+  }
+
   /** Render the "Make available offline" control (installed-PWA offline caching).
    * Stays hidden when unsupported (no service worker / Cache API). */
   async #renderOffline(overlay) {
@@ -945,6 +1026,7 @@ function SHELL_HTML(reopen) {
         <section class="ctl__center">
           <span class="ctl__indicator">Loading…</span>
           <div class="ctl__picker"></div>
+          <div class="ctl__pkgstatus" role="status" aria-live="polite"></div>
         </section>
         <aside class="ctl__about">
           <div class="ctl__railhead">About</div>
@@ -1053,6 +1135,9 @@ function injectStyles() {
        the column. The rules that used to live here were the launcher-side half of one
        screen built twice. */
     .ctl__picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    /* Reserves its line whether or not it has text, so the picker does not jump when
+       the prefetch starts or finishes. Dimmed by colour and size, never by opacity. */
+    .ctl__pkgstatus { min-height: 1.1em; font-size: 12px; color: #5d6b7a; padding: 4px 2px 0; }
     .ctl__about .ctl__howto { display: block; font: inherit; font-size: 13px; color: var(--accent, #2572a5); background: none; border: 0; cursor: pointer; padding: 0; }
     .ctl__about .ctl__howto:hover { text-decoration: underline; }
     .ctl__about .ctl__caveats { margin-top: 6px; }
