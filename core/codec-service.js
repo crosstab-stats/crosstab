@@ -35,6 +35,7 @@
  */
 
 import { debug } from './debug.js';
+import { VERSIONS } from './assets.js';
 
 /**
  * Host-vetted **shared-library** assets — the narrow allowlist of dependencies the
@@ -55,12 +56,15 @@ const ASSETS = {
   // `?bundle&target=es2022` inlines all deps into one self-contained module (no
   // cross-origin sub-imports) — required because the sandbox imports it from a
   // `blob:` URL and can't fetch anything itself. Same pattern the vendor script uses.
-  hyparquet: { url: 'https://esm.sh/hyparquet@1?bundle&target=es2022', kind: 'text' },
-  'hyparquet-writer': { url: 'https://esm.sh/hyparquet-writer@0.16.1?bundle&target=es2022', kind: 'text' },
+  // Versions come from `assets.js` (#234) so this file is not a second place the
+  // answer to "which Parquet engine is this?" lives. It was: the writer was pinned
+  // here AND there, and only one of the two appeared in the air-gap parity test.
+  hyparquet: { url: `https://esm.sh/hyparquet@${VERSIONS.hyparquet}?bundle&target=es2022`, kind: 'text' },
+  'hyparquet-writer': { url: `https://esm.sh/hyparquet-writer@${VERSIONS.hyparquetWriter}?bundle&target=es2022`, kind: 'text' },
   // SheetJS (Excel .xlsx/.xls) for builtin-excel-codec. 0.18.5 is the last version
   // published to npm (SheetJS later self-host only), so esm.sh mirrors it; `?bundle`
   // inlines its deps into one self-contained module the sandbox blob-imports.
-  xlsx: { url: 'https://esm.sh/xlsx@0.18.5?bundle&target=es2022', kind: 'text' },
+  xlsx: { url: `https://esm.sh/xlsx@${VERSIONS.xlsx}?bundle&target=es2022`, kind: 'text' },
 };
 
 /** What `app.codec`'s ingest verbs do during a `catalog` call: refuse, by name. A sink

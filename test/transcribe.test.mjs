@@ -537,7 +537,11 @@ test('the worker is told where ALL THREE of its asset groups live', () => {
   // CDN mode: the library is pinned, and the other two are explicitly null so that
   // transformers.js uses its own defaults. Declared rather than absent, so the two maps
   // have the same shape and a missing LOCAL entry is visible by comparison.
-  assert.match(assets, /transformersUrl: 'https:\/\/cdn\.jsdelivr\.net/, 'pinned CDN default');
+  // Backticks, not a quote: the version now comes from the one `VERSIONS` map (#234), so
+  // the URL is assembled rather than written out. Still the same assertion -- the CDN
+  // default is a pinned jsDelivr URL and not `latest`.
+  assert.match(assets, /transformersUrl: `https:\/\/cdn\.jsdelivr\.net[^`]*\$\{VERSIONS\.transformers\}/,
+    'pinned CDN default, built from VERSIONS');
   assert.match(assets, /ortWasmPaths: null/);
   assert.match(assets, /whisperModelPath: null/);
 

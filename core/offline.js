@@ -533,6 +533,28 @@ export class OfflineManager {
   }
 
   /** The cache this manager writes to — the same one the worker serves from. */
+  /**
+   * What version the package repo offers for each of `names`, read from the index and
+   * **installing nothing** (#234).
+   *
+   * The version list needs an answer for a package no analysis has pulled yet — "lme4
+   * 2.0-6 is what you would get" — and the index is the only place that answer exists
+   * before an install. It is also the only way to tell a stale install from a current
+   * one, which is the question behind every "my numbers changed" report.
+   *
+   * Returns the whole dependency closure, not just `names`: a session's R is full of
+   * packages nobody declared, and a list that hid them would understate what is
+   * actually installed. The caller separates declared from pulled-in.
+   *
+   * @param {string[]} names
+   * @returns {Promise<?Array<{name: string, version: string}>>} null if the repo is
+   *   unreachable — which is not an error here, just an unanswerable question.
+   */
+  async indexVersions(names) {
+    if (!names?.length) return [];
+    return this.#resolveClosure(names, () => {});
+  }
+
   async #cacheName() {
     const names = await caches.keys();
     return names.find((n) => n.startsWith(CACHE_PREFIX)) || `${CACHE_PREFIX}v4`;

@@ -39,6 +39,8 @@ import { deployConfig, supportLinks } from './deploy-config.js';
 
 export { DEFAULT_REPO as REPO } from './deploy-config.js';
 import { el } from './plugin-stdlib.js';
+import { showVersions } from './versions.js';
+import { VERSIONS } from './assets.js';
 
 /** Ceiling for the assembled URL. Under the ~8 KB most browsers and proxies allow, with
  * room for the origin and the query scaffolding. */
@@ -143,7 +145,7 @@ export async function collectDiagnostics({ datasets, loader, plugins } = {}) {
  * @returns {Promise<Array<{label: string, value: string, hint?: string,
  *   action?: {label: string, onClick: () => void}|null}>>}
  */
-export async function environmentRows({ offline = null, onOpenLauncher = null, ...deps } = {}) {
+export async function environmentRows({ offline = null, onOpenLauncher = null, webr = null, ...deps } = {}) {
   const diag = await collectDiagnostics(deps);
   const rows = [
     {
@@ -160,6 +162,18 @@ export async function environmentRows({ offline = null, onOpenLauncher = null, .
       value: diag.install || 'Stock build (no deployment settings)',
       hint: 'Which deployment this copy came from. An institution that hosts its own can '
         + 'add site plugins and point support at its own help desk.',
+    },
+    // #234 — the two numbers people quote, with the full list behind the button. The
+    // runtimes are pinned constants and can be named here; the R packages cannot, because
+    // they install themselves on first use, so the only honest source for those is the
+    // running session — which is what the dialog reads.
+    {
+      label: 'Versions',
+      value: `WebR ${VERSIONS.webr}, DuckDB ${VERSIONS.duckdb}`,
+      hint: 'The engines this build loads. R packages install on first use, so their '
+        + 'versions come from the running session — the full list is behind the button, '
+        + 'ready to paste into a support request.',
+      action: { label: 'All versions…', onClick: () => void showVersions({ webr, offline, plugins: deps.plugins }) },
     },
     {
       label: 'Fast R path',
@@ -524,7 +538,7 @@ async function openBugReport(deps) {
  * @param {Function} [deps.openSyntaxGuide]
  * @param {object} [deps.pluginActions]
  */
-export function registerHelpMenu({ menus, datasets, loader, plugins, openSyntaxGuide, pluginActions, openHowto }) {
+export function registerHelpMenu({ menus, datasets, loader, plugins, openSyntaxGuide, pluginActions, openHowto, webr, getOffline = () => null }) {
   const link = (url) => window.open(url, '_blank', 'noopener');
 
   // The guide itself (#192). This item waited until there was something behind it: an
@@ -564,18 +578,27 @@ export function registerHelpMenu({ menus, datasets, loader, plugins, openSyntaxG
     order: 3,
     command: () => showCaveats(),
   });
+  // Versions (#234). Above "Report a bug" on purpose: it is the thing to look at BEFORE
+  // filing one, and half of what would be filed is a version question.
+  menus.register({
+    id: 'core:help-versions',
+    path: ['Help'],
+    label: 'Versions…',
+    order: 4,
+    command: () => void showVersions({ webr, offline: getOffline(), plugins }),
+  });
   menus.register({
     id: 'core:help-bug',
     path: ['Help'],
     label: 'Report a bug…',
-    order: 4,
+    order: 5,
     command: () => void openBugReport({ datasets, loader, plugins }),
   });
   menus.register({
     id: 'core:help-discuss',
     path: ['Help'],
     label: 'Ask a question (Discussions)…',
-    order: 5,
+    order: 6,
     command: () => link(supportLinks().discussions),
   });
   // The manual test checklist (#193). Owned by the repo and opened from the app rather
@@ -586,14 +609,14 @@ export function registerHelpMenu({ menus, datasets, loader, plugins, openSyntaxG
     id: 'core:help-testing',
     path: ['Help'],
     label: 'Testing checklist…',
-    order: 6,
+    order: 7,
     command: () => link(supportLinks().testing),
   });
   menus.register({
     id: 'core:help-source',
     path: ['Help'],
     label: 'Source code…',
-    order: 7,
+    order: 8,
     command: () => link(supportLinks().repo),
   });
 }

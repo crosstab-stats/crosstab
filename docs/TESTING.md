@@ -978,6 +978,23 @@ referenced*. "Loaded" and "active" are not states.
       Expect: the grammar, plus a **live** call list that reflects the plugins you
       actually have activated — the deactivated one is gone.
 
+- [ ] **Versions… names only what it has read** (#234)
+      Recipe: open a BLANK project and go straight to **Help ▸ Versions…** without
+      running anything. Note the R line and one declared package. Close it, run any
+      analysis, and reopen.
+      Expect: before — `R: not started`, with the reason, and every package reading
+      "not installed yet — X is what you would get". After — R's real version string,
+      and the package that was pulled now showing a bare version while the others are
+      unchanged. **The before/after difference is the test**: a list that reads the
+      same both times is reporting constants, not the session.
+
+- [ ] **Versions… copies what it shows**
+      Recipe: press **Copy**, then paste into a plain-text field.
+      Expect: the button says "Copied" and the paste is byte-for-byte the block on
+      screen — one fact per line, no table characters. Also reachable from
+      **Edit ▸ Settings… ▸ This install ▸ All versions…**, which closes Settings on the
+      way.
+
 - [ ] **The remaining Help items**
       Recipe: open **Getting around…**, **Caveats & limits…**, **Report a bug…**,
       **Ask a question (Discussions)…** and **Source code…** in turn.

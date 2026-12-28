@@ -2199,10 +2199,20 @@ export async function boot(mounts) {
     menus,
     datasets,
     loader, // the authority on what is actually wired — see collectDiagnostics
-    plugins: { list: () => (plugins ? plugins.list() : []) },
+    // Narrowed on purpose, and lazily: `plugins` is not constructed yet at this point in
+    // boot, and Help needs exactly two things from it — what is wired (diagnostics) and
+    // what R packages that implies (the version list, #234).
+    plugins: {
+      list: () => (plugins ? plugins.list() : []),
+      requiredRPackages: () => (plugins ? plugins.requiredRPackages() : []),
+    },
     openSyntaxGuide: () => openSyntaxGuide({ library: howtoLibrary }),
     pluginActions,
     openHowto: () => services.howto.open(),
+    webr,
+    // A thunk because the offline manager is built further down this function; the menu
+    // command only ever runs long after boot.
+    getOffline: () => engine.offline,
   });
 
   // The second route out of a full disk (2026-10-21). Set here rather than passed in:
@@ -2228,6 +2238,8 @@ export async function boot(mounts) {
     loader,
     plugins,
     offline,
+    // For the Versions row's button (#234) — read only if R is already running.
+    webr,
     // The cache STATUS belongs on a screen that answers "what is this app doing here".
     // The control does not: "Make available offline" pre-caches the packages for the
     // plugins currently TICKED in the launcher's picker, so it is meaningless on a screen

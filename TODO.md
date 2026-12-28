@@ -75,16 +75,6 @@ bottom; they are the project's memory and are not summarised away.
       promised. An institution vendoring its own copy has no such exposure, which is a
       reason to point serious users there.
 
-- [ ] **#234 — one place that lists every version.** App shell, WebR, DuckDB, Arrow,
-      and every R package: the ones loaded, and the expected versions for enabled
-      plugins that have not pulled theirs yet (readable from the index without
-      installing). **Copyable as text** — for a support request "paste your versions"
-      is the single most useful thing a user can do.
-
-      Earned the hard way: two wrong conclusions in one session came from not being
-      able to read a version, including a dotted version string the browser console
-      redacts as a suspected token.
-
 - [ ] **#235 — an updatedness indicator on the start screen.** Replaces/absorbs the
       Check for updates button's status line: "fully updated", "restart to finish
       updating", "fetching R packages in background", "pinned build — updates off".
@@ -2592,6 +2582,28 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#234 — one place that lists every version. SHIPPED 2026-12-27.** Help ▸
+      Versions… and a Versions row in Settings ▸ This install, both opening
+      `core/versions.js`: app build, install, asset mode, every pinned runtime, the R
+      the runtime reports, and every R package — installed, or "not installed yet —
+      X is what you would get" read from the index. **One Copy button**, and the
+      dialog renders the same text it copies so the two cannot drift.
+
+      The enabling change is `VERSIONS` in `core/assets.js`: one frozen map that the
+      CDN urls and `codec-service.js`'s sandbox allowlist are now BUILT from, so a
+      version is answerable at runtime and `?assets=local` reports real numbers too.
+      `test/vendor-assets-parity.test.mjs` holds the urls to being built from it.
+
+      Three honesty rules, each from a real near-miss: it never starts WebR to answer a
+      question about WebR (guarded on `isReady`); "the repo could not be reached" is a
+      third state, distinct from never having asked; and a stale install is reported as
+      a DIFFERENCE ("2.0-6 — the repo now offers 2.1-0"), which is the row that answers
+      "why did my numbers change?" and exists nowhere else in the app.
+
+      Earned the hard way: two wrong conclusions in one session came from not being
+      able to read a version, including a dotted version string the browser console
+      redacts as a suspected token.
 
 - [x] **#226 / #227 — sequences and transitions, as `builtin-sequence`. SHIPPED
       2026-12-27.** The most distinctively performance-analysis methods CrossTab

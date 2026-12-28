@@ -34,25 +34,55 @@
  */
 import { deployConfig } from './deploy-config.js';
 
+/**
+ * Every pinned version, as a NUMBER rather than as a substring of a URL (#234).
+ *
+ * The URLs below are built from this map, which is the only reason "what version is
+ * this?" is answerable at runtime. It used to be answerable only by reading this file,
+ * and the two modes answered differently: `LOCAL` names no versions at all, so an
+ * air-gapped build — the deployment least able to check anything against the network —
+ * could not say what it was running. `scripts/vendor-assets.mjs` pulls these same
+ * numbers (guarded by `test/vendor-assets-parity.test.mjs`), so a vendored build
+ * reports the truth too.
+ *
+ * Not a cosmetic refactor. Two wrong conclusions in one session came from reading a
+ * version off a path that turned out not to be the one loaded; a list the app prints
+ * from the constants it actually loads from cannot be wrong in that way.
+ *
+ * `hyparquet: '1'` is a major-version range on purpose — esm.sh resolves it, and the
+ * reader is the one dependency where that was accepted (see codec-service.js). It is
+ * reported as "1.x" rather than as a version, because that is what it is.
+ */
+export const VERSIONS = Object.freeze({
+  webr: '0.6.0',
+  duckdb: '1.33.1-dev56.0',
+  arrow: '17.0.0',
+  hyparquetWriter: '0.16.1',
+  hyparquet: '1',
+  xlsx: '0.18.5',
+  trystero: '0.21.5',
+  transformers: '4.3.1',
+});
+
 /** CDN asset set — the default. Versions pinned for reproducibility. */
 const CDN = Object.freeze({
   // Pinned (not `latest`) for reproducibility — a silent WebR release must not
   // change R behaviour/results under us. Pull live from the CDN (no vendoring); bump
   // this deliberately. baseUrl is pinned to the same version so the runtime payload
   // (R.bin.*, worker) matches the module. (#hardening)
-  webrUrl: 'https://webr.r-wasm.org/v0.6.0/webr.mjs',
-  webrOptions: { baseUrl: 'https://webr.r-wasm.org/v0.6.0/' },
-  duckdbUrl: 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev56.0/+esm',
-  arrowUrl: 'https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/+esm',
-  hyparquetWriterUrl: 'https://cdn.jsdelivr.net/npm/hyparquet-writer@0.16.1/+esm',
+  webrUrl: `https://webr.r-wasm.org/v${VERSIONS.webr}/webr.mjs`,
+  webrOptions: { baseUrl: `https://webr.r-wasm.org/v${VERSIONS.webr}/` },
+  duckdbUrl: `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${VERSIONS.duckdb}/+esm`,
+  arrowUrl: `https://cdn.jsdelivr.net/npm/apache-arrow@${VERSIONS.arrow}/+esm`,
+  hyparquetWriterUrl: `https://cdn.jsdelivr.net/npm/hyparquet-writer@${VERSIONS.hyparquetWriter}/+esm`,
   // Trystero (MQTT strategy) — serverless WebRTC rendezvous for live collaboration
   // (#143). Signaling rides public MQTT brokers (nothing we host); it then drops to a
   // direct WebRTC data channel. Lazy-loaded only when live collab is used. Pinned.
-  trysteroUrl: 'https://cdn.jsdelivr.net/npm/trystero@0.21.5/mqtt/+esm',
+  trysteroUrl: `https://cdn.jsdelivr.net/npm/trystero@${VERSIONS.trystero}/mqtt/+esm`,
   // transformers.js — on-device speech-to-text and speaker embeddings (#139 Phase 2).
   // Lazy-loaded inside a worker, only when someone transcribes. Pinned for the same
   // reason WebR is: a silent release must not change what a transcript says.
-  transformersUrl: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1',
+  transformersUrl: `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${VERSIONS.transformers}`,
   // Null in CDN mode ⇒ let transformers.js use its own defaults: it fetches the
   // onnxruntime WASM from jsDelivr and the model weights from huggingface.co. Named here
   // anyway so the two modes have the same SHAPE — the air-gap gap (#201) existed partly

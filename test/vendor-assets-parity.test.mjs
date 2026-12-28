@@ -37,17 +37,35 @@ const constOf = (name) => {
   return m[1];
 };
 
+/**
+ * The app side is no longer a set of URL literals to grep.
+ *
+ * `core/assets.js` exports one `VERSIONS` map and BUILDS its URLs from it (#234), which
+ * is what makes a version answerable at runtime — and incidentally turns "does the CDN
+ * URL carry this version?" from a string search into a structural fact. So the app side
+ * is read as the map, and a separate test below holds the URLs to being built from it:
+ * a hand-written version creeping back into a URL would make `VERSIONS` a third copy
+ * rather than the single source, and the version screen would then describe a build that
+ * is not the one running — precisely the failure #234 exists to remove.
+ */
+const appVersions = () => {
+  const block = /export const VERSIONS = Object\.freeze\(\{([\s\S]*?)\}\);/.exec(ASSETS);
+  assert.ok(block, 'core/assets.js no longer exports a literal VERSIONS map');
+  const out = {};
+  for (const m of block[1].matchAll(/^\s*([A-Za-z]+):\s*'([^']+)'/gm)) out[m[1]] = m[2];
+  return out;
+};
+
 test('every vendored runtime version is the one the CDN build loads', () => {
-  // Each pair: the vendor constant, and a pattern that must appear in the CDN URL.
-  const pairs = [
-    ['DUCKDB_VERSION', (v) => `@duckdb/duckdb-wasm@${v}/`],
-    ['ARROW_VERSION', (v) => `apache-arrow@${v}/`],
-    ['HYPARQUET_VERSION', (v) => `hyparquet-writer@${v}/`],
-  ];
-  for (const [name, toUrl] of pairs) {
-    const v = constOf(name);
-    assert.ok(ASSETS.includes(toUrl(v)),
-      `${name} is ${v} in the vendor script, but core/assets.js does not load ${toUrl(v)}`);
+  // Each pair: the vendor constant, and the VERSIONS key it must equal.
+  const app = appVersions();
+  for (const [name, key] of [
+    ['DUCKDB_VERSION', 'duckdb'],
+    ['ARROW_VERSION', 'arrow'],
+    ['HYPARQUET_VERSION', 'hyparquetWriter'],
+  ]) {
+    assert.equal(constOf(name), app[key],
+      `${name} in the vendor script and VERSIONS.${key} in core/assets.js disagree`);
   }
 });
 
@@ -56,9 +74,8 @@ test('the vendored WebR is the WebR the CDN build loads', () => {
   // pinned v0.6.0 — so an air-gapped build ran a different R runtime from the hosted
   // one, silently, on the deployment least able to notice. The npm version and the
   // webr.r-wasm.org path version are the same number.
-  const v = constOf('WEBR_VERSION');
-  assert.ok(ASSETS.includes(`webr.r-wasm.org/v${v}/`),
-    `vendor pins webr ${v}, but core/assets.js does not load /v${v}/`);
+  assert.equal(constOf('WEBR_VERSION'), appVersions().webr,
+    'the vendor script and core/assets.js pin different WebR versions');
   assert.ok(!VENDOR.includes("fetchNpmPackage('webr', 'latest'"),
     "webr must be pinned, not 'latest' — that is how the two drifted apart");
 });
@@ -66,20 +83,42 @@ test('the vendored WebR is the WebR the CDN build loads', () => {
 test('the transcription model and library versions match too', () => {
   // Added later than the other three (#201) and therefore the likeliest to drift:
   // transcription is the one asset group a casual air-gap test would not exercise.
-  const lib = constOf('TRANSFORMERS_VERSION');
-  assert.ok(ASSETS.includes(`@huggingface/transformers@${lib}`),
-    `transformers ${lib} in the vendor script is not what assets.js loads`);
+  assert.equal(constOf('TRANSFORMERS_VERSION'), appVersions().transformers,
+    'the vendor script and core/assets.js pin different transformers.js versions');
+});
+
+test('the CDN URLs are built from VERSIONS, not written out beside it', () => {
+  // The guard that keeps VERSIONS the single source. A hand-written version in a URL
+  // would pass every test above — they compare the map to the vendor script, never to
+  // the URL — while the app loaded something else and the version screen said otherwise.
+  const cdn = ASSETS.slice(ASSETS.indexOf('const CDN'), ASSETS.indexOf('const LOCAL'));
+  assert.ok(cdn.length > 500, 'the CDN block was actually found');
+  // `name@1.2` — a version immediately after an `@`. Written without a leading `@` on
+  // purpose: the first attempt required one and so matched `@duckdb/duckdb-wasm@1.33`
+  // while sailing straight past `apache-arrow@17.0.0`, which is the unscoped spelling
+  // most of these URLs use. It passed the negative control by not covering it.
+  const literal = /[a-z-]@\d+\./.exec(cdn);
+  assert.equal(literal, null, `a hand-written version is back in a CDN URL: ${literal?.[0]}`);
+  assert.equal(/webr\.r-wasm\.org\/v\d/.test(cdn), false, 'including WebR’s path version');
+
+  // And the versions inside the codec sandbox's allowlist come from the same map. That
+  // file held its own copy of the Parquet writer's version — two pins for one library,
+  // and only one of them was in this test.
+  const codecs = readFileSync('core/codec-service.js', 'utf8');
+  assert.match(codecs, /hyparquet-writer@\$\{VERSIONS\.hyparquetWriter\}/);
+  assert.match(codecs, /xlsx@\$\{VERSIONS\.xlsx\}/);
 });
 
 test('NEGATIVE CONTROL: the comparison can fail', () => {
-  // Three assertions above are all "a string appears in a file", which passes
-  // trivially if the string is empty or the file is misread. Prove both sides are
-  // real and that a wrong version would be caught.
-  const v = constOf('DUCKDB_VERSION');
-  assert.ok(v.length > 3 && /\d/.test(v), `read a real version, got "${v}"`);
+  // The assertions above are equality against a PARSED map, which would pass trivially
+  // if the parse returned nothing and both sides compared `undefined`. Prove it is real.
+  const app = appVersions();
+  assert.ok(Object.keys(app).length >= 6, `VERSIONS parsed to ${JSON.stringify(app)}`);
+  for (const [k, v] of Object.entries(app)) {
+    assert.ok(/^\d/.test(v), `VERSIONS.${k} = "${v}" is not a version`);
+  }
   assert.ok(ASSETS.length > 1000, 'assets.js was actually read');
-  assert.ok(!ASSETS.includes('@duckdb/duckdb-wasm@0.0.0-not-a-version/'),
-    'a version that is not pinned must not appear to match');
+  assert.notEqual(constOf('DUCKDB_VERSION'), '0.0.0-not-a-version');
 });
 
 test('the R minor the mirror uses is recorded with how it was checked', () => {
