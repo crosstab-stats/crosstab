@@ -19,7 +19,7 @@ import { renderProjectList, markPickedProject } from './project-list.js';
 import { newItemId } from './item-store.js';
 // The build stamp moved to its own module when the Help menu's bug report needed the
 // same answer (#175) — two readers, one definition of "which build is running".
-import { formatBuildTime, latestBuildTime, runningBuildStamp, stampMs } from './build-stamp.js';
+import { formatBuildTime, runningBuildStamp } from './build-stamp.js';
 // The caveats dialog moved to help.js so the Help menu and this footer open the SAME
 // one (#182) — it used to be unreachable the moment a project opened.
 import { showCaveats, showGettingAround } from './help.js';
@@ -29,6 +29,7 @@ import { showCaveats, showGettingAround } from './help.js';
 import { PluginPicker } from './plugin-picker.js';
 import { HOST_R_PACKAGES } from './webr-manager.js';
 import { deployConfig } from './deploy-config.js';
+import { pinnedLabel, readShell, updateSummary } from './update-state.js';
 import { el } from './plugin-stdlib.js';
 import { defineSetting } from './settings.js';
 
@@ -113,6 +114,16 @@ export class Launcher {
   #plugins; #datasets; #bus; #projects; #offline; #workspaceStore; #itemStore; #assetStore;
   /** In-flight launcher package prefetch (#232) — superseded on every selection edit. */
   #warmAbort = null; #warmTimer = null;
+  /**
+   * Everything the one updatedness line is computed from (#235).
+   *
+   * Held as FACTS rather than as a rendered string, so the shell comparison and the
+   * package warm — which finish at unrelated times — can each write only what they
+   * learnt and let `updateSummary` decide what that adds up to. The previous two
+   * lines each owned their own wording and could contradict each other: the header
+   * said "up to date" while the picker said it was still downloading.
+   */
+  #updateFacts = { pinned: null, online: true, running: null, cached: null, latest: null, checking: true, packages: { phase: 'idle' } };
   #root = null;
   /** Selected plugin keys (the checked set). @type {Set<string>} */
   /** The plugin picker mounted in the centre column — the authority on what Start applies. */
@@ -342,7 +353,7 @@ export class Launcher {
     // first load it is the whole app, so refuse the cancel rather than drop the
     // user into a projectless shell they did not ask for.
     if (!reopen) overlay.addEventListener('cancel', (e) => e.preventDefault());
-    void initUpdateArea(overlay);
+    void this.#initUpdateArea(overlay);
 
     const indicator = overlay.querySelector('.ctl__indicator');
 
@@ -736,12 +747,17 @@ export class Launcher {
    * that existed before this.
    */
   #warmSelectedPackages(selected) {
-    const box = this.#root?.querySelector('.ctl__pkgstatus');
     if (!this.#offline?.warmPackages || !this.#plugins?.rPackagesForKeys) return;
     this.#warmAbort?.abort();
     clearTimeout(this.#warmTimer);
     const ctrl = new AbortController();
     this.#warmAbort = ctrl;
+    /** Report into the one indicator (#235) unless this warm has been superseded. */
+    const phase = (p, done = 0, total = 0) => {
+      if (ctrl.signal.aborted) return;
+      this.#updateFacts.packages = { phase: p, done, total };
+      this.#renderUpdate();
+    };
 
     this.#warmTimer = setTimeout(async () => {
       let wanted = [];
@@ -755,27 +771,87 @@ export class Launcher {
           ...HOST_R_PACKAGES,
         ])];
       } catch { return; }
-      if (!wanted.length) { if (box) box.textContent = ''; return; }
+      // Nothing selected needs R. That is not 'ready' — nothing was checked, and
+      // 'ready' is what lets the indicator claim "fully updated".
+      if (!wanted.length) { phase('idle'); return; }
+      phase('resolving');
       try {
         const r = await this.#offline.warmPackages(wanted, {
           signal: ctrl.signal,
           onProgress: (kind, done, total) => {
-            if (ctrl.signal.aborted || !box) return;
-            box.textContent = kind === 'fetching' && total
-              ? `Fetching R packages in the background… ${done}/${total}`
-              : '';
+            if (kind === 'fetching' && total) phase('fetching', done, total);
           },
         });
-        if (ctrl.signal.aborted || !box) return;
-        // "Ready" is only claimed when nothing failed. A partial warm says nothing
+        // "Ready" is only claimed when nothing failed, because the indicator turns it
+        // into "fully updated". A partial warm reverts to saying nothing about R
         // rather than promising something it did not do.
-        box.textContent = r.ok
-          ? (r.fetched ? 'R packages ready.' : 'R packages ready.')
-          : '';
+        phase(r.ok ? 'ready' : 'idle');
       } catch {
-        if (box) box.textContent = '';
+        phase('idle');
       }
     }, 400);
+  }
+
+  /**
+   * Paint the one updatedness line from {@link #updateFacts}.
+   *
+   * Everything about WHAT to say lives in `updateSummary`, which is pure and tested;
+   * this only puts the result on screen. The split exists because the precedence
+   * between "an update is available" and "R packages are downloading" is a judgement
+   * that wants a test, and a judgement buried in a DOM-writing method does not get one.
+   */
+  #renderUpdate() {
+    const root = this.#root;
+    if (!root) return;
+    const btn = root.querySelector('.ctl__update');
+    const line = root.querySelector('.ctl__updatestatus');
+    const header = root.querySelector('.ctl__header');
+    if (!btn) return;
+    const s = updateSummary(this.#updateFacts);
+    if (header) header.dataset.update = s.state;
+    if (line) line.textContent = s.text;
+    // `hidden` and not a class: a pinned build has no button at all, and a disabled
+    // one still reads as "there is an update control here, it is just broken".
+    btn.hidden = !s.button;
+    if (s.button) btn.textContent = s.button;
+    btn.disabled = s.action === null;
+    btn.classList.toggle('is-update', s.state === 'behind' || s.state === 'restart');
+    btn.dataset.action = s.action || '';
+  }
+
+  /**
+   * Wire the launcher's update strip: the running build's date, and the one indicator.
+   *
+   * What it is allowed to claim is the whole point — see `update-state.js`. This method
+   * only gathers: the pinned flag, the three build stamps, and (later, from the package
+   * warm) whether the R index was re-read.
+   */
+  async #initUpdateArea(overlay) {
+    const elBuild = overlay.querySelector('.ctl__build');
+    const btn = overlay.querySelector('.ctl__update');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      // One button, three jobs, decided by the state that drew it. 'reload' is the
+      // cheap one: the new code is already on the device, so there is nothing to fetch.
+      if (btn.dataset.action === 'reload') { window.location.reload(); return; }
+      void checkForUpdates(btn, elBuild);
+    });
+
+    this.#updateFacts.pinned = pinnedLabel();
+    this.#updateFacts.checking = true;
+    this.#renderUpdate();
+
+    const running = await runningBuildStamp();
+    if (elBuild) {
+      const f = formatBuildTime(running);
+      elBuild.textContent = f ? `This version: ${f}` : 'This version: (unknown)';
+    }
+    // A pinned build does not phone home to ask whether it is old. It knows.
+    if (this.#updateFacts.pinned) { this.#updateFacts.checking = false; this.#renderUpdate(); return; }
+
+    const shell = await readShell();
+    Object.assign(this.#updateFacts, shell, { checking: false });
+    this.#renderUpdate();
   }
 
   /** Render the "Make available offline" control (installed-PWA offline caching).
@@ -896,53 +972,6 @@ function markSeen() {
   seenSetting.set('1'); // its own try/catch — storage off just means it is not remembered
 }
 
-/**
- * Wire the launcher's update strip. Shows the RUNNING build's date and — when online —
- * compares it against the server's latest, so the strip actually says whether you're
- * up to date instead of printing a date you can't act on. "Get updates" appears only
- * when a newer build exists; otherwise it shows "✓ Up to date" with a low-key
- * "Check for updates" that still forces a re-fetch+reload (the escape hatch an
- * installed PWA needs, since it has no browser refresh). All comparison is by the
- * files' Last-Modified (GitHub Pages re-stamps every file per deploy) — no build
- * number to maintain.
- */
-async function initUpdateArea(overlay) {
-  const elBuild = overlay.querySelector('.ctl__build');
-  const elStatus = overlay.querySelector('.ctl__updatestatus');
-  const btn = overlay.querySelector('.ctl__update');
-  const header = overlay.querySelector('.ctl__header');
-  if (!btn) return;
-  btn.addEventListener('click', () => void checkForUpdates(btn, elBuild));
-
-  const set = (state, status, label) => {
-    if (header) header.dataset.update = state;
-    if (elStatus) elStatus.textContent = status;
-    btn.textContent = label;
-    btn.classList.toggle('is-update', state === 'behind');
-    btn.disabled = state === 'checking';
-    btn.hidden = false;
-  };
-
-  const running = await runningBuildStamp();
-  if (elBuild) {
-    const f = formatBuildTime(running);
-    elBuild.textContent = f ? `This version: ${f}` : 'This version: (unknown)';
-  }
-
-  if (!navigator.onLine) { set('offline', 'Offline — can’t check for updates', 'Check for updates'); return; }
-
-  set('checking', 'Checking for updates…', 'Checking…');
-  const rMs = stampMs(running);
-  const lMs = stampMs(await latestBuildTime());
-  if (rMs == null || lMs == null) {
-    set('unknown', '', 'Check for updates'); // couldn't compare — offer a manual check
-  } else if (lMs > rMs) {
-    set('behind', '● Update available', '⬇ Get updates');
-  } else {
-    set('current', '✓ Up to date', 'Check for updates');
-  }
-}
-
 /** Post a one-shot message to the active service worker and await its reply (or null
  * on no controller / timeout). Drives the SW's `refresh-shell`. */
 function swMessage(type, timeoutMs = 20000) {
@@ -1026,7 +1055,6 @@ function SHELL_HTML(reopen) {
         <section class="ctl__center">
           <span class="ctl__indicator">Loading…</span>
           <div class="ctl__picker"></div>
-          <div class="ctl__pkgstatus" role="status" aria-live="polite"></div>
         </section>
         <aside class="ctl__about">
           <div class="ctl__railhead">About</div>
@@ -1088,6 +1116,12 @@ function injectStyles() {
     .ctl__updatestatus { font-size: 12px; font-weight: 600; margin-top: 6px; min-height: 15px; }
     .ctl__header[data-update="current"] .ctl__updatestatus { color: #7ddca4; }
     .ctl__header[data-update="behind"]  .ctl__updatestatus { color: #ffd48a; }
+    /* Restart wears the same colour as "update available" because it is the same news
+       one step further along, and both want the eye. Pinned is deliberately quiet —
+       it is a standing fact about this build, not something to act on. */
+    .ctl__header[data-update="restart"] .ctl__updatestatus { color: #ffd48a; }
+    .ctl__header[data-update="pinned"]  .ctl__updatestatus { color: #cfd8e3; opacity: .85; }
+    .ctl__header[data-update="packages"] .ctl__updatestatus { opacity: .7; }
     .ctl__header[data-update="checking"] .ctl__updatestatus,
     .ctl__header[data-update="offline"] .ctl__updatestatus { opacity: .6; }
     /* "Get updates" (behind) is the one time this button is an action to take, so fill
@@ -1137,7 +1171,6 @@ function injectStyles() {
     .ctl__picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     /* Reserves its line whether or not it has text, so the picker does not jump when
        the prefetch starts or finishes. Dimmed by colour and size, never by opacity. */
-    .ctl__pkgstatus { min-height: 1.1em; font-size: 12px; color: #5d6b7a; padding: 4px 2px 0; }
     .ctl__about .ctl__howto { display: block; font: inherit; font-size: 13px; color: var(--accent, #2572a5); background: none; border: 0; cursor: pointer; padding: 0; }
     .ctl__about .ctl__howto:hover { text-decoration: underline; }
     .ctl__about .ctl__caveats { margin-top: 6px; }

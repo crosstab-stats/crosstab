@@ -75,12 +75,6 @@ bottom; they are the project's memory and are not summarised away.
       promised. An institution vendoring its own copy has no such exposure, which is a
       reason to point serious users there.
 
-- [ ] **#235 — an updatedness indicator on the start screen.** Replaces/absorbs the
-      Check for updates button's status line: "fully updated", "restart to finish
-      updating", "fetching R packages in background", "pinned build — updates off".
-      Each state has to correspond to something actually checked; "fully updated"
-      cannot be claimed for R packages without having re-read the index.
-
 - [ ] **#236 — warn when a project is migrated to a newer format.** "This project will
       not open in older versions of CrossTab." Accepted known risk, recorded rather
       than engineered around: OPFS is ORIGIN-scoped, not path-scoped, so a pinned build
@@ -2582,6 +2576,32 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#235 — an updatedness indicator on the start screen. SHIPPED 2026-12-27.**
+      One line in the launcher header, computed by `core/update-state.js` from facts
+      something actually read. Replaces two lines that each owned their own wording and
+      could contradict each other — the header said "up to date" while the picker line
+      said it was still downloading.
+
+      **The honesty rule that drove the design:** the old "✓ Up to date" came from
+      comparing one file's `Last-Modified`. That is a true statement about the app shell
+      and was read as one about the whole install, including the R packages — the part
+      that actually moves between sessions. So "✓ Fully updated" is now claimed only
+      when the shell comparison came back current AND the package warm finished, and
+      the warm begins by fetching `PACKAGES`, which [[#231]] made the one mutable
+      runtime asset. Shell-only says "✓ App up to date", which is narrower and true.
+
+      Seven states, each from a read: `pinned` (deploy.json `pinned`, see #233),
+      `restart` (the CACHED shell is newer than the RUNNING one — the standalone
+      revalidate case, via a new `cachedBuildTime()`), `behind`, `offline`, `checking`,
+      `packages` (live warm progress), `current`. Precedence is tested rather than
+      implied: pinned beats everything; restart beats behind (cheaper and nothing left
+      to fail); behind beats a package fetch (one needs the user, the other does not).
+
+      Verified in the browser end to end, including the state nobody could otherwise
+      reach: touching `core/app.js`, telling the worker to `refresh-shell` WITHOUT
+      reloading, and watching the line become "↻ Restart to finish updating" with a
+      "Restart now" button — then go back to "✓ Fully updated" after the reload.
 
 - [x] **#234 — one place that lists every version. SHIPPED 2026-12-27.** Help ▸
       Versions… and a Versions row in Settings ▸ This install, both opening

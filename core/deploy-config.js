@@ -71,6 +71,15 @@ const DEFAULTS = Object.freeze({
   assets: null,
   /** Extra hostnames the offline cache may keep runtime payloads from (a local mirror). */
   runtimeHosts: [],
+  /**
+   * A label for a PINNED SNAPSHOT build (#233), or null for a normal one.
+   *
+   * Its presence, not its text, is the switch: a pinned build stops offering updates,
+   * because the point of handing a class a dated URL is that every student stays on
+   * the same numbers for the term. The label is what the start screen shows, so it
+   * should name the snapshot a person was given ("Fall 2026 snapshot").
+   */
+  pinned: null,
   /** Slice 2: a directory of the site's own plugins, and the namespace they get. */
   pluginDir: null,
   pluginNamespace: 'site',
@@ -378,6 +387,14 @@ export function validateDeployConfig(raw) {
       warn('runtimeHosts', 'expected an array of bare hostnames');
       out.runtimeHosts = hosts;
     }
+  }
+  if ('pinned' in raw && raw.pinned != null && raw.pinned !== false && raw.pinned !== '') {
+    // `true` is accepted and named, because the common case is a build script that
+    // knows it is pinning and has no particular label to offer. A field whose only
+    // legal value were a string would make that script invent one.
+    if (raw.pinned === true) out.pinned = 'Pinned build';
+    else if (typeof raw.pinned === 'string' && raw.pinned.length <= 80) out.pinned = raw.pinned.trim();
+    else warn('pinned', 'expected true or a short label like "Fall 2026 snapshot"');
   }
   if ('pluginDir' in raw && raw.pluginDir != null && raw.pluginDir !== '') {
     if (isSafeRelativeDir(raw.pluginDir)) out.pluginDir = String(raw.pluginDir).replace(/\/+$/, '');

@@ -978,6 +978,22 @@ referenced*. "Loaded" and "active" are not states.
       Expect: the grammar, plus a **live** call list that reflects the plugins you
       actually have activated — the deactivated one is gone.
 
+- [ ] **The start screen's updatedness line** (#235)
+      Recipe: open the launcher online and watch the line under the version date. Then
+      tick several plugins you have never used.
+      Expect: "✓ Fully updated" only once both halves have been checked — while the R
+      packages are still coming it reads "Fetching R packages in the background… n/m",
+      and if the package warm fails or is skipped it settles on "✓ App up to date"
+      (narrower, and true). **"Fully updated" appearing instantly on a cold device is
+      the bug** — nothing could have been checked yet.
+
+- [ ] **A pinned build offers no updates** (#233/#235)
+      Recipe: add `"pinned": "Fall 2026 snapshot"` to `deploy.json` and reload.
+      Expect: the line reads "⛭ Fall 2026 snapshot — updates off" and the update button
+      is **gone**, not disabled. Check with `getComputedStyle(btn).display`, not
+      `btn.hidden`. Nothing phones home: no request for `core/app.js` in the network
+      panel from the launcher.
+
 - [ ] **Versions… names only what it has read** (#234)
       Recipe: open a BLANK project and go straight to **Help ▸ Versions…** without
       running anything. Note the R line and one declared package. Close it, run any

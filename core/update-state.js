@@ -1,0 +1,161 @@
+/**
+ * @file update-state.js
+ * #235 — ONE answer to "is this copy up to date?", on the start screen.
+ *
+ * ## Why a module, for one status line
+ *
+ * The line it replaces made a claim it had not checked. "✓ Up to date" was computed by
+ * comparing one file's `Last-Modified` against the server's, which is a real check of
+ * the app shell and says nothing at all about the R packages — the part of CrossTab
+ * that actually moves between sessions, because the repo publishes new versions and R
+ * installs whatever the index offers on the day. A user reading "up to date" and then
+ * getting different numbers from the same analysis was not misreading the screen.
+ *
+ * So the rule here, which is the whole design: **every state corresponds to something
+ * this code actually read.** "Fully updated" is claimed only when the shell comparison
+ * came back current AND the package warm completed — and the warm begins by fetching
+ * `PACKAGES`, which the worker now treats as the one mutable runtime asset (#231), so
+ * completing it means the index really was re-read. When only the shell was checked the
+ * line says "App up to date", which is narrower and true.
+ *
+ * ## The four states the owner asked for, and what each is read from
+ *
+ * | State | Read from |
+ * |---|---|
+ * | pinned build — updates off | `deployConfig().pinned` (#233) |
+ * | restart to finish updating | the CACHED shell is newer than the RUNNING one |
+ * | fetching R packages… | the launcher's live warm progress (#232) |
+ * | fully updated | shell comparison current **and** the warm finished |
+ *
+ * "Restart to finish updating" is not a waiting service worker. The worker
+ * `skipWaiting()`s and the page reloads itself on activation, so that state barely
+ * exists; what does happen is the standalone stale-while-revalidate path writing newer
+ * app code into the cache while the old code keeps running (#231). The honest check for
+ * that is cache-vs-running, which is what {@link cachedBuildTime} reads.
+ *
+ * `updateSummary` is pure so the precedence can be tested without a browser; `readShell`
+ * does the I/O. Precedence is itself a decision worth pinning: an available update
+ * outranks a package fetch, because one needs the user and the other does not.
+ */
+import { deployConfig } from './deploy-config.js';
+import { latestBuildTime, runningBuildStamp, stampMs } from './build-stamp.js';
+
+/**
+ * The `Last-Modified` of the app code sitting in the offline cache *right now*.
+ *
+ * Distinct from both of `build-stamp.js`'s reads, and the distinction is the feature.
+ * `runningBuildStamp` is memoised at boot and is the code executing; `latestBuildTime`
+ * is a HEAD to the server. This is the third thing: what the service worker has already
+ * downloaded and will serve on the next launch. When it is ahead of the running stamp,
+ * the update is on the device and a reload is the whole of the remaining work — which
+ * is a different sentence from "an update is available", and a much cheaper one.
+ *
+ * @returns {Promise<?string>} null when there is no Cache API, no cached copy, or the
+ *   response carries no such header.
+ */
+export async function cachedBuildTime() {
+  try {
+    if (typeof caches === 'undefined') return null;
+    const url = new URL('core/app.js', document.baseURI).href;
+    const hit = await caches.match(url);
+    return hit?.headers?.get('last-modified') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read everything the summary needs about the app shell.
+ *
+ * Never throws and never blocks on the network when offline: `latestBuildTime` is only
+ * attempted when the browser says there is a connection, because a HEAD into a dead
+ * radio is the slowest possible way to learn what `navigator.onLine` already said.
+ *
+ * @returns {Promise<{online: boolean, running: ?number, cached: ?number, latest: ?number}>}
+ */
+export async function readShell() {
+  const online = !!navigator.onLine;
+  const running = stampMs(await runningBuildStamp().catch(() => null));
+  const cached = stampMs(await cachedBuildTime());
+  const latest = online ? stampMs(await latestBuildTime()) : null;
+  return { online, running, cached, latest };
+}
+
+/**
+ * The one status line, from facts somebody has actually read.
+ *
+ * @param {object} facts
+ * @param {?string} [facts.pinned] - a pinned build's label, or null
+ * @param {boolean} [facts.online]
+ * @param {?number} [facts.running] - epoch ms of the running build
+ * @param {?number} [facts.cached] - epoch ms of the cached build
+ * @param {?number} [facts.latest] - epoch ms of the server's build, null if not read
+ * @param {boolean} [facts.checking] - a shell comparison is still in flight
+ * @param {{phase?: string, done?: number, total?: number}} [facts.packages]
+ * @returns {{state: string, text: string, button: ?string, action: ?string}}
+ *   `action` is what the button DOES: 'check', 'get', 'reload', or null for no button.
+ */
+export function updateSummary(facts = {}) {
+  const { pinned = null, online = true, running = null, cached = null, latest = null,
+    checking = false, packages = {} } = facts;
+
+  // A pinned build answers first and stops. Everything below it is a question about
+  // whether to move, and a pinned build has already answered that — offering "Get
+  // updates" on a snapshot handed out for a course is offering to break the course.
+  if (pinned) {
+    return { state: 'pinned', text: `⛭ ${pinned} — updates off`, button: null, action: null };
+  }
+
+  // Already downloaded, not yet running. Cheaper and more certain than "available",
+  // so it outranks it: there is nothing left to fetch and nothing that can fail.
+  if (running != null && cached != null && cached > running) {
+    return { state: 'restart', text: '↻ Restart to finish updating', button: 'Restart now', action: 'reload' };
+  }
+
+  if (latest != null && running != null && latest > running) {
+    return { state: 'behind', text: '● Update available', button: '⬇ Get updates', action: 'get' };
+  }
+
+  if (!online) {
+    return { state: 'offline', text: 'Offline — can’t check for updates', button: 'Check for updates', action: 'check' };
+  }
+
+  if (checking) {
+    return { state: 'checking', text: 'Checking for updates…', button: 'Checking…', action: null };
+  }
+
+  const phase = packages.phase || 'idle';
+  if (phase === 'resolving' || phase === 'fetching') {
+    const n = packages.total ? ` ${packages.done || 0}/${packages.total}` : '';
+    return {
+      state: 'packages',
+      text: `Fetching R packages in the background…${n}`,
+      button: 'Check for updates',
+      action: 'check',
+    };
+  }
+
+  // Could not compare the shell at all — say nothing rather than guess. Offering the
+  // manual check is the useful move; claiming a state is not.
+  if (latest == null || running == null) {
+    return { state: 'unknown', text: '', button: 'Check for updates', action: 'check' };
+  }
+
+  // Both halves checked, or only one. The wording is the difference, and it is the
+  // point of the whole file: "fully updated" covers the R packages and is therefore
+  // only available once the warm — which re-reads the package index — has finished.
+  if (phase === 'ready') {
+    return { state: 'current', text: '✓ Fully updated', button: 'Check for updates', action: 'check' };
+  }
+  return { state: 'current', text: '✓ App up to date', button: 'Check for updates', action: 'check' };
+}
+
+/**
+ * This deployment's pinned label, or null.
+ *
+ * A one-line wrapper so every consumer asks the same question of the same field, and so
+ * #233's "a pinned build must resist updates" has exactly one predicate to be wrong in.
+ */
+export function pinnedLabel() {
+  return deployConfig().pinned || null;
+}
