@@ -50,7 +50,7 @@ export const manifest = {
   ],
   disciplines: ['Sport Performance Analysis', 'Psychology', 'Sociology', 'Communication', 'Education', 'Anthropology',
     'Public Policy & Administration', "Women's & Gender Studies", 'Ethnic Studies',
-    'Nursing, Food & Dietetics', 'Family & Consumer Sciences'],
+    'Nutrition, Food & Dietetics', 'Family & Consumer Sciences'],
 
   howto:
     'GUI: Scale ▸ Inter-rater agreement…, then pick one column per rater (2+). You get '
