@@ -253,6 +253,7 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length 
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '—');
 
 let CORPUS = null;
+let QUESTION_INDEX = {};
 let DOCS = [];
 const REPORT = [];
 
@@ -280,13 +281,20 @@ function buildDocs(corpus) {
   for (const p of corpus.plugins) {
     for (const m of p.menu) {
       const hints = m.hints.filter((h) => !BOILERPLATE.some((re) => re.test(h)));
+      const key = `${p.id}.${m.run}`;
       out.push({
-        key: `${p.id}.${m.run}`,
+        key,
         label: `${p.name} → ${m.label}`,
         // The item's own label twice. It is the one phrase written to say what this
         // analysis IS, and it is one line against a paragraph of hints — without the
         // repetition it is outvoted by its own help text.
         text: [m.label, m.label, p.name, p.category, ...hints, ...p.keywords, ...p.topics].join(' . '),
+        // The question-to-question index, kept SEPARATE rather than appended. Appending
+        // would confound two changes — more text, and different text — and the whole
+        // point is to test whether the asymmetry is what hurts. Each question is
+        // embedded on its own and the item scores as its best-matching question, so a
+        // single apt phrasing wins rather than being averaged away by five others.
+        questions: QUESTION_INDEX[key] || [],
       });
     }
   }
@@ -453,7 +461,31 @@ async function run() {
         times.push(performance.now() - t0);
         ranked.push(scores);
       }
-      embRanked = ranked;
+      // ---- question-to-question index (the lever the diagnosis points at) ----
+      // Every authored question embedded individually; an item scores as its BEST
+      // matching question. Max rather than mean: one apt phrasing should win, not be
+      // diluted by the two less apt ones beside it.
+      let qRanked = null;
+      const flat = [];
+      DOCS.forEach((d, di) => d.questions.forEach((qq) => flat.push({ di, qq })));
+      if (flat.length) {
+        const tq = performance.now();
+        const qIdx = await pipe(flat.map((f) => `${m.dPrefix || ''}${f.qq}`), { pooling, normalize: true });
+        log(`  question index: ${flat.length} phrasings in ${ms(performance.now() - tq)}`);
+        qRanked = [];
+        for (let qi = 0; qi < QUESTIONS.length; qi += 1) {
+          const qe = await pipe(`${m.qPrefix || ''}${QUESTIONS[qi][0]}`, { pooling, normalize: true });
+          const best = new Array(DOCS.length).fill(-2);
+          for (let f = 0; f < flat.length; f += 1) {
+            let sc = 0;
+            for (let k = 0; k < dim; k += 1) sc += qe.data[k] * qIdx.data[f * dim + k];
+            if (sc > best[flat[f].di]) best[flat[f].di] = sc;
+          }
+          qRanked.push(best.map((score, i) => ({ i, score })).sort((a, b) => b.score - a.score));
+        }
+      }
+
+      embRanked = qRanked || ranked;
       const r = scoreRouter(`Embedder ${m.id.split('/')[1]}`, (i) => ranked[i], median(times));
       r.loadMs = loadMs; r.indexMs = indexMs; r.mb = m.mb; r.dtype = dtype;
       rows.push(r);
@@ -478,6 +510,13 @@ async function run() {
       rf.loadMs = 0; rf.mb = 0;
       rows.push(rf);
       log(`  hybrid: top-1 ${pct(rf.t1, rf.n)}, top-3 ${pct(rf.t3, rf.n)}`);
+
+      if (qRanked) {
+        const rq = scoreRouter(`  + question index`, (i) => qRanked[i], median(times));
+        rq.loadMs = 0; rq.mb = 0;
+        rows.push(rq);
+        log(`  question index: top-1 ${pct(rq.t1, rq.n)}, top-3 ${pct(rq.t3, rq.n)}`);
+      }
     } catch (e) {
       log(`  FAILED: ${e.message}`);
       rows.push({ name: `Embedder ${m.id.split('/')[1]}`, failed: String(e.message).slice(0, 160), mb: m.mb });
@@ -602,6 +641,7 @@ function render(rows) {
   }
 
   CORPUS = await (await fetch('llm-corpus.json')).json();
+  QUESTION_INDEX = (await (await fetch('llm-questions.json')).json()).questions || {};
   DOCS = buildDocs(CORPUS);
   log(`corpus: ${CORPUS.counts.plugins} plugins, ${DOCS.length} routable menu items, ${QUESTIONS.length} questions`);
 

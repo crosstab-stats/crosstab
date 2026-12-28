@@ -1435,21 +1435,51 @@ no-model control** (MiniLM 36 vs 47; keyword 25 vs 41). Because it holds without
 model, it is the signal, not the model: sport questions and the sport plugin share a
 vocabulary, so similarity pulls everything towards `builtin-performance.*`.
 
-### What this says about the next step
+### The question index: 42% -> 76% top-1
 
-The documents describe **what each analysis is**; the questions ask **what the user
-wants to know**. Retrieval across that asymmetry is what is failing, and no same-shaped
-model fixes it. Two levers remain untried, in order of promise:
+The diagnosis said the asymmetry was the problem — documents describe what an analysis
+IS, questions ask what the user wants to KNOW. So index questions instead.
+`spike/llm-questions.json` carries 402 of them, three per menu item, all 134 covered.
+Each is embedded on its own and an item scores as its BEST matching question (max, not
+mean — one apt phrasing should win, not be diluted by the two beside it).
 
-1. **Change what is embedded** — index example questions each analysis answers, so the
-   match is question-to-question. The how-to topic titles are already phrased as tasks
-   and are the nearest existing material.
-2. **The generative tier** — reasoning about intent rather than measuring similarity, on
-   a shortlist. Still untested: it needs 260 MB–1.1 GB, and whether a phone holds it is
-   itself a result.
+| Router | Top-1 (sport/general) | Top-3 | Index build |
+|---|---|---|---|
+| Keyword (no model) | 34% (25 / 41) | 45% | — |
+| MiniLM, descriptions | 42% (36 / 47) | 58% | 14.9 s |
+| MiniLM, **question index** | **76% (68 / 82)** | 85% | **2.3 s** |
+| bge-small, descriptions | 35% (25 / 44) | 53% | 26.5 s |
+| bge-small, **question index** | 73% (57 / 85) | **90%** | 2.3 s |
 
-*Uncertain:* mxbai-embed-xsmall at 23% is far below its benchmark reputation. Prefix and
-pooling were applied per its model card, so this may be int8 quantisation hurting a very
-small model — not investigated.
+**The lever was the corpus, not the model.** Changing what is indexed moved top-1 by 34
+points on the same 22 MB encoder; changing the encoder moved it by at most 7, and
+usually down. Everything about the model choice was a distraction from this.
+
+**It is also cheaper.** 402 short questions embed in 2.3 s against 14.9–26.5 s for 134
+long descriptions — the dominant cost disappears along with the problem. And it closes
+most of the sport/general gap (68 vs 82, against 36 vs 47), consistent with the
+diagnosis: the gap was domain vocabulary drowning intent, and a question index is
+nothing but intent.
+
+**The caveat is load-bearing, and it is not small.** The same author wrote the 402
+index questions and the 62 test questions. However carefully the phrasings were kept
+apart, that overstates what a stranger typing their own words would get. **Treat 76% as
+an upper bound, not an estimate.** The honest number needs test questions from real
+users — which is now the single most valuable thing to collect.
+
+### Where this leaves it
+
+1. **Collect test questions from real users.** Everything above is bounded by the fact
+   that one person wrote both sides. This is now the cheapest and highest-value thing
+   to do, and it costs no engineering.
+2. **Put the questions on the how-to cards** (the owner's idea, and the reason this
+   content is worth having regardless of the router): a person reading the ANOVA card
+   sees whether their question sounds like the ones it is for. Same content, two
+   consumers — the arrangement the how-to corpus already uses. If the router is never
+   built, the cards are still better.
+3. **The generative tier is no longer obviously needed.** It was the plan for crossing
+   the intent gap; a 22 MB encoder over the right corpus crossed it instead. Worth
+   measuring at some point for the residual 24%, but it is no longer on the critical
+   path, and 260 MB–1.1 GB to chase it looks a poor trade.
 
 *Not yet run: any generative model; any phone or tablet; WebNN anywhere.*
