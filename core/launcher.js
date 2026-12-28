@@ -1098,7 +1098,13 @@ function injectStyles() {
       border: 0; background: transparent; overflow: hidden; }
     .ctl[open] { display: flex; align-items: center; justify-content: center; }
     .ctl::backdrop { background: rgba(20,28,38,.55); }
-    .ctl__card { background: var(--bg, #f7f8fa); width: min(1040px, 96vw); max-height: 94vh;
+    /* Wide enough that the plugin picker in the middle gets as much room as it does in
+       Edit ▸ Plugins, where it has no rails to pay for. The card spends 440px on the two
+       rails plus 54px of padding and borders, so matching that surface's 838px grid takes
+       1332px and clearing the longest name in the catalogue takes 1400px — measured, with
+       35 of 71 names clipped at the old 1040px. Narrower windows are handled by the
+       picker itself, which drops to one column on its own width (plugin-picker.js). */
+    .ctl__card { background: var(--bg, #f7f8fa); width: min(1400px, 96vw); max-height: 94vh;
       border-radius: 14px; box-shadow: 0 24px 70px rgba(0,0,0,.4); display: flex; flex-direction: column; overflow: hidden; }
     .ctl__header { background: var(--bar, #2c3e50); color: var(--bar-fg, #ecf0f1); padding: 18px 24px; text-align: center; }
     .ctl__brand { font-size: 26px; font-weight: 800; letter-spacing: .04em; }

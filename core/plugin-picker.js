@@ -884,8 +884,22 @@ function injectStyles() {
     .ctp__sectionhead { display: flex; align-items: center; gap: 8px; position: sticky; top: -8px;
       background: #fff; padding: 4px 0 2px; z-index: 1; }
     .ctp__sectiontitle { font-size: 12px; font-weight: 700; color: #41505e; flex: 1; }
+    /* The column count is decided by the GRID's own width, not the viewport's. The two
+       surfaces that mount this picker give it very different widths at the same viewport
+       — the launcher spends 440px of its card on two rails, the standalone modal spends
+       none — so a viewport breakpoint got it wrong on one of them by construction. At
+       1527px wide the launcher's grid was 531px and 35 of 71 plugin names were clipped
+       ("Data Dicti…", "Nonparametric T…") while the modal's 838px grid clipped none; the
+       @media rule could not tell them apart, because the viewport was identical.
+
+       700px is measured on the full built-in catalogue: at 891px of grid nothing clips,
+       at 741px two names clip by ≤63px, at 641px nine do, at 531px thirty-five. Below
+       ~700 a single wide column beats two squeezed ones — 591px of one column clips
+       nothing at all. Needs container queries (Chrome 105, Safari 16), which is well
+       inside what OPFS and SharedArrayBuffer already require of this app. */
+    .ctp__section { container-type: inline-size; }
     .ctp__grid { columns: 2; column-gap: 22px; }
-    @media (max-width: 880px) { .ctp__grid { columns: 1; } }
+    @container (max-width: 700px) { .ctp__grid { columns: 1; } }
     .ctp__catgroup { break-inside: avoid; -webkit-column-break-inside: avoid; display: block; }
     .ctp__cat { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em;
       color: #646e77; margin: 8px 0 2px; }
