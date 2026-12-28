@@ -54,6 +54,27 @@ export function runningBuildStamp() {
   return runningStampP;
 }
 
+/**
+ * Capture it NOW, on import, rather than waiting for the first caller.
+ *
+ * The memoisation above is what keeps this honest, and it is only as honest as the
+ * moment it fires. On an installed app the shell is served cache-first with a
+ * background revalidate, so the cached copy can be REPLACED by a newer deploy a second
+ * or two into boot — and every read the page can make goes through that cache. A first
+ * call that happens when the launcher renders can therefore return the build that just
+ * arrived rather than the one executing, and report a device as up to date while it
+ * runs the previous deploy. (It did: an installed iPhone, 2026-12-27.)
+ *
+ * Firing on import does not close that race — only the worker's own
+ * `shell-updated` message does, see `update-state.js` — but it shrinks the window from
+ * "whenever the launcher opens" to "as early as any module can ask", which is also
+ * when the answer is most likely to still be true.
+ *
+ * Guarded on `document` so importing this in Node (the test suite) does not attempt a
+ * relative fetch.
+ */
+if (typeof document !== 'undefined') void runningBuildStamp();
+
 /** The server's LATEST build stamp — a HEAD, so it bypasses the SW's cache-first shell
  * path and reads the live deploy. null on error/offline. */
 export async function latestBuildTime() {

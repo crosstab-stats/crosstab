@@ -76,6 +76,42 @@ export async function cachedBuildTime() {
 }
 
 /**
+ * Has the service worker told us a newer build landed in the cache since this page
+ * booted? (#235 bug.)
+ *
+ * Module-level and set once, because it is a fact about THIS page's lifetime: once a
+ * newer build is on the device, nothing the user does short of reloading changes it.
+ * The listener is attached on import so the message cannot arrive before anyone is
+ * listening — the revalidate starts during boot.
+ */
+let shellUpdated = false;
+/** @type {Set<Function>} */
+const shellListeners = new Set();
+
+try {
+  navigator.serviceWorker?.addEventListener?.('message', (e) => {
+    if (e?.data?.type !== 'shell-updated' || shellUpdated) return;
+    shellUpdated = true;
+    for (const fn of shellListeners) { try { fn(); } catch { /* a bad listener is not our problem */ } }
+  });
+} catch {
+  /* no service worker in this context */
+}
+
+/** Whether a newer build is already on the device, waiting for a reload. */
+export function shellUpdatePending() {
+  return shellUpdated;
+}
+
+/** Run `fn` when that becomes true (immediately if it already is). Returns an
+ *  unsubscribe. */
+export function onShellUpdate(fn) {
+  if (shellUpdated) { fn(); return () => {}; }
+  shellListeners.add(fn);
+  return () => shellListeners.delete(fn);
+}
+
+/**
  * Read everything the summary needs about the app shell.
  *
  * Never throws and never blocks on the network when offline: `latestBuildTime` is only
@@ -89,7 +125,7 @@ export async function readShell() {
   const running = stampMs(await runningBuildStamp().catch(() => null));
   const cached = stampMs(await cachedBuildTime());
   const latest = online ? stampMs(await latestBuildTime()) : null;
-  return { online, running, cached, latest };
+  return { online, running, cached, latest, shellUpdated };
 }
 
 /**
@@ -108,7 +144,7 @@ export async function readShell() {
  */
 export function updateSummary(facts = {}) {
   const { pinned = null, online = true, running = null, cached = null, latest = null,
-    checking = false, packages = {} } = facts;
+    checking = false, packages = {}, shellUpdated: landed = false } = facts;
 
   // A pinned build answers first and stops. Everything below it is a question about
   // whether to move, and a pinned build has already answered that — offering "Get
@@ -119,7 +155,15 @@ export function updateSummary(facts = {}) {
 
   // Already downloaded, not yet running. Cheaper and more certain than "available",
   // so it outranks it: there is nothing left to fetch and nothing that can fail.
-  if (running != null && cached != null && cached > running) {
+  //
+  // `landed` is the worker's own report and is the ONLY reliable half on an installed
+  // app. The stamp comparison beside it compares two reads that both go through the
+  // cache, so on a PWA they agree even when the running code is a deploy behind — the
+  // bug that shipped: "✓ Fully updated", on a device running the previous build, with
+  // the previous build's plugin catalog still in place. The comparison is kept because
+  // it covers the case where no message was in flight (a page opened after the
+  // revalidate, in a tab that was never standalone).
+  if (landed || (running != null && cached != null && cached > running)) {
     return { state: 'restart', text: '↻ Restart to finish updating', button: 'Restart now', action: 'reload' };
   }
 

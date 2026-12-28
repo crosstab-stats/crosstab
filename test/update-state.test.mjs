@@ -173,3 +173,59 @@ test('the launcher reads the pinned flag before it asks the network anything', (
   assert.match(body, /if \(this\.#updateFacts\.pinned\) \{[^}]*return;/,
     'and a pinned build returns without calling it');
 });
+
+// =============================================================================
+// The installed-app blind spot (the bug this shipped with)
+// =============================================================================
+
+test('the worker\u2019s own report is enough to ask for a restart', () => {
+  // On an installed app every read the PAGE can make goes through the cache, so once
+  // the background revalidate lands, `runningBuildStamp()` and `cachedBuildTime()`
+  // agree — on the NEW build — while the code executing is still the old one. The
+  // launcher said "Fully updated" on a device a deploy behind, with the previous
+  // build's plugin catalog still in place. Only the worker knows, so only the worker
+  // can say.
+  const s = updateSummary({ ...CURRENT, shellUpdated: true, packages: { phase: 'ready' } });
+  assert.equal(s.state, 'restart');
+  assert.equal(s.action, 'reload');
+});
+
+test('the worker\u2019s report outranks every other current-looking state', () => {
+  // It has to beat "Fully updated" specifically: that is the wrong answer it replaced.
+  for (const extra of [{ packages: { phase: 'ready' } }, { packages: { phase: 'fetching', done: 1, total: 2 } }, { latest: 2000 }]) {
+    assert.equal(updateSummary({ ...CURRENT, ...extra, shellUpdated: true }).state, 'restart');
+  }
+  // ...but not a pinned build, which does not take updates at all.
+  assert.equal(updateSummary({ ...CURRENT, shellUpdated: true, pinned: 'Snapshot' }).state, 'pinned');
+});
+
+test('NEGATIVE CONTROL: without the report, the stamp comparison still decides', () => {
+  // The stamp path is kept for the tab case (no message in flight), so it must not
+  // have been replaced by the flag.
+  assert.equal(updateSummary({ ...CURRENT, cached: 2000 }).state, 'restart');
+  assert.equal(updateSummary({ ...CURRENT, shellUpdated: false }).state, 'current');
+});
+
+test('the worker announces a shell update, and only on a real change', () => {
+  const sw = readFileSync('sw.js', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  assert.match(sw, /async function announceShellUpdate\(\)/);
+  assert.match(sw, /postMessage\(\{ type: 'shell-updated' \}\)/);
+  // The comparison, not an unconditional ping: a revalidate that returns the SAME
+  // build must not make the launcher offer a pointless restart, and a revalidate runs
+  // on every cache-first serve.
+  assert.match(sw, /if \(served && now && now !== served\) void announceShellUpdate\(\);/);
+});
+
+test('the page listens from import time, not from when the launcher opens', () => {
+  // The revalidate starts during boot; a listener attached when the launcher renders
+  // can miss the message entirely, which would reinstate the bug for fast connections.
+  const code = readFileSync('core/update-state.js', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  assert.match(code, /navigator\.serviceWorker\?\.addEventListener\?\.\('message'/);
+  const listenAt = code.indexOf("addEventListener?.('message'");
+  const fnAt = code.indexOf('export function shellUpdatePending');
+  assert.ok(listenAt < fnAt, 'the listener is attached at module scope, before any export is called');
+});

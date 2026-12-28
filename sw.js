@@ -809,7 +809,22 @@ async function handleFetch(r) {
       ? await matchShell()
       : await caches.match(r, isStandaloneDoc(r.url) ? { ignoreSearch: true } : undefined);
     if (hit) {
-      networkAndCache(r, isGet, sameOrigin).catch(() => {}); // background revalidate
+      // Background revalidate — and TELL THE PAGE if what comes back is a different
+      // build from the one just served (#235 bug, found on an installed iPhone).
+      //
+      // This is the only place the fact exists. The page cannot work it out: every
+      // read it can make — `fetch('core/app.js')`, `caches.match(...)` — goes to or
+      // through this cache, so once the revalidate has landed BOTH of them report the
+      // new build while the code actually executing is still the old one. The launcher
+      // duly said "Fully updated" on a device running the previous deploy, which is
+      // precisely the claim `update-state.js` exists to prevent.
+      const served = hit.headers.get('last-modified');
+      networkAndCache(r, isGet, sameOrigin)
+        .then((fresh) => {
+          const now = fresh?.headers?.get?.('last-modified');
+          if (served && now && now !== served) void announceShellUpdate();
+        })
+        .catch(() => {});
       return hit;
     }
   }
@@ -935,6 +950,23 @@ async function networkAndCache(r, isGet, sameOrigin) {
   }
 
   return withIsolation(response);
+}
+
+/**
+ * Tell every open page that a NEWER app build is now in the cache than the one they are
+ * running, so the launcher can offer a restart.
+ *
+ * Fire-and-forget, and deliberately carries no payload beyond the fact. A page that
+ * boots after this has nothing to be told — it is already running the new code — and
+ * one that is open has only one useful action, which is to reload.
+ */
+async function announceShellUpdate() {
+  try {
+    const clients = await self.clients.matchAll({ type: 'window' });
+    for (const c of clients) c.postMessage({ type: 'shell-updated' });
+  } catch {
+    /* no clients, or messaging unavailable — the next launch gets the new code anyway */
+  }
 }
 
 /** Re-clothe a response with the cross-origin-isolation headers so it satisfies COI

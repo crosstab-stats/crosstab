@@ -29,7 +29,7 @@ import { showCaveats, showGettingAround } from './help.js';
 import { PluginPicker } from './plugin-picker.js';
 import { HOST_R_PACKAGES } from './webr-manager.js';
 import { deployConfig } from './deploy-config.js';
-import { pinnedLabel, readShell, updateSummary } from './update-state.js';
+import { onShellUpdate, pinnedLabel, readShell, updateSummary } from './update-state.js';
 import { el } from './plugin-stdlib.js';
 import { defineSetting } from './settings.js';
 
@@ -123,7 +123,7 @@ export class Launcher {
    * lines each owned their own wording and could contradict each other: the header
    * said "up to date" while the picker said it was still downloading.
    */
-  #updateFacts = { pinned: null, online: true, running: null, cached: null, latest: null, checking: true, packages: { phase: 'idle' } };
+  #updateFacts = { pinned: null, online: true, running: null, cached: null, latest: null, checking: true, shellUpdated: false, packages: { phase: 'idle' } };
   #root = null;
   /** Selected plugin keys (the checked set). @type {Set<string>} */
   /** The plugin picker mounted in the centre column — the authority on what Start applies. */
@@ -840,6 +840,15 @@ export class Launcher {
     this.#updateFacts.pinned = pinnedLabel();
     this.#updateFacts.checking = true;
     this.#renderUpdate();
+
+    // The worker can tell us a newer build landed at any point, including while this
+    // screen is open — a revalidate started during boot and finishes when it finishes.
+    // Without this the launcher would hold whatever it concluded at open time, which on
+    // an installed app is the one case that needs correcting.
+    onShellUpdate(() => {
+      this.#updateFacts.shellUpdated = true;
+      this.#renderUpdate();
+    });
 
     const running = await runningBuildStamp();
     if (elBuild) {

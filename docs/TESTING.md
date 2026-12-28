@@ -993,6 +993,18 @@ referenced*. "Loaded" and "active" are not states.
       `formatVersion` really is 1 afterwards. A project with **no** `formatVersion`
       (every project saved before this shipped) must say nothing at all.
 
+- [ ] **An INSTALLED app notices a new build** (#235 — the one that shipped broken)
+      Recipe: must be the installed (Home Screen / standalone) app, not a tab. Launch
+      it, leave it open, deploy a new build, then open the launcher.
+      Expect: "↻ Restart to finish updating" with a **Restart now** button. It must
+      NOT say "✓ Fully updated" — on an installed app every read the page can make
+      goes through the service-worker cache, so once the background revalidate lands
+      both the "running" and "cached" stamps report the NEW build while the code
+      executing is still the old one. The only honest signal is the worker's own
+      `shell-updated` message. The giveaway when this regresses: the version line
+      shows the new build, the status says fully updated, and something
+      catalog-driven (the plugin field list) is still behaving like the old one.
+
 - [ ] **The start screen's updatedness line** (#235)
       Recipe: open the launcher online and watch the line under the version date. Then
       tick several plugins you have never used.
