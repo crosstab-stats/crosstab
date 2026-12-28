@@ -46,6 +46,7 @@ return {
   sanitizeHosts,
   isRuntimeAsset,
   isPackageIndex,
+  isBuildStamp,
   announce: (hosts) => { extraRuntimeHosts = sanitizeHosts(hosts); return extraRuntimeHosts; },
 };`)();
 }
@@ -225,4 +226,50 @@ test('the fetch handler exempts the index from the cache-first tier', () => {
   assert.match(tier[0], /if \(!isPackageIndex\(r\.url\)\)/,
     'the index must be exempt from cache-first, or R packages can never update');
   assert.match(tier[0], /caches\.match\(r\)/, 'and everything else must still be cache-first');
+});
+
+// =============================================================================
+// Which file speaks for the build (#235, the false "restart" it shipped with)
+// =============================================================================
+
+test('only core/app.js is the build stamp', () => {
+  // The update announcement compares the served and revalidated copies of this one
+  // file. Widen it to any same-origin file and it fires constantly: a plugin's cached
+  // copy is from whenever it was last used, so the first load after a deploy
+  // legitimately has an older stamp. "Start CrossTab" loads seventeen at once.
+  const { isBuildStamp } = loadHostRules();
+  for (const url of [
+    'https://example.edu/core/app.js',
+    'https://example.edu/crosstab/2026-fall/core/app.js',
+    'http://localhost:8080/core/app.js',
+  ]) assert.equal(isBuildStamp(url), true, url);
+});
+
+test('NEGATIVE CONTROL: nothing else is', () => {
+  // Each of these was announcing an update before the predicate existed.
+  const { isBuildStamp } = loadHostRules();
+  for (const url of [
+    'https://example.edu/plugins/builtin-anova/index.js',
+    'https://example.edu/plugins/builtin-caqdas/index.js',
+    'https://example.edu/core/launcher.js',
+    'https://example.edu/core/app.js.map',
+    'https://example.edu/index.html',
+    'https://example.edu/plugin-host.html',
+    'https://example.edu/deploy.json',
+    'https://repo.r-wasm.org/bin/emscripten/contrib/4.6/lme4_2.0-6.tgz',
+    'not a url',
+  ]) assert.equal(isBuildStamp(url), false, url);
+});
+
+test('the announcement is wired to that predicate, and to NEWER not merely different', () => {
+  // The predicate is useless if the trigger does not consult it, and "different" would
+  // make a rollback or a clock skew read as an update waiting to be applied — when the
+  // only action the message offers is a restart, which would not help.
+  const src = readFileSync('sw.js', 'utf8');
+  const i = src.indexOf('const served = ');
+  assert.ok(i > 0, 'the revalidate comparison is still recognisable');
+  const block = src.slice(i, i + 700);
+  assert.match(block, /isBuildStamp\(r\.url\)/, 'scoped to the build stamp file');
+  assert.match(block, /now > served/, 'strictly newer');
+  assert.ok(!/now !== served/.test(block), 'the any-difference test must be gone');
 });

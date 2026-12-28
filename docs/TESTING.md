@@ -1005,6 +1005,15 @@ referenced*. "Loaded" and "active" are not states.
       shows the new build, the status says fully updated, and something
       catalog-driven (the plugin field list) is still behaving like the old one.
 
+- [ ] **Starting a project does NOT claim an update** (#235 regression guard)
+      Recipe: installed app, fully up to date. Pick a discipline, Select all, wait for
+      the R prefetch, then **Start CrossTab**. Return to the start screen.
+      Expect: still "✓ Fully updated". If it flips to "↻ Restart to finish updating"
+      with no update actually available, the announcement has been widened past
+      `core/app.js` again: starting a project loads ~17 plugin sources whose cached
+      copies date from whenever each was last used, so their stamps legitimately move
+      on the first load after any deploy. That is not the running build being behind.
+
 - [ ] **The start screen's updatedness line** (#235)
       Recipe: open the launcher online and watch the line under the version date. Then
       tick several plugins you have never used.

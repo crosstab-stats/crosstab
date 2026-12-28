@@ -212,10 +212,14 @@ test('the worker announces a shell update, and only on a real change', () => {
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
   assert.match(sw, /async function announceShellUpdate\(\)/);
   assert.match(sw, /postMessage\(\{ type: 'shell-updated' \}\)/);
-  // The comparison, not an unconditional ping: a revalidate that returns the SAME
-  // build must not make the launcher offer a pointless restart, and a revalidate runs
-  // on every cache-first serve.
-  assert.match(sw, /if \(served && now && now !== served\) void announceShellUpdate\(\);/);
+  // The comparison, not an unconditional ping: a revalidate runs on every cache-first
+  // serve. Scoped to the build-stamp file and to a strictly NEWER stamp — the first
+  // version compared any same-origin file for any difference, which made starting a
+  // project (seventeen plugin sources, each with a cached copy from whenever it was
+  // last used) announce an update that did not exist. See test/runtime-hosts.test.mjs
+  // for the predicate itself.
+  assert.match(sw, /isBuildStamp\(r\.url\)/);
+  assert.match(sw, /now > served\) void announceShellUpdate\(\);/);
 });
 
 test('the page listens from import time, not from when the launcher opens', () => {

@@ -241,6 +241,31 @@ function isPackageIndex(url) {
     return false;
   }
 }
+/**
+ * The ONE file whose age is the build's age.
+ *
+ * `core/build-stamp.js` already treats `core/app.js` as the build stamp — it is the
+ * module graph's root, and a static host re-stamps every file on each deploy, so its
+ * `Last-Modified` moves whenever anything ships. Having one owner of "what build is
+ * this" is the point: the alternative is every file speaking for the build, which is
+ * the bug this predicate exists to fix.
+ *
+ * The first version of the update announcement compared the served and revalidated
+ * copies of ANY same-origin file. Almost every file fails that comparison after a
+ * deploy, for an innocent reason: a plugin's cached copy is from whenever it was last
+ * used, so the first time it is loaded after an update its stamp legitimately moves.
+ * Clicking "Start CrossTab" loads seventeen of them at once — so the launcher
+ * announced "Restart to finish updating" on every project launch, forever, with no
+ * update to finish. A stale copy of a file nobody had opened yet says nothing about
+ * whether the RUNNING build is behind.
+ */
+function isBuildStamp(url) {
+  try {
+    return new URL(url).pathname.endsWith('/core/app.js');
+  } catch {
+    return false;
+  }
+}
 // hosts:end
 
 // restore:start — a test seam; needs `markers:start` and `hosts:start` in scope.
@@ -818,11 +843,15 @@ async function handleFetch(r) {
       // new build while the code actually executing is still the old one. The launcher
       // duly said "Fully updated" on a device running the previous deploy, which is
       // precisely the claim `update-state.js` exists to prevent.
-      const served = hit.headers.get('last-modified');
+      const served = isBuildStamp(r.url) ? Date.parse(hit.headers.get('last-modified')) : NaN;
       networkAndCache(r, isGet, sameOrigin)
         .then((fresh) => {
-          const now = fresh?.headers?.get?.('last-modified');
-          if (served && now && now !== served) void announceShellUpdate();
+          // NEWER, not merely different. A rollback, a clock skew or a re-uploaded
+          // file would otherwise read as an update waiting to be applied, and the
+          // only thing the user can do about this message is restart — so it has to
+          // be true that restarting helps.
+          const now = Date.parse(fresh?.headers?.get?.('last-modified'));
+          if (Number.isFinite(served) && Number.isFinite(now) && now > served) void announceShellUpdate();
         })
         .catch(() => {});
       return hit;
