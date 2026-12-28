@@ -1011,6 +1011,15 @@ referenced*. "Loaded" and "active" are not states.
       `plugin-host.html` (the sandbox document every plugin loads into) was missing
       from the copied file list.
 
+- [ ] **A snapshot's R packages really come from its own frozen repo** (#233)
+      Recipe: build a snapshot WITH packages, serve it, open the R Console and load a
+      library it has never loaded (`trend`). Then rename `r-packages/` away, reload,
+      and load the same library again.
+      Expect: it works the first time and **fails the second** with "there is no
+      package called 'trend'". If it still works, WebR fell back to the upstream
+      repository and the build is not pinned — which looks identical until the
+      upstream versions move, so this control is the only way to tell.
+
 - [ ] **A pinned build does not reload itself** (#233)
       Recipe: open the snapshot, set `window.__alive = 1`, append a comment to its
       `sw.js` on disk, then `(await navigator.serviceWorker.getRegistration()).update()`.

@@ -2586,6 +2586,12 @@ missing line is worse, but it is to be read as "look here", never as "this is op
       a deny-list: an allow-list does not fail safe, it fails quietly in the direction
       of a build that is missing something.
 
+      **The pin was measured, not assumed.** A full snapshot (310 files + 240 packages,
+      275 MB) ran Frequencies end to end; then the frozen repo was renamed away and the
+      same `library(trend)` failed with "there is no package called 'trend'" instead of
+      quietly falling back to r-wasm. That is the control that matters — a snapshot
+      that silently resolves upstream looks identical until the versions move.
+
       Two caveats, documented in `docs/DEPLOY.md` rather than engineered around: OPFS
       and the service worker are both ORIGIN-scoped, so a snapshot under a path of an
       origin already running a live CrossTab shares project storage with it and is
