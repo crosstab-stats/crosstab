@@ -88,13 +88,19 @@ bottom; they are the project's memory and are not summarised away.
       shot within 8 s. A pattern counter that reports only matches invites exactly the
       wrong reading.
 
-      *The threshold sweep is a multiple-comparisons trap.* Squeezing a threshold until
-      the sequence "breaks" and then reporting confidence in that breaking point is the
-      garden of forking paths: the threshold was chosen by looking. The defensible
-      version resamples whole matches, re-runs the entire sweep per resample, and
-      reports the distribution of the breaking point — the uncertainty of the SEARCH,
-      not of one arbitrary cut. This is the substance that justifies a statistics tool
-      over a chat assistant, which will answer the question as asked.
+      *The threshold sweep is a TOLERANCE INTERVAL, hand-rolled.* An earlier reading of
+      this item called the squeeze-until-it-breaks sweep a forking-paths trap. That was
+      wrong, and his follow-up says why: what he wants is *"the sequence time boundaries
+      for a confidence of 90%+ to contain all the incidents"*. That is not a confidence
+      interval (which is about a parameter) nor a prediction interval (about one future
+      case) — it is a **tolerance interval**: bounds containing a stated PROPORTION of
+      the population at a stated confidence. Squeezing and expanding by hand is a
+      nonparametric quantile search done manually; the principled version is an
+      order-statistic (Wilks) tolerance interval, computed once. `tolerance` 3.0.0 is in
+      the WebR repo (checked 2026-12-28), as are `boot`, `Hmisc` and `DescTools`.
+
+      The forking-paths concern only returns if he then TESTS a hypothesis at the
+      threshold he found by looking. Worth saying when it happens; not what he asked.
 
       **Not T-pattern analysis, and that simplifies it.** THEME/Magnusson discovers
       patterns bottom-up; he states his hypothesis first and tests it. Top-down is both
@@ -106,6 +112,30 @@ bottom; they are the project's memory and are not summarised away.
       **Data shape already fits.** One row per event with a timestamp, team, player and
       event type is exactly what `builtin-sequence` takes, plus a real clock. A Google
       Sheet exports to `.xlsx`/`.csv` and our codecs read it today.
+
+      **Two more things the follow-up adds.**
+
+      *Alternation.* *"Once codified then tweak — add, did we concede a corner kick, a
+      foul of some kind?"* The terminal element becomes `shot | corner | foul`, so the
+      language needs alternation and set membership, not merely sequence.
+
+      *Cross-match generalisation.* *"Does that pattern hold up across multiple
+      matches?"* — between-match heterogeneity, and **CrossTab already answers this**.
+      `builtin-multilevel.count` fits a count mixed model with match as a random effect;
+      `builtin-meta.metaAnalysis` reports heterogeneity across units; the plots handle
+      per-match intervals. Which scopes this item down sharply: **#237 is a
+      feature-EXTRACTION gap, not a statistics gap.** Build a matcher that emits a tidy
+      per-match table — occurrences, opportunities, deltas — and the existing analyses
+      take it from there. That is also the dataset-centric shape the rest of the app
+      already has, rather than one monolithic analysis that does everything.
+
+      **Iteration is the workflow, and it is where the op log earns its keep.** "Once
+      codified then tweak" is the whole method: specify, count, refine, re-run. In a
+      Sheets-plus-Gemini chat, version 7 of a pattern has destroyed versions 1–6 and
+      nobody can say what changed. Here each run is an op with its own history entry and
+      the previous results stay. That is a sharper argument for the tool than privacy
+      or reproducibility in the abstract — it is the part of his own method that his
+      current setup actively loses.
 
       **Where an assistant legitimately helps**, and the only place it does: step two,
       turning a behavioural question into a pattern spec. That is the hard human step.
