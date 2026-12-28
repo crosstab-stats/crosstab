@@ -657,11 +657,24 @@ export async function findPattern(app, {
 /**
  * over timed event sequences, and the matcher for it.
  *
- * IN THIS FILE, not beside it. A plugin is loaded into a sandboxed iframe from a
- * `blob:` URL, so `import './pattern.js'` cannot resolve — "Invalid relative url or
- * base scheme isn't hierarchical", at load, with the plugin simply absent. A plugin
- * is one file unless it declares an asset. The pure functions are still exported and
- * still unit-tested directly; Node imports this module without the sandbox.
+ * IN THIS FILE, not beside it, and the reason is narrower than it first looks.
+ *
+ * A plugin is loaded into a sandboxed iframe from a `blob:` URL, so a relative
+ * `import './pattern.js'` cannot resolve — "Invalid relative url or base scheme isn't
+ * hierarchical", at load, with the plugin simply absent. Relative ES imports can never
+ * work here, for any plugin.
+ *
+ * Shipping a sibling FILE is supported, though: declare it in `manifest.assets` and
+ * fetch it at run time, which is how `builtin-readstat-codec` ships its engine — it
+ * blob-imports the source it was handed. But the only surface that resolves a
+ * plugin's own declared assets is `app.codec.loadAsset`, and that reads the plugin id
+ * from the live CODEC session; an analysis calling it gets "neither declared by the
+ * plugin nor a host-vetted shared library". So codecs can be multi-file today and
+ * analyses cannot (see #238).
+ *
+ * At ~200 lines of pure JS the single file is the right answer here regardless. The
+ * functions are still exported and still unit-tested directly — Node imports this
+ * module without the sandbox.
  *
  * ## What this is for, and why it is not a sports feature
  *

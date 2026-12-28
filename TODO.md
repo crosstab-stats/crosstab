@@ -159,11 +159,13 @@ bottom; they are the project's memory and are not summarised away.
       repetition backtracked — seven consecutive passes, greedy five fails, four fails,
       five from a later start succeeds.
 
-      **One architectural fact learnt the hard way:** the matcher was first written as
-      `pattern.js` beside the plugin. Plugins load into a sandboxed iframe from a
-      `blob:` URL, so `import './pattern.js'` cannot resolve and the plugin fails to
-      load entirely. **A plugin is one file** unless it declares an asset. Worth
-      knowing before anyone else splits one up.
+      **One architectural fact learnt the hard way,** and stated too broadly at first:
+      the matcher was written as `pattern.js` beside the plugin, and the plugin then
+      failed to load — a sandboxed iframe loads it from a `blob:` URL, so a relative
+      `import` has no base to resolve against. That part is absolute: **relative ES
+      imports never work in a plugin.** Shipping a sibling file is supported
+      (`manifest.assets` + `loadAsset`, as `builtin-readstat-codec` does), but only
+      codecs can reach it — see [[#238]].
 
       *Still to do:* a proper tolerance interval (the `tolerance` package is in the
       repo; today the span row is the empirical quantile, labelled as such); a chip
@@ -172,6 +174,33 @@ bottom; they are the project's memory and are not summarised away.
 
       Blocks any club-adoption conversation: an advocate who cannot do his own weekly
       workflow in the tool has nothing to show.
+
+- [ ] **#238 — an analysis cannot load its own declared assets; a codec can.**
+      Found while splitting [[#237]]'s matcher into a sibling file (2026-12-28).
+
+      The plumbing is already general: `manifest.assets` declares extra files and
+      `PluginLoader#resolveAsset(pluginId, name)` resolves them from the plugin's
+      `.ctplugin` bundle or a same-origin sibling of its entry URL (#119).
+      `builtin-readstat-codec` uses it to ship a `.mjs` engine and a `.wasm`, and
+      blob-imports the source it is handed.
+
+      **The doorway is codec-only.** `CodecService#loadAsset` reads
+      `this.#session?.pluginId`, and that session exists only during a codec
+      invocation. An analysis that declares an asset and asks for it gets *"neither
+      declared by the plugin nor a host-vetted shared library"* — the tier that would
+      have found it is skipped, because without a session there is no plugin id to
+      look it up under.
+
+      So "plugins can be multi-file" is true for one of the three extension points and
+      not the other two, which is the kind of asymmetry nobody discovers until they
+      need it. A plugin author splitting an analysis sees a load failure with a message
+      about relative URLs and reasonably concludes the whole idea is unsupported.
+
+      The fix is small — the broker knows which plugin is calling, so an
+      `app.assets.code(name)`-style surface (or passing the caller's id into the
+      existing resolver) would serve analyses and workspaces from the same machinery.
+      Worth doing before an analysis is large enough to need it, not after. Nothing in
+      the repo needs it today: #237 is ~200 lines and single-file is correct for it.
 
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
