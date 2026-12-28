@@ -1391,42 +1391,65 @@ Desktop, Chrome, 16 cores, RTX (Lovelace), WebGPU available, **WebNN absent**
 
 | Router | MB | Load | Index | /question | Top-1 (sport/general) | Top-3 |
 |---|---|---|---|---|---|---|
-| Keyword (no model) | — | — | — | 0 ms | 34% (25% / 41%) | 45% |
-| MiniLM-L6-v2, **WASM** q8 | 22 | 287 ms | 13.8 s | 11 ms | 42% (36% / 47%) | 58% |
-| MiniLM-L6-v2, **WebGPU** q8 | 22 | 6014 ms | 16.9 s | 110 ms | (sport-only set) 36% | 57% |
+| Keyword (no model) | — | — | — | 0 ms | 34% (25 / 41) | 45% |
+| **all-MiniLM-L6-v2** | 22 | 0.9 s | 14.8 s | 11 ms | **42% (36 / 47)** | 58% |
+| &nbsp;&nbsp;+ keyword, RRF | — | — | — | 11 ms | 32% (25 / 38) | 52% |
+| bge-small-en-v1.5 | 32 | 7.0 s | 26.0 s | 19 ms | 35% (25 / 44) | 53% |
+| &nbsp;&nbsp;+ keyword, RRF | — | — | — | 19 ms | 37% (25 / 47) | 53% |
+| gte-small | 32 | 6.4 s | 26.8 s | 16 ms | 34% (21 / 44) | 53% |
+| e5-small-v2 | 32 | 6.4 s | 27.0 s | 17 ms | 39% (25 / 50) | 56% |
+| mxbai-embed-xsmall-v1 | 23 | 5.0 s | 13.4 s | 13 ms | 23% (14 / 29) | 44% |
+| bge-base-en-v1.5 | 105 | 19.5 s | 79.5 s | 49 ms | 40% (29 / 50) | **61%** |
 
-62 questions: 28 sport, 34 general (social science, health, education, economics),
-chosen by COVERAGE of the answer space — 29 of 52 plugins had no question at all, and an
-untested plugin is not merely unmeasured, it is a distractor that can win a question it
-has no business winning. 46 of 52 are covered now, and every target is checked to exist
-in the corpus (a typo in the answer key is a permanent miss for every router at once).
+Prefixes and pooling are per model and were applied (e5 `query:`/`passage:`; bge, arctic
+and mxbai an instruction on the query only; CLS pooling for bge/mxbai, mean for the
+rest). Running them off-distribution would have made good models look bad.
 
-### Four findings, before any generative model has been tried
+62 questions: 28 sport, 34 general, chosen by COVERAGE of the answer space — 29 of 52
+plugins had no question at all, and an untested plugin is not merely unmeasured, it is a
+distractor that can win a question it has no business winning. 46 of 52 covered; every
+target verified to exist (a typo in the answer key is a permanent miss for every router
+at once, which reads as a model failure).
 
-**WASM beat WebGPU by 20× on load and 9× per query, for identical accuracy.** The same
-result as transcription (#201: 3.9 s WASM against 50.9 s WebGPU) and for the same
-reason — at this size nothing is compute-bound. Default to WASM; treat WebGPU as the
-thing you justify, not the thing you assume. This also deflates the NPU question: an
-NPU buys throughput, and throughput is not the constraint.
+### Findings
 
-**Build the index at build time, not on the device.** 14 s to embed 134 items is the
-dominant cost and it is identical every run: 134 × 384 floats is a ~100 KB file that
-could ship beside the corpus. Per-question cost is 11 ms, which is free.
+**Swapping embedders does not fix it.** Six models from 22 to 105 MB span 23–42% top-1,
+and *the smallest and oldest wins*. Five times the parameters (bge-base) bought +3
+points of top-3 and **lost** 2 points of top-1. A spread with no relationship to model
+quality or size is the signature of a task-framing problem, not a capacity problem.
 
-**The embedder beats the keyword control, consistently but not decisively** — +8 points
-top-1, +13 top-3. It earns its 22 MB and does not come close to earning a ship decision.
+**The hybrid mostly hurt** — MiniLM fell 42% → 32% when fused with the keyword ranking,
+and only bge-small gained (35% → 37%). Lexical signal is noisy enough here to drag a
+better ranker down, so "combine the two" is not the free win it usually is.
 
-**The sport half is markedly harder than the general half, for BOTH routers** (embedder
-36% vs 47%; keyword 25% vs 41%). Because it holds for the no-model control too, this is
-not a model limitation — it is the signal. Misses cluster on `builtin-performance.*`,
-which absorbs anything sport-flavoured because its hints and the questions share a
-vocabulary. Topical similarity is the wrong basis: the domain words are noise and the
-statistical intent ("before and after", "how spread out", "how long until") is what
-discriminates. Dropping boilerplate hints and double-weighting each item's own label
-moved top-3 from 57% to 64% on the sport-only set and top-1 not at all.
+**WASM beat WebGPU by 20× on load and 9× per query, for identical accuracy.** Same as
+transcription (#201: 3.9 s against 50.9 s), same reason — nothing at this size is
+compute-bound. This also deflates the NPU question: an NPU buys throughput, and
+throughput is not the constraint.
 
-So the open question is not "is 22 MB enough" but "can anything route on intent rather
-than topic". That is what the generative tier is for, and it is untested — it needs a
-device that can hold 260 MB–1.1 GB, and whether a phone can is itself a result.
+**Build the index at build time.** 14–80 s to embed 134 items is the dominant cost and
+is identical every run; 134 × 384 floats is a ~100 KB file. Per-question cost is 11 ms.
+
+**The sport half is harder than the general half for every router including the
+no-model control** (MiniLM 36 vs 47; keyword 25 vs 41). Because it holds without a
+model, it is the signal, not the model: sport questions and the sport plugin share a
+vocabulary, so similarity pulls everything towards `builtin-performance.*`.
+
+### What this says about the next step
+
+The documents describe **what each analysis is**; the questions ask **what the user
+wants to know**. Retrieval across that asymmetry is what is failing, and no same-shaped
+model fixes it. Two levers remain untried, in order of promise:
+
+1. **Change what is embedded** — index example questions each analysis answers, so the
+   match is question-to-question. The how-to topic titles are already phrased as tasks
+   and are the nearest existing material.
+2. **The generative tier** — reasoning about intent rather than measuring similarity, on
+   a shortlist. Still untested: it needs 260 MB–1.1 GB, and whether a phone holds it is
+   itself a result.
+
+*Uncertain:* mxbai-embed-xsmall at 23% is far below its benchmark reputation. Prefix and
+pooling were applied per its model card, so this may be int8 quantisation hurting a very
+small model — not investigated.
 
 *Not yet run: any generative model; any phone or tablet; WebNN anywhere.*

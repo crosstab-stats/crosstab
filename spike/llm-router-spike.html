@@ -112,9 +112,34 @@ const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3
  * `q4` is larger than `int8` for several of these, which is the sort of thing an
  * estimate gets backwards.
  */
+/**
+ * Retrieval models are not interchangeable, and getting this wrong makes a good model
+ * look bad.
+ *
+ *  - **Prefixes.** e5 was trained with `query:` / `passage:`; bge, arctic and mxbai with
+ *    an instruction on the QUERY only; gte and MiniLM with none. Omit them and you are
+ *    measuring the model off-distribution.
+ *  - **Pooling.** bge, arctic and mxbai pool the CLS token; MiniLM, gte and e5 mean-pool.
+ *
+ * Both are per-model facts, so they live with the model rather than in the loop.
+ */
 const MODELS = [
-  { id: 'Xenova/all-MiniLM-L6-v2', kind: 'embed', mb: 22, dtype: 'q8', on: true,
+  { id: 'Xenova/all-MiniLM-L6-v2', kind: 'embed', mb: 22, dtype: 'q8', on: true, pooling: 'mean',
     note: 'the whole Tier-1 proposal — a third of the whisper model already shipped' },
+  { id: 'Xenova/bge-small-en-v1.5', kind: 'embed', mb: 32, dtype: 'q8', on: true, pooling: 'cls',
+    qPrefix: 'Represent this sentence for searching relevant passages: ',
+    note: 'same size class, materially stronger on retrieval benchmarks' },
+  { id: 'Xenova/gte-small', kind: 'embed', mb: 32, dtype: 'q8', on: true, pooling: 'mean',
+    note: 'no prefix, mean pooled — a different training recipe at the same size' },
+  { id: 'Xenova/e5-small-v2', kind: 'embed', mb: 32, dtype: 'q8', on: false, pooling: 'mean',
+    qPrefix: 'query: ', dPrefix: 'passage: ',
+    note: 'asymmetric prefixes — the recipe most suited to short-question retrieval' },
+  { id: 'mixedbread-ai/mxbai-embed-xsmall-v1', kind: 'embed', mb: 23, dtype: 'q8', on: false, pooling: 'cls',
+    qPrefix: 'Represent this sentence for searching relevant passages: ',
+    note: 'smallest of the modern ones' },
+  { id: 'Xenova/bge-base-en-v1.5', kind: 'embed', mb: 105, dtype: 'q8', on: false, pooling: 'cls',
+    qPrefix: 'Represent this sentence for searching relevant passages: ',
+    note: 'does 5x the size buy accuracy? the ceiling check for this family' },
   { id: 'HuggingFaceTB/SmolLM2-360M-Instruct', kind: 'gen', mb: 260, dtype: 'q4f16', on: false,
     note: 'smallest instruct model worth trying' },
   { id: 'onnx-community/Qwen2.5-0.5B-Instruct', kind: 'gen', mb: 461, dtype: 'q4f16', on: false,
@@ -405,8 +430,9 @@ async function run() {
       const { pipe, loadMs } = await loadPipe('feature-extraction', m.id, device, dtype);
       log(`  loaded in ${ms(loadMs)} — embedding ${DOCS.length} items`);
 
+      const pooling = m.pooling || 'mean';
       const ti = performance.now();
-      const docEmb = await pipe(DOCS.map((d) => d.text), { pooling: 'mean', normalize: true });
+      const docEmb = await pipe(DOCS.map((d) => `${m.dPrefix || ''}${d.text}`), { pooling, normalize: true });
       const indexMs = performance.now() - ti;
       const dim = docEmb.dims[1];
       const DE = docEmb.data;
@@ -416,7 +442,7 @@ async function run() {
       const ranked = [];
       for (const [q] of QUESTIONS) {
         const t0 = performance.now();
-        const qe = await pipe(q, { pooling: 'mean', normalize: true });
+        const qe = await pipe(`${m.qPrefix || ''}${q}`, { pooling, normalize: true });
         const scores = [];
         for (let i = 0; i < DOCS.length; i += 1) {
           let s = 0;
@@ -432,6 +458,26 @@ async function run() {
       r.loadMs = loadMs; r.indexMs = indexMs; r.mb = m.mb; r.dtype = dtype;
       rows.push(r);
       log(`  top-1 ${pct(r.t1, r.n)}, top-3 ${pct(r.t3, r.n)}, median ${ms(r.perMs)}/question`);
+
+      // Hybrid, costing nothing: both rankings are already computed. Reciprocal rank
+      // fusion rather than adding scores, because a cosine and a TF-IDF score are not
+      // on the same scale and normalising them introduces a tuning knob that would
+      // quietly become the thing being measured.
+      //
+      // Worth trying before any bigger model: lexical and semantic retrieval fail
+      // differently — "Gini" is an exact token the embedder may not place, "how unequal
+      // are these incomes" has no shared token at all — so the fusion can beat both.
+      const fused = ranked.map((semantic, qi) => {
+        const rr = new Map();
+        const add = (list) => list.forEach((e, rank) => rr.set(e.i, (rr.get(e.i) || 0) + 1 / (60 + rank)));
+        add(semantic);
+        add(kwRanked[qi]);
+        return [...rr.entries()].map(([i, score]) => ({ i, score })).sort((a, b) => b.score - a.score);
+      });
+      const rf = scoreRouter(`  + keyword (hybrid RRF)`, (i) => fused[i], median(times));
+      rf.loadMs = 0; rf.mb = 0;
+      rows.push(rf);
+      log(`  hybrid: top-1 ${pct(rf.t1, rf.n)}, top-3 ${pct(rf.t3, rf.n)}`);
     } catch (e) {
       log(`  FAILED: ${e.message}`);
       rows.push({ name: `Embedder ${m.id.split('/')[1]}`, failed: String(e.message).slice(0, 160), mb: m.mb });
