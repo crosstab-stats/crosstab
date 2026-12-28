@@ -55,6 +55,41 @@ bottom; they are the project's memory and are not summarised away.
       That turns dead time at first use into time the user was going to spend reading
       the start screen anyway.
 
+- [ ] **#237 — timed pattern search: the thing a working analyst asked for and we
+      cannot do.** From a coach, unprompted, as his normal workflow (2026-12-28):
+
+      > *"Here's the pattern ABC123 … the delta should be >15s … find the pattern across
+      > 12 sets. What % does 15s capture? Then I squeeze the delta until the sequence
+      > breaks, then expand the delta until the sequence breaks. What's the range? What's
+      > the confidence we broke the validity of the range?"*
+
+      **CrossTab has no answer to any of it.** `builtin-sequence` treats `order` as a
+      sort key only: there is no inter-event gap constraint, no search for a named
+      pattern, no support count, no threshold sweep. The router sends him to
+      `builtin-performance.eventRate` and `builtin-timeseries.correlogram`, confidently
+      and wrongly — the exact failure "a keyword is a promise" is about.
+
+      The method has a name in this field: **T-pattern analysis** (Magnusson), the basis
+      of THEME, which is what performance analysts actually use for this. The general
+      form is constrained sequential pattern mining — and `arulesSequences` (cSPADE,
+      with `mingap`/`maxgap`) is **NOT in the WebR repo**, checked 2026-12-28 against the
+      index. `arules` 1.7.15, `TraMineR` 2.2-14, `seqHMM` 2.2.0 and `clickstream` 1.3.4
+      ARE.
+
+      But his version is far narrower than cSPADE and is hand-rollable: he already KNOWS
+      the pattern. It is (a) count occurrences of a given ordered pattern subject to an
+      inter-event gap, (b) report that count as a share, (c) sweep the gap and report
+      where support collapses, (d) a bootstrap interval on that breaking point. Base R
+      plus `data.table` covers it; the authority to validate against is the published
+      T-pattern definition, not a package.
+
+      **Why this matters beyond one feature.** It is a third question population, and it
+      breaks the bracket the router spike had settled on. Not novice ("is this related
+      to that") and not expert-statistical ("over-dispersed poisson") — it is fluent,
+      precise, operational language with *no statistical vocabulary at all*: delta,
+      sets, squeeze, breaks, validity. Neither test set in `spike/RESULTS.md` contains
+      anything like it, so neither number describes him.
+
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
       it is a scope question and not a gap.

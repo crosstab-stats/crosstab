@@ -1503,6 +1503,34 @@ That is the honest state. Both numbers are real; neither is the number. Writing 
 authored questions would raise the first figure and, on this evidence, lower the second
 — so it cannot be the next step.
 
+### A third population, from one real coach
+
+Two questions arrived from a working coach (2026-12-28), as his normal workflow. They
+are neither of the kinds measured above:
+
+> *"Here's the pattern ABC123 … the delta should be >15s … find the pattern across 12
+> sets. What % does 15s capture? Then I squeeze the delta until the sequence breaks…"*
+
+Fluent, precise, and containing **no statistical vocabulary whatsoever** — delta, sets,
+squeeze, breaks, validity. Not novice phrasing; expert phrasing in a different language.
+The authored set is plain-English statistical intent, the held-out set is method names
+and R. Neither is this.
+
+**Routed, every one of the four is wrong** — `performance.eventRate`,
+`timeseries.correlogram`, `timeseries.arima`, `descriptives.explore`. And it cannot be
+fixed by a better index, because **CrossTab genuinely cannot do what he is asking**
+(see [[#237]]): no gap-constrained pattern search, no support counts, no threshold
+sweep.
+
+**Can the router at least know it does not know?** Partly, and the overlap was measured
+rather than assumed. Top cosine for questions CrossTab really can answer: 0.35–0.56,
+median 0.43. For the coach's four: 0.27–0.38. A threshold at 0.40 would abstain on
+three of his four — and also refuse two of seven perfectly answerable questions. So an
+abstain rule is a genuine partial mitigation and not a fix; the distributions overlap.
+
+The lesson is not about the router. **The most useful thing a real user's questions did
+was reveal a missing capability, not a missing phrasing.**
+
 ### Where this leaves it
 
 **One thing is worth more than any further engineering: thirty questions from real
