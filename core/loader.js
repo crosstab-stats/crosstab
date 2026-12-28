@@ -22,7 +22,7 @@
 import { PluginBroker } from './plugin-broker.js';
 import { debug } from './debug.js';
 import { attachSandbox } from './plugin-sandbox.js';
-import { collectModuleClosure } from './plugin-modules.js';
+import { bareSpecifiers, collectModuleClosure } from './plugin-modules.js';
 import { scopedAssetList } from './asset-store.js';
 import { textRef, mediaRef, resolveAnchor, needsAttention } from './anchors.js';
 import { assetRefDecls, declaredCollections } from './collections.js';
@@ -554,7 +554,7 @@ export class PluginLoader {
       // A multi-file plugin has to be READABLE as well as runnable: without its modules the
       // probe's import fails and the plugin cannot even be catalogued.
       const modules = await this.#moduleClosure(code, label, opts);
-      const manifest = await broker.sendLoad(code, await chartStdlibSource(), modules, await pluginStdlibSource());
+      const manifest = await broker.sendLoad(bareSpecifiers(code), await chartStdlibSource(), modules, await pluginStdlibSource());
       if (!manifest || typeof manifest.id !== 'string') {
         throw new Error(`Plugin at ${label} exported no valid manifest`);
       }
@@ -616,7 +616,7 @@ export class PluginLoader {
       await broker.whenReady(); // …and the guest's own ready signal
       debug('plugin-load', 'sandbox ready', { label, ms: Date.now() - t0 });
       const modules = await this.#moduleClosure(code, label, { entryUrl, assets });
-      const manifest = await broker.sendLoad(code, await chartStdlibSource(), modules, await pluginStdlibSource());
+      const manifest = await broker.sendLoad(bareSpecifiers(code), await chartStdlibSource(), modules, await pluginStdlibSource());
 
       if (!manifest || typeof manifest.id !== 'string') {
         throw new Error(`Plugin at ${label} exported no valid manifest`);

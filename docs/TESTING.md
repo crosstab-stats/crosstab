@@ -1023,6 +1023,14 @@ referenced*. "Loaded" and "active" are not states.
       "✓ Up to date — R packages not checked". **"Fully updated" appearing instantly on a cold device is
       the bug** — nothing could have been checked yet.
 
+- [ ] **A multi-file plugin loads** (#238)
+      Recipe: activate **Sequences & transitions** and open **Time Series ▸ Find a
+      timed pattern…**.
+      Expect: it opens. That plugin imports `./pattern.js`, so if it is missing from
+      the menu entirely, relative-import support has regressed — the console will say
+      "Failed to resolve module specifier". This is the only thing in the repo that
+      exercises it, which is why the matcher lives in a sibling file.
+
 - [ ] **A snapshot runs an analysis** (#233)
       Recipe: `node scripts/make-snapshot.mjs --label "Test" --out snapshot/test
       --no-packages`, serve that directory, open it, and run Frequencies on the

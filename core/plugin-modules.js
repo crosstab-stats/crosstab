@@ -164,6 +164,61 @@ export function flatName(specifier) {
 }
 
 /**
+ * Rewrite a plugin's own `./sibling.js` specifiers to the bare `sibling.js` form.
+ *
+ * ## Why this has to exist, and why multi-file plugins never worked without it (#238)
+ *
+ * A plugin runs as a blob module inside the sandbox, and its siblings are blobbed there
+ * too and wired up with an import map. The two halves of that arrangement wanted
+ * opposite things:
+ *
+ *  - the collector accepted ONLY `./name.js` ({@link flatName} returns null otherwise)
+ *  - an import map can only match a BARE specifier — `./name.js` is a relative URL, and
+ *    resolving it needs a base, and a `blob:` base has an opaque path, so it fails
+ *    before the map is ever consulted
+ *
+ * Measured, not reasoned about (`spike/importmap-timing.html`, in blob-served frames
+ * exactly like the real sandbox): `./dep.js` fails whether the map is installed before
+ * or after the first module import; bare `dep.js` and `dep` both resolve, in either
+ * order. `plugin-host.html` used to claim the resolver "falls back to comparing the raw
+ * specifier against the raw key" — there is no such fallback, and that comment is now
+ * corrected.
+ *
+ * So the specifier is rewritten on the way to the sandbox. Authors keep writing
+ * `./name.js`, which is what Node, editors and the test suite need — several tests
+ * import a plugin's `index.js` directly, and a bare specifier would send Node looking
+ * for an installed package.
+ *
+ * Only specifier POSITIONS are touched, found with the same three patterns
+ * {@link scanRelativeImports} uses, so a string literal that happens to read
+ * `'./thing.js'` elsewhere in the file is left alone. Anything {@link flatName} rejects
+ * (a subdirectory, a `../`) is left exactly as written, so it still fails loudly rather
+ * than being quietly mangled into something that resolves to the wrong file.
+ *
+ * @param {string} source
+ * @returns {string}
+ */
+export function bareSpecifiers(source) {
+  let out = String(source ?? '');
+  // Same three patterns as scanRelativeImports, each capturing the prefix, the quote and
+  // the specifier so only the specifier is replaced. Run separately for the same reason
+  // they are separate there: as one alternation a side-effect import is swallowed by a
+  // following `export … from`.
+  const patterns = [
+    /((?:^|[\s;}])(?:import|export)\b[^'";]*?from\s*)(['"])([^'"]+)\2/g,
+    /((?:^|[\s;}])import\s*)(['"])([^'"]+)\2/g,
+    /(\bimport\s*\(\s*)(['"])([^'"]+)\2/g,
+  ];
+  for (const re of patterns) {
+    out = out.replace(re, (whole, pre, quote, spec) => {
+      const name = flatName(spec);
+      return name ? `${pre}${quote}${name}${quote}` : whole;
+    });
+  }
+  return out;
+}
+
+/**
  * Walk a plugin's imports and collect every sibling module's source.
  *
  * @param {string} entrySource
@@ -224,7 +279,9 @@ export async function collectModuleClosure(entrySource, readModule) {
       if (inCode) issues.push({ specifier: `./${name}`, why: `${fromLabel} imports “./${name}”, which this plugin does not include.` });
       continue;
     }
-    modules[name] = source;
+    // Rewritten on the way out: a sibling may import another sibling, and the same
+    // `./x.js` that cannot resolve in the entry cannot resolve here either.
+    modules[name] = bareSpecifiers(source);
     // A module's own imports count too — and a cycle is fine, because `seen` stops the walk
     // while the import map still lets the modules reference each other.
     enqueue(source, `“${name}”`);

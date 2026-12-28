@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>import map timing in a blob-served frame</title>
+<!--
+  Does an import map still work if a module was already imported?
+
+  #238. `plugin-host.html` collects a plugin's own modules, blobs them, and appends an
+  import map pointing each specifier at its blob. The host side demonstrably works — the
+  closure walker finds and reads the file. Yet a two-file plugin fails to load with
+  "Failed to resolve module specifier './x.js'".
+
+  The suspicion: the sandbox imports the plugin stdlib (plugin-host.html line ~409)
+  BEFORE it calls installModules, and Chrome ignores an import map added after a module
+  load has been triggered in that document. If so the feature cannot ever have worked in
+  a browser, which fits — no built-in is multi-file, so nothing exercised it.
+
+  This page runs both orders in the same blob-served frame the real sandbox uses, so the
+  answer is about the real conditions and not about a page served from a URL.
+-->
+<body style="font:14px/1.5 system-ui;padding:16px">
+<pre id="out">running…</pre>
+<script>
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += `\n${s}`; };
+
+/** The sandbox document, blob-served exactly as plugin-sandbox.js serves it. */
+function frameHtml(importFirst, SPECIFIER) {
+  return `<!doctype html><meta charset="utf-8"><body><script>
+(async () => {
+  const say = (m) => parent.postMessage({ t: 'r', m }, '*');
+  const modSrc = 'export const OK = "resolved";';
+  const stdSrc = 'export const STD = 1;';
+  const userSrc = 'import { OK } from ' + ${JSON.stringify(JSON.stringify(SPECIFIER))} + '; export const got = OK;';
+  try {
+    const install = () => {
+      const blobUrl = URL.createObjectURL(new Blob([modSrc], { type: 'text/javascript' }));
+      const tag = document.createElement('script');
+      tag.type = 'importmap';
+      tag.textContent = JSON.stringify({ imports: { './dep.js': blobUrl, 'dep.js': blobUrl, dep: blobUrl } });
+      document.head.appendChild(tag);
+    };
+    const importStdlib = async () => {
+      const u = URL.createObjectURL(new Blob([stdSrc], { type: 'text/javascript' }));
+      await import(u);
+    };
+    if (${importFirst}) { await importStdlib(); install(); }
+    else { install(); await importStdlib(); }
+    const u = URL.createObjectURL(new Blob([userSrc], { type: 'text/javascript' }));
+    const m = await import(u);
+    say('OK — ' + m.got);
+  } catch (e) {
+    say('FAILED — ' + e.message);
+  }
+})();
+<\/script>`;
+}
+
+function run(importFirst, spec) {
+  return new Promise((resolve) => {
+    const f = document.createElement('iframe');
+    f.style.display = 'none';
+    const onMsg = (e) => {
+      if (e.source !== f.contentWindow || e.data?.t !== 'r') return;
+      window.removeEventListener('message', onMsg);
+      f.remove();
+      resolve(e.data.m);
+    };
+    window.addEventListener('message', onMsg);
+    f.src = URL.createObjectURL(new Blob([frameHtml(importFirst, spec)], { type: 'text/html' }));
+    document.body.append(f);
+    setTimeout(() => resolve('(no answer)'), 8000);
+  });
+}
+
+(async () => {
+  out.textContent = 'blob-served frames, the same arrangement plugin-host.html uses:';
+  const cases = [
+    ['A. "./dep.js", module imported first (what the sandbox does today)', true, './dep.js'],
+    ['B. "./dep.js", map installed first', false, './dep.js'],
+    ['C. "dep.js"  — a BARE specifier, map installed first', false, 'dep.js'],
+    ['D. "dep"     — bare, no extension', false, 'dep'],
+    ['E. "dep.js"  — bare, module imported first', true, 'dep.js'],
+  ];
+  for (const [label, importFirst, spec] of cases) {
+    log(`
+${label}`);
+    log(`   -> ${await run(importFirst, spec)}`);
+  }
+})();
+</script>
+</body>

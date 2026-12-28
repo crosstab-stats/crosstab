@@ -142,7 +142,10 @@ test('the host fetches it as source, cached, resolved against its own URL', () =
 test('every plugin load carries it', () => {
   // Both activate paths — not just one — or a plugin's stdlib would depend on how it
   // happened to be loaded.
-  const calls = loader.match(/sendLoad\(code, await chartStdlibSource\(\), modules, await pluginStdlibSource\(\)\)/g);
+  // Matched loosely on the first argument: it became `bareSpecifiers(code)` for #238,
+  // and pinning the spelling of an argument this test is not about turned a correct
+  // change into a failure. What it is about is that BOTH paths carry both stdlibs.
+  const calls = loader.match(/sendLoad\([^)]*code[^;]*?await chartStdlibSource\(\), modules, await pluginStdlibSource\(\)\)/g);
   assert.equal(calls?.length, 2);
 });
 

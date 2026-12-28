@@ -630,13 +630,20 @@
          * carries the host's origin and this frame is opaque, which is why the first design for
          * multi-file plugins collapsed. An import map then points each specifier at its blob.
          *
-         * The map matches on LITERAL TEXT, not resolved URLs: `blob:` has an opaque path, so
-         * `./util.js` cannot be parsed as a URL against a blob base, and the resolver falls back
-         * to comparing the raw specifier against the raw key. That is also why several spellings
-         * of each name are registered, and why this only works while THIS DOCUMENT is itself
-         * blob-served — from a real URL the key would parse and the specifier still would not,
-         * so nothing would match. The canary below reports that rather than leaving a future
-         * maintainer with silent resolution failures.
+         * An import map only ever matches a BARE specifier. `./util.js` is a relative URL;
+         * resolving it needs a base, a `blob:` base has an opaque path, and it therefore
+         * fails before the map is consulted at all. There is no literal-text fallback — an
+         * earlier version of this comment claimed one, and multi-file plugins could not work
+         * for as long as it stood, because the host only ever collected `./name.js`.
+         *
+         * Measured in `spike/importmap-timing.html`, in blob-served frames exactly like this
+         * one: `./dep.js` fails whether the map is installed before or after the first module
+         * import; bare `dep.js` and `dep` both resolve, in either order. Ordering is not the
+         * issue and never was.
+         *
+         * So `core/plugin-modules.js` rewrites `./name.js` to `name.js` on the way here, and
+         * the aliases below cover the spellings that remain. Authors keep writing `./name.js`,
+         * which is what Node and the test suite need.
          */
         function installModules(modules) {
           const names = Object.keys(modules || {});

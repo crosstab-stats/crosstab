@@ -27,6 +27,7 @@ import assert from 'node:assert/strict';
 
 import {
   MAX_MODULES,
+  bareSpecifiers,
   collectModuleClosure,
   flatName,
   moduleKeyAliases,
@@ -223,4 +224,64 @@ return aliases;`);
   for (const name of ['util.js', 'helpers.mjs', 'data.json', 'a-b_c.js']) {
     assert.deepEqual(frameAliases(name), moduleKeyAliases(name), `diverged for ${name}`);
   }
+});
+
+// =============================================================================
+// #238 — the specifier the sandbox can actually resolve
+// =============================================================================
+
+test('a plugin’s own specifier is rewritten to the bare form', () => {
+  // The bug this closes: the collector accepted ONLY `./name.js`, and an import map
+  // can match ONLY a bare specifier — `./name.js` is a relative URL, resolving it
+  // needs a base, and a blob: base has an opaque path, so it fails before the map is
+  // consulted. The two halves wanted opposite things, so no multi-file plugin could
+  // ever load. Measured in spike/importmap-timing.html, in blob-served frames.
+  assert.equal(bareSpecifiers("import { a } from './util.js';"), "import { a } from 'util.js';");
+  assert.equal(bareSpecifiers('import "./side.js";'), 'import "side.js";');
+  assert.equal(bareSpecifiers("export { b } from './other.js';"), "export { b } from 'other.js';");
+  assert.equal(bareSpecifiers("const m = await import('./lazy.js');"), "const m = await import('lazy.js');");
+});
+
+test('it leaves alone everything that is not a plugin sibling', () => {
+  // A specifier flatName rejects must stay EXACTLY as written, so it still fails
+  // loudly rather than being mangled into something that resolves to the wrong file.
+  for (const src of [
+    "import x from '../outside.js';",
+    "import x from './sub/dir.js';",
+    "import x from 'some-package';",
+    "import x from 'https://cdn.example/lib.js';",
+  ]) assert.equal(bareSpecifiers(src), src, src);
+});
+
+test('NEGATIVE CONTROL: a string that merely looks like a specifier is untouched', () => {
+  // The rewrite runs over source text, so the thing to prove is that it edits import
+  // POSITIONS and not any quoted text that happens to read like a path.
+  const src = "const note = './util.js is the file';\nconsole.log('./util.js');";
+  assert.equal(bareSpecifiers(src), src);
+  // ...and that it still rewrites a real import in the same file.
+  const mixed = `${src}\nimport { z } from './util.js';`;
+  assert.ok(mixed.includes("'./util.js is the file'"));
+  assert.match(bareSpecifiers(mixed), /import \{ z \} from 'util\.js';/);
+  assert.match(bareSpecifiers(mixed), /'\.\/util\.js is the file'/, 'the string literal survived');
+});
+
+test('what the collector accepts and what the sandbox can resolve now agree', () => {
+  // The guard for the actual defect. flatName defines the authored form; bareSpecifiers
+  // must turn it into a key the alias list registers. If either side moves alone,
+  // multi-file plugins silently stop loading again.
+  const name = flatName('./util.js');
+  assert.equal(name, 'util.js');
+  assert.ok(moduleKeyAliases(name).includes(name),
+    'the bare filename must be an import-map key, since that is what the rewrite emits');
+  assert.equal(bareSpecifiers("import x from './util.js';"), `import x from '${name}';`);
+});
+
+test('both plugin load paths ship the rewritten entry', async () => {
+  // The probe path catalogues and the activate path runs. Rewriting one and not the
+  // other gives a plugin that lists fine and will not load — which is exactly the
+  // symptom that made this take a while to find.
+  const { readFileSync } = await import('node:fs');
+  const loader = readFileSync('core/loader.js', 'utf8');
+  const calls = loader.match(/sendLoad\(bareSpecifiers\(code\)/g);
+  assert.equal(calls?.length, 2, 'both sendLoad call sites must rewrite the entry source');
 });

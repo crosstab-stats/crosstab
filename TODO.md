@@ -159,13 +159,11 @@ bottom; they are the project's memory and are not summarised away.
       repetition backtracked — seven consecutive passes, greedy five fails, four fails,
       five from a later start succeeds.
 
-      **One architectural fact learnt the hard way,** and stated too broadly at first:
-      the matcher was written as `pattern.js` beside the plugin, and the plugin then
-      failed to load — a sandboxed iframe loads it from a `blob:` URL, so a relative
-      `import` has no base to resolve against. That part is absolute: **relative ES
-      imports never work in a plugin.** Shipping a sibling file is supported
-      (`manifest.assets` + `loadAsset`, as `builtin-readstat-codec` does), but only
-      codecs can reach it — see [[#238]].
+      **It found a real bug on the way.** The matcher was written as `pattern.js`
+      beside the plugin and the plugin stopped loading — which turned out not to be a
+      rule about plugins but [[#238]], a defect that made every multi-file plugin
+      impossible. With that fixed the matcher lives in `pattern.js` after all, and
+      being two-file is now the regression guard for it.
 
       *Still to do:* a proper tolerance interval (the `tolerance` package is in the
       repo; today the span row is the empirical quantile, labelled as such); a chip
@@ -174,33 +172,6 @@ bottom; they are the project's memory and are not summarised away.
 
       Blocks any club-adoption conversation: an advocate who cannot do his own weekly
       workflow in the tool has nothing to show.
-
-- [ ] **#238 — an analysis cannot load its own declared assets; a codec can.**
-      Found while splitting [[#237]]'s matcher into a sibling file (2026-12-28).
-
-      The plumbing is already general: `manifest.assets` declares extra files and
-      `PluginLoader#resolveAsset(pluginId, name)` resolves them from the plugin's
-      `.ctplugin` bundle or a same-origin sibling of its entry URL (#119).
-      `builtin-readstat-codec` uses it to ship a `.mjs` engine and a `.wasm`, and
-      blob-imports the source it is handed.
-
-      **The doorway is codec-only.** `CodecService#loadAsset` reads
-      `this.#session?.pluginId`, and that session exists only during a codec
-      invocation. An analysis that declares an asset and asks for it gets *"neither
-      declared by the plugin nor a host-vetted shared library"* — the tier that would
-      have found it is skipped, because without a session there is no plugin id to
-      look it up under.
-
-      So "plugins can be multi-file" is true for one of the three extension points and
-      not the other two, which is the kind of asymmetry nobody discovers until they
-      need it. A plugin author splitting an analysis sees a load failure with a message
-      about relative URLs and reasonably concludes the whole idea is unsupported.
-
-      The fix is small — the broker knows which plugin is calling, so an
-      `app.assets.code(name)`-style surface (or passing the caller's id into the
-      existing resolver) would serve analyses and workspaces from the same machinery.
-      Worth doing before an analysis is large enough to need it, not after. Nothing in
-      the repo needs it today: #237 is ~200 lines and single-file is correct for it.
 
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
@@ -2694,6 +2665,46 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#238 — multi-file plugins could never load. FIXED 2026-12-28.** Filed as an
+      asset-API gap; the real defect was worse and simpler.
+
+      **The two halves wanted opposite specifiers.** `collectModuleClosure` accepted
+      only `./name.js` (`flatName` returns null for anything else), and an import map
+      can match only a BARE specifier — `./name.js` is a relative URL, resolving it
+      needs a base, a `blob:` base has an opaque path, and it fails before the map is
+      consulted at all. So the collector demanded the one form the sandbox could never
+      resolve. The feature was built, documented and unit-tested host-side, and had
+      never worked in a browser. Nothing in the repo was multi-file, so nothing noticed.
+
+      `plugin-host.html` asserted the opposite — that the resolver "falls back to
+      comparing the raw specifier against the raw key". There is no such fallback. That
+      comment is why the arrangement looked sound.
+
+      **Measured, not reasoned about** (`spike/importmap-timing.html`, blob-served
+      frames exactly like the real sandbox): `./dep.js` fails whether the map is
+      installed before or after the first module import; bare `dep.js` and `dep` both
+      resolve, in either order. The first hypothesis — that the stdlib import at
+      `plugin-host.html:409` poisoned a later import map — was wrong, and the spike
+      said so in one run.
+
+      **Fix:** `bareSpecifiers()` rewrites `./name.js` to `name.js` in the entry and in
+      every collected module, at both load paths. Authors keep writing `./name.js`,
+      which is what Node, editors and the test suite need — several tests import a
+      plugin's `index.js` directly, and a bare specifier would send Node hunting for an
+      installed package. Only specifier positions are touched; a string literal that
+      reads like a path is left alone, and anything `flatName` rejects stays exactly as
+      written so it still fails loudly.
+
+      **`builtin-sequence` is now genuinely two-file**, and that is the regression
+      guard: the matcher lives in `pattern.js`, so if this breaks again, Sequences &
+      transitions stops loading on every run instead of waiting for someone to try.
+
+      *Still open, and the thing originally filed here:* an analysis still cannot reach
+      its own **declared assets** (`manifest.assets`). `CodecService#loadAsset` reads
+      the plugin id from the live codec session, so only codecs can use that path.
+      Relative imports now cover the ordinary case; declared assets remain the route
+      for bytes (WASM, models) and remain codec-only.
 
 - [x] **#233 — pinned snapshot builds, hosted and self-made. SHIPPED 2026-12-27.**
       `node scripts/make-snapshot.mjs --label "Fall 2026" --out snapshot/2026-fall`.

@@ -15,7 +15,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { parsePattern, matchPattern, spanCoverage } = await import('../plugins/builtin-sequence/index.js');
+const { parsePattern, matchPattern, spanCoverage } = await import('../plugins/builtin-sequence/pattern.js');
 
 /** Build a column-wise event log from compact rows. */
 function log(rows) {
