@@ -1389,29 +1389,41 @@ set of acceptable targets.
 Desktop, Chrome, 16 cores, RTX (Lovelace), WebGPU available, **WebNN absent**
 (`navigator.ml` undefined — so there is no route to an NPU on this machine at all):
 
-| Router | MB | Load | Index | /question | Top-1 | Top-3 |
+| Router | MB | Load | Index | /question | Top-1 (sport/general) | Top-3 |
 |---|---|---|---|---|---|---|
-| Keyword (no model) | — | — | — | 0 ms | 25% | 43% |
-| MiniLM-L6-v2, **WASM** q8 | 22 | 284 ms | 14.0 s | 10 ms | 36% | 64% |
-| MiniLM-L6-v2, **WebGPU** q8 | 22 | 6014 ms | 16.9 s | 110 ms | 36% | 57% |
+| Keyword (no model) | — | — | — | 0 ms | 34% (25% / 41%) | 45% |
+| MiniLM-L6-v2, **WASM** q8 | 22 | 287 ms | 13.8 s | 11 ms | 42% (36% / 47%) | 58% |
+| MiniLM-L6-v2, **WebGPU** q8 | 22 | 6014 ms | 16.9 s | 110 ms | (sport-only set) 36% | 57% |
 
-### Three findings, before any generative model has been tried
+62 questions: 28 sport, 34 general (social science, health, education, economics),
+chosen by COVERAGE of the answer space — 29 of 52 plugins had no question at all, and an
+untested plugin is not merely unmeasured, it is a distractor that can win a question it
+has no business winning. 46 of 52 are covered now, and every target is checked to exist
+in the corpus (a typo in the answer key is a permanent miss for every router at once).
+
+### Four findings, before any generative model has been tried
 
 **WASM beat WebGPU by 20× on load and 9× per query, for identical accuracy.** The same
 result as transcription (#201: 3.9 s WASM against 50.9 s WebGPU) and for the same
 reason — at this size nothing is compute-bound. Default to WASM; treat WebGPU as the
-thing you justify, not the thing you assume.
+thing you justify, not the thing you assume. This also deflates the NPU question: an
+NPU buys throughput, and throughput is not the constraint.
 
 **Build the index at build time, not on the device.** 14 s to embed 134 items is the
-dominant cost and it is the same every run: 134 × 384 floats is a ~100 KB file that
-could ship beside the corpus. Per-question cost is 10 ms, which is free.
+dominant cost and it is identical every run: 134 × 384 floats is a ~100 KB file that
+could ship beside the corpus. Per-question cost is 11 ms, which is free.
 
-**The accuracy is not there yet, and the failure has a shape.** Misses cluster on
-`builtin-performance.*`: it absorbs anything sport-flavoured, because its hints are full
-of "player", "match", "team" and so are the questions. Topical similarity is the wrong
-signal — the sport vocabulary is noise, the statistical intent ("before and after", "how
-spread out", "how long until") is what matters. Dropping boilerplate hints and weighting
-the item's own label moved top-3 from 57% to 64% and top-1 not at all.
+**The embedder beats the keyword control, consistently but not decisively** — +8 points
+top-1, +13 top-3. It earns its 22 MB and does not come close to earning a ship decision.
+
+**The sport half is markedly harder than the general half, for BOTH routers** (embedder
+36% vs 47%; keyword 25% vs 41%). Because it holds for the no-model control too, this is
+not a model limitation — it is the signal. Misses cluster on `builtin-performance.*`,
+which absorbs anything sport-flavoured because its hints and the questions share a
+vocabulary. Topical similarity is the wrong basis: the domain words are noise and the
+statistical intent ("before and after", "how spread out", "how long until") is what
+discriminates. Dropping boilerplate hints and double-weighting each item's own label
+moved top-3 from 57% to 64% on the sport-only set and top-1 not at all.
 
 So the open question is not "is 22 MB enough" but "can anything route on intent rather
 than topic". That is what the generative tier is for, and it is untested — it needs a

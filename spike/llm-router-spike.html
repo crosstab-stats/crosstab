@@ -162,6 +162,52 @@ const QUESTIONS = [
   ['my outcome is a 1-5 rating, not a number', ['builtin-ordinal.ordinal']],
   ['the groups are tiny and the data is skewed', ['builtin-nonparametric.mannWhitney', 'builtin-nonparametric.kruskal']],
   ['rank the teams on several measures at once', ['builtin-performance.profiles', 'builtin-manova.run']],
+
+  // ---------------------------------------------------------------- not sport
+  //
+  // The first 28 were all sport, and that made the headline finding ambiguous: misses
+  // clustered on `builtin-performance.*`, but a question set drawn entirely from one
+  // domain cannot tell "the router matches on topic instead of intent" apart from "every
+  // question really was about sport". These are the control for that.
+  //
+  // Chosen by COVERAGE, not by subject: 29 of 52 plugins had no question pointing at
+  // them, and an untested plugin is not merely unmeasured — it is a distractor that can
+  // win a question it has no business winning. Written here rather than lifted from any
+  // teaching material (see CLAUDE.md), and phrased as a researcher would actually type.
+  ['what share of respondents answered each category', ['builtin-frequencies.run']],
+  ['is the split between men and women different from fifty-fifty', ['builtin-categorical.oneProp', 'builtin-categorical.gof']],
+  ['do two groups differ in the proportion who agreed', ['builtin-categorical.twoProp']],
+  ['test two factors and their interaction on test scores', ['builtin-anova.factorial']],
+  ['compare three teaching methods while controlling for prior attainment', ['builtin-mixedanova.ancova']],
+  ['the same people measured at three time points', ['builtin-anova.repeated', 'builtin-mixedanova.mixedAnova']],
+  ['does income explain the link between education and health', ['builtin-mediation.mediation']],
+  ['does the effect of the programme depend on gender', ['builtin-mediation.moderation']],
+  ['my survey has weights and I need the right standard errors', ['builtin-survey.means', 'builtin-survey.regression']],
+  ['a weighted crosstab of party by region', ['builtin-survey.crosstab']],
+  ['how unequal are these incomes', ['builtin-inequality.inequality']],
+  ['how segregated are these neighbourhoods', ['builtin-inequality.segregation']],
+  ['relative risk of disease in exposed versus unexposed', ['builtin-epi.run']],
+  ['lots of my respondents skipped this question', ['builtin-imputation.run']],
+  ['do these twenty attitude items reduce to a few dimensions', ['builtin-factor.run']],
+  ['confirm the three-factor structure I hypothesised', ['builtin-sem.cfa']],
+  ['are there hidden subgroups in these yes/no items', ['builtin-mixture.lca']],
+  ['do respondents fall into distinct profiles on these scales', ['builtin-mixture.lpa']],
+  ['the policy changed in one state and not another', ['builtin-causal.did']],
+  ['eligibility was decided by a cutoff score', ['builtin-causal.rdd']],
+  ['my treated and untreated groups are not comparable', ['builtin-causal.matching']],
+  ['same countries observed every year for a decade', ['builtin-econometrics.panel']],
+  ['my standard errors are wrong because observations cluster by school', ['builtin-clusterse.run', 'builtin-econometrics.panel']],
+  ['my predictor is endogenous and I have an instrument', ['builtin-econometrics.iv']],
+  ['what is the effect at the average respondent', ['builtin-margins.margins']],
+  ['wages are reported only above a threshold', ['builtin-limdep.tobit']],
+  ['I care about the bottom of the income distribution, not the mean', ['builtin-limdep.quantile']],
+  ['pool the effect sizes from twelve published studies', ['builtin-meta.metaAnalysis']],
+  ['are poor outcomes clustered in neighbouring districts', ['builtin-spatial.autocorrelation']],
+  ['who talks to whom in this organisation', ['builtin-sna.run']],
+  ['my sample is small and I do not trust the normal approximation', ['builtin-bootstrap.run', 'builtin-bootstrap.permutation']],
+  ['how many participants do I need', ['builtin-bootstrap.power']],
+  ['average the responses up to one row per school', ['builtin-aggregate.run']],
+  ['how does the evidence compare for and against the hypothesis', ['builtin-bayesian.bfTTest', 'builtin-bayesian.bfCorr']],
 ];
 
 /** The system prompt the real feature would use. Constrained to CHOOSING, never naming. */
@@ -170,6 +216,10 @@ const SYSTEM = [
   'You are given a numbered list of candidate analyses. Reply with the number of the single best match and nothing else.',
   'Do not explain. Do not invent an analysis that is not on the list. If none fit, reply 0.',
 ].join(' ');
+
+/** Where the sport half ends. Derived from the array rather than written down, so
+ *  adding a question to either block cannot silently mislabel the split. */
+const SPORT_COUNT = QUESTIONS.findIndex(([q]) => q === 'what share of respondents answered each category');
 
 const $ = (s) => document.querySelector(s);
 const log = (m) => { const el = $('#log'); el.textContent = (el.textContent === 'idle' ? '' : `${el.textContent}\n`) + m; el.scrollTop = el.scrollHeight; };
@@ -242,15 +292,35 @@ function keywordRank(question, docs, df, N) {
 
 const hit = (ranked, accepted, n) => ranked.slice(0, n).some((r) => accepted.includes(DOCS[r.i].key));
 
+/**
+ * Scored overall AND split sport / general.
+ *
+ * The split is the point of having both halves. A single percentage over a mixed set
+ * hides the finding that matters: if the sport half scores far worse, the router is
+ * matching on topic (every sport word pulls towards the sport plugin) rather than on
+ * what the question is asking for. One number cannot distinguish that from the set
+ * simply being hard.
+ */
 function scoreRouter(name, rankFor, perMs) {
-  let t1 = 0; let t3 = 0;
+  const tally = { all: [0, 0, 0], sport: [0, 0, 0], general: [0, 0, 0] };
   const misses = [];
   QUESTIONS.forEach(([q, accepted], qi) => {
     const ranked = rankFor(qi);
-    if (hit(ranked, accepted, 1)) t1 += 1; else misses.push(`${q}  →  got ${DOCS[ranked[0]?.i]?.key || '(none)'}`);
-    if (hit(ranked, accepted, 3)) t3 += 1;
+    const g = qi < SPORT_COUNT ? 'sport' : 'general';
+    const one = hit(ranked, accepted, 1);
+    const three = hit(ranked, accepted, 3);
+    for (const k of ['all', g]) {
+      tally[k][0] += one ? 1 : 0;
+      tally[k][1] += three ? 1 : 0;
+      tally[k][2] += 1;
+    }
+    if (!one) misses.push(`[${g}] ${q}  →  got ${DOCS[ranked[0]?.i]?.key || '(none)'}`);
   });
-  return { name, t1, t3, n: QUESTIONS.length, perMs, misses };
+  return {
+    name, perMs, misses,
+    t1: tally.all[0], t3: tally.all[1], n: tally.all[2],
+    split: tally,
+  };
 }
 
 // ---------------------------------------------------------------- transformers
@@ -424,17 +494,18 @@ async function run() {
 function render(rows) {
   const t = document.createElement('table');
   t.innerHTML = '<thead><tr><th>Router</th><th class="num">MB</th><th class="num">Load</th>'
-    + '<th class="num">Index</th><th class="num">Per question</th><th class="num">Top-1</th><th class="num">Top-3</th></tr></thead>';
+    + '<th class="num">Index</th><th class="num">Per question</th><th class="num">Top-1 (sport/general)</th><th class="num">Top-3</th></tr></thead>';
   const tb = document.createElement('tbody');
-  REPORT.push('Router                                 MB    Load     Index    /question  Top-1  Top-3');
+  REPORT.push('Router                                 MB    Load     Index    /question  Top-1 (sport/general)  Top-3');
   for (const r of rows) {
     const tr = document.createElement('tr');
     if (r.failed) {
       tr.innerHTML = `<td>${r.name}</td><td class="num">${r.mb}</td><td colspan="5" class="bad">did not run — ${r.failed}</td>`;
       REPORT.push(`${r.name.padEnd(38)} ${String(r.mb).padStart(5)}  did not run — ${r.failed}`);
     } else {
+      const sp = r.split ? `${pct(r.split.sport[0], r.split.sport[2])} / ${pct(r.split.general[0], r.split.general[2])}` : '—';
       const cells = [r.name, r.mb || '—', r.loadMs ? ms(r.loadMs) : '—', r.indexMs ? ms(r.indexMs) : '—',
-        ms(r.perMs), pct(r.t1, r.n), pct(r.t3, r.n)];
+        ms(r.perMs), `${pct(r.t1, r.n)} (${sp})`, pct(r.t3, r.n)];
       tr.innerHTML = `<td>${cells[0]}</td>` + cells.slice(1).map((c, i) => `<td class="num${i >= 4 ? ' ok' : ''}">${c}</td>`).join('');
       REPORT.push(`${String(cells[0]).padEnd(38)} ${String(cells[1]).padStart(5)} ${String(cells[2]).padStart(8)} `
         + `${String(cells[3]).padStart(8)} ${String(cells[4]).padStart(10)} ${String(cells[5]).padStart(6)} ${String(cells[6]).padStart(6)}`);
