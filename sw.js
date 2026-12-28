@@ -207,6 +207,40 @@ function isRuntimeAsset(url) {
     return false;
   }
 }
+
+/**
+ * The R package INDEX — the one mutable file among the runtime assets (#231).
+ *
+ * Everything else on those hosts is addressed by VERSION: `lme4_2.0-6.tgz` is always
+ * the same bytes, and `webr.r-wasm.org/v0.6.0/…` is always the same build. Cache-first
+ * is exactly right for them, and revalidating 271 package files plus 36 runtime files
+ * would cost a round trip each to learn nothing.
+ *
+ * The index is the exception, and treating it like the rest froze the app solid: WebR
+ * resolves versions against this file, so a cached copy means it never learns a newer
+ * version exists, asks for the old filename, and gets a cache hit — for ever. Proven
+ * by poisoning the cached `PACKAGES.rds` with a sentinel and re-fetching with
+ * `cache: 'reload'`; the sentinel came back, because that directive bypasses the HTTP
+ * cache and not a service worker. `offline.js`'s "Make available offline" was serving
+ * the stale index to itself and re-resolving the versions it already had.
+ *
+ * So this one goes to the network first and falls back to the cache. It is a single
+ * small file, so the cost is one request; and because tarball URLs carry their version,
+ * a fresher index makes new versions MISS the cache by themselves — nothing has to be
+ * evicted or re-downloaded eagerly.
+ *
+ * Same-origin indexes (a vendored `./vendor/webr-packages/` build, or a pinned
+ * snapshot that ships its own) never reach here: this tier is cross-origin only, which
+ * is what keeps an air-gapped or pinned build frozen exactly as intended.
+ */
+function isPackageIndex(url) {
+  try {
+    const { pathname } = new URL(url);
+    return /\/PACKAGES(\.gz|\.rds|\.json)?$/.test(pathname);
+  } catch {
+    return false;
+  }
+}
 // hosts:end
 
 // restore:start — a test seam; needs `markers:start` and `hosts:start` in scope.
@@ -728,8 +762,14 @@ async function handleFetch(r) {
   // pre-fetches unused packages. Either way a cache hit avoids a multi-MB
   // re-download and lets the app run offline.
   if (isGet && !sameOrigin && (offlineEnabled || isRuntimeAsset(r.url))) {
-    const hit = await caches.match(r);
-    if (hit) return hit;
+    // …except the package index, which is the only mutable one. Serving it from cache
+    // is what made R packages un-updatable; see isPackageIndex. Falls through to the
+    // network path below, which already falls back to the cache when that fails — so
+    // an offline or air-gapped run still resolves exactly as before.
+    if (!isPackageIndex(r.url)) {
+      const hit = await caches.match(r);
+      if (hit) return hit;
+    }
   }
 
   // Tier 1 — serve the same-origin app shell cache-first + background revalidate

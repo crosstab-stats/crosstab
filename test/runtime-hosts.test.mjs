@@ -45,6 +45,7 @@ return {
   RUNTIME_HOSTS,
   sanitizeHosts,
   isRuntimeAsset,
+  isPackageIndex,
   announce: (hosts) => { extraRuntimeHosts = sanitizeHosts(hosts); return extraRuntimeHosts; },
 };`)();
 }
@@ -177,4 +178,51 @@ test('the page and the worker agree on the marker prefix', () => {
   assert.ok(inWorker, 'sw.js no longer declares MARKER_PREFIX');
   assert.equal(prefixOf('core/offline.js'), inWorker,
     'the page would count the worker’s bookkeeping keys as cached files');
+});
+
+// =============================================================================
+// What stays FRESH (#231)
+// =============================================================================
+
+test('the package index is recognised, in every spelling WebR might ask for', () => {
+  // R's available.packages() tries .rds, then .gz, then plain. Miss one spelling and
+  // that is the one that stays frozen — which is exactly the bug this fixes, since
+  // the live runtime asks for .rds and the vendored build writes plain.
+  const { isPackageIndex } = loadHostRules();
+  const base = 'https://repo.r-wasm.org/bin/emscripten/contrib/4.6';
+  for (const f of ['PACKAGES', 'PACKAGES.gz', 'PACKAGES.rds']) {
+    assert.ok(isPackageIndex(`${base}/${f}`), `${f} must be treated as mutable`);
+  }
+});
+
+test('NEGATIVE CONTROL: version-stamped assets are NOT the index', () => {
+  // The whole saving is that tarballs and runtimes keep their cache-first path. If
+  // this check were loose, every load would revalidate 271 package files to learn
+  // nothing — their URLs carry the version, so their bytes never change.
+  const { isPackageIndex } = loadHostRules();
+  for (const url of [
+    'https://repo.r-wasm.org/bin/emscripten/contrib/4.6/lme4_2.0-6.tgz',
+    'https://repo.r-wasm.org/bin/emscripten/contrib/4.6/PACKAGES_oldbackup.tgz',
+    'https://webr.r-wasm.org/v0.6.0/webr.mjs',
+    'https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/+esm',
+    'https://example.com/PACKAGES.html',
+  ]) {
+    assert.ok(!isPackageIndex(url), `${url} must stay cache-first`);
+  }
+});
+
+test('the fetch handler exempts the index from the cache-first tier', () => {
+  // The predicate is useless if the tier does not consult it. Read the source: the
+  // cache-first branch for cross-origin runtime assets must be guarded by it.
+  const src = readFileSync('sw.js', 'utf8');
+  // Sliced rather than matched with a regex: the terminator is a closing brace at a
+  // known indent, and spelling that as a pattern means escaping a newline inside a
+  // literal — which this file got wrong once already and which CLAUDE.md lists as a
+  // recurring trap. Indexing is duller and cannot be mis-escaped.
+  const start = src.indexOf('if (isGet && !sameOrigin && (offlineEnabled || isRuntimeAsset(r.url)))');
+  assert.ok(start > 0, 'the cross-origin cache-first tier is still recognisable');
+  const tier = [src.slice(start, src.indexOf('\n  }', start) + 4)];
+  assert.match(tier[0], /if \(!isPackageIndex\(r\.url\)\)/,
+    'the index must be exempt from cache-first, or R packages can never update');
+  assert.match(tier[0], /caches\.match\(r\)/, 'and everything else must still be cache-first');
 });

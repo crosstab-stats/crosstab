@@ -18,6 +18,88 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
+- [ ] **#231 — freshness: immutable stays cached, mutable goes to the network.** The
+      stance agreed 2026-12-27: the hosted site should behave like a web app, latest on
+      every load. It mostly does for a browser tab and does not at all for R packages.
+
+      **The split that makes this cheap.** Runtimes and package tarballs live at
+      VERSION-STAMPED urls — `lme4_2.0-6.tgz` is always the same bytes,
+      `webr.r-wasm.org/v0.6.0/` is always the same build. Revalidating them buys nothing
+      and costs a round trip across 271 package files and 36 runtime files. Only two
+      things are mutable: the app shell, and the `PACKAGES` index. Make those
+      network-first and leave everything version-stamped cache-first — a new package
+      version is a NEW url and misses the cache by itself.
+
+      **Today the index is cache-first, which freezes everything.** Proven by poisoning
+      the cached `PACKAGES.rds` with a sentinel and re-fetching with `cache: 'reload'`:
+      the sentinel came back. `cache: 'reload'` is an HTTP-cache directive and does not
+      bypass a service worker, so `offline.js`'s prefetch serves the stale index to
+      itself, re-resolves the old versions and gets cache hits throughout. Nothing in
+      the app can update an R package.
+
+      **Standalone needs stale-while-revalidate, not network-first.** `sw.js` is
+      explicit that network-first for an installed PWA turns a launch into "tens of
+      seconds" on a cold radio, because the module graph and ~17 plugin files each wait
+      on a failed request. Serve cache, revalidate behind it, surface "restart to
+      finish updating" — which feeds [[#235]].
+
+- [ ] **#232 — prefetch R packages from the launcher, as plugins are selected.** The
+      owner's own testing annoyance: the first click of a menu item stalls while its R
+      packages download. Everything needed is already there — `declaredPackages()`
+      reads `rPackages` off each manifest and `offline.js` already fetches a dependency
+      closure — it just happens on the Make-available-offline button rather than when
+      the user picks plugins.
+
+      Prefetch the closure for the ENABLED set while the launcher is still open, in the
+      background, and report it: "fetching R packages in background" → "fully ready".
+      That turns dead time at first use into time the user was going to spend reading
+      the start screen anyway.
+
+- [ ] **#233 — pinned snapshot builds, hosted and self-made.** Two or so a year once
+      development slows. A snapshot is the app at a commit — which already pins WebR,
+      DuckDB and Arrow via `assets.js` — plus **a frozen copy of the `PACKAGES`
+      index**, which is the actual pinning mechanism: WebR resolves against that file,
+      and a list of version numbers in the repo is for humans and CI, not for the
+      runtime. Verified 2026-12-27 that a plain `PACKAGES` suffices; no `.rds` needed.
+
+      Hosted at a dated url so a teacher with no server and no IT can hand out a link
+      and have every student identical, late joiners included. Institutions can build
+      their own with the same machinery (`vendor-assets.mjs`).
+
+      A pinned build must **resist updates**: Check for updates disabled, and the
+      automatic worker-update reload suppressed too — otherwise a pinned build can
+      still swap itself out from under the course.
+
+      Known exposure: our hosted snapshots rely on r-wasm RETAINING superseded
+      tarballs. True today (`lme4_2.0-1.tgz` still serves from the 4.6 path) and not
+      promised. An institution vendoring its own copy has no such exposure, which is a
+      reason to point serious users there.
+
+- [ ] **#234 — one place that lists every version.** App shell, WebR, DuckDB, Arrow,
+      and every R package: the ones loaded, and the expected versions for enabled
+      plugins that have not pulled theirs yet (readable from the index without
+      installing). **Copyable as text** — for a support request "paste your versions"
+      is the single most useful thing a user can do.
+
+      Earned the hard way: two wrong conclusions in one session came from not being
+      able to read a version, including a dotted version string the browser console
+      redacts as a suspected token.
+
+- [ ] **#235 — an updatedness indicator on the start screen.** Replaces/absorbs the
+      Check for updates button's status line: "fully updated", "restart to finish
+      updating", "fetching R packages in background", "pinned build — updates off".
+      Each state has to correspond to something actually checked; "fully updated"
+      cannot be claimed for R packages without having re-read the index.
+
+- [ ] **#236 — warn when a project is migrated to a newer format.** "This project will
+      not open in older versions of CrossTab." Accepted known risk, recorded rather
+      than engineered around: OPFS is ORIGIN-scoped, not path-scoped, so a pinned build
+      at `/crosstab/2026-fall/` shares projects and DuckDB storage with the live build
+      on the same origin. Judged unlikely to bite in the wild, and a person who really
+      needs two versions at once can run one in a second browser. The warning plus a
+      format-version guard that refuses clearly — rather than failing oddly — is the
+      mitigation.
+
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
       it is a scope question and not a gap.
