@@ -629,26 +629,53 @@ export async function findPattern(app, {
   );
 
   // --- hand it to the rest of the app --------------------------------------
-  await app.data.create({
-    name: 'Pattern occurrences',
-    variables: [
-      { name: 'chain', type: 'string' },
-      { name: 'occurrences', type: 'number' },
-      ...(res.anchors != null ? [{ name: 'opportunities', type: 'number' }] : []),
-      { name: 'events', type: 'number' },
-    ],
-    columns: {
-      chain: chains,
-      occurrences: chains.map((k) => res.perChain.get(k).occurrences),
-      ...(res.anchors != null ? { opportunities: chains.map((k) => res.perChain.get(k).opportunities) } : {}),
-      events: chains.map((k) => res.perChain.get(k).events),
-    },
-  });
-
-  await app.results.appendText(
-    '_One row per chain is now a dataset, so **"does it hold up across matches?"** is an ordinary '
-    + 'analysis from here. A **count mixed model** with chain as the random effect asks whether the '
-    + 'rate is stable across them; **meta-analysis** reports the heterogeneity. Those were never '
-    + 'missing from CrossTab — only the table to ask them of._',
-  );
+  // One row per OPPORTUNITY when the pattern is anchored, per chain when it is not.
+  //
+  // The anchored form is strictly richer — chain is a column, so per-match totals are a
+  // group-by away — and it is the only form that supports the case where the pattern is
+  // standing in for something the log does not record. Emitting both would be two
+  // datasets per run for one question.
+  if (res.anchors != null) {
+    const o = res.opportunities;
+    await app.data.create({
+      name: 'Pattern opportunities',
+      variables: [
+        { name: 'chain', type: 'string' },
+        { name: 'row', type: 'number' },
+        ...(data.time ? [{ name: 'time', type: 'number' }] : []),
+        { name: 'completed', type: 'number' },
+      ],
+      columns: {
+        chain: o.map((x) => x.chain),
+        row: o.map((x) => x.row + 1), // 1-based, to match the data grid
+        ...(data.time ? { time: o.map((x) => x.time) } : {}),
+        completed: o.map((x) => (x.completed ? 1 : 0)),
+      },
+    });
+    await app.results.appendText(
+      `_**One row per opportunity** is now a dataset — ${o.length} of them, with \`completed\` as `
+      + '0 or 1 and the chain beside it. Per-match totals are a group-by away, "does it hold across '
+      + 'matches?" is a **logistic mixed model** with chain as the random effect, and anything else '
+      + 'you know about those moments can be joined on to it._',
+    );
+  } else {
+    await app.data.create({
+      name: 'Pattern occurrences',
+      variables: [
+        { name: 'chain', type: 'string' },
+        { name: 'occurrences', type: 'number' },
+        { name: 'events', type: 'number' },
+      ],
+      columns: {
+        chain: chains,
+        occurrences: chains.map((k) => res.perChain.get(k).occurrences),
+        events: chains.map((k) => res.perChain.get(k).events),
+      },
+    });
+    await app.results.appendText(
+      '_One row per chain is now a dataset, so **"does it hold up across matches?"** is an ordinary '
+      + 'analysis from here. Mark a term with `@` and you get one row per opportunity instead, which '
+      + 'is the more useful shape._',
+    );
+  }
 }

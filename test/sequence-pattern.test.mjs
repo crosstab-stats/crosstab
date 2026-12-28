@@ -219,3 +219,42 @@ test('NEGATIVE CONTROL: the matcher can report nothing', () => {
   assert.equal(run('clearance > pass', data).matches.length, 0, 'the right events in the wrong order');
   assert.equal(run('pass[team=us]{2}', data).matches.length, 0, 'the right events for the wrong team');
 });
+
+// =============================================================================
+// One row per opportunity — the shape a proxy measure needs
+// =============================================================================
+
+test('every anchor occurrence is recorded individually, completed or not', () => {
+  // The count answers "how often"; the rows answer "which ones". That matters most
+  // when the pattern stands in for something the log does not record — if a duel is
+  // logged but not its outcome, "a shot followed within 8s" is MEASURING the outcome,
+  // and a measurement has to be checkable against something else.
+  const data = log([
+    ['duel', 0, 'us', 'A'], ['shot', 2, 'opp', null],
+    ['duel', 50, 'us', 'B'], ['clearance', 52, 'us', 'C'],
+    ['duel', 90, 'us', 'A'], ['shot', 120, 'opp', null],
+  ]);
+  const r = run('duel@[player in A,B] >> shot within 8s', data);
+  assert.equal(r.opportunities.length, 3, 'all three duels, not just the one that completed');
+  assert.deepEqual(r.opportunities.map((o) => o.completed), [true, false, false]);
+  assert.deepEqual(r.opportunities.map((o) => o.time), [0, 50, 90]);
+  assert.equal(r.opportunities.filter((o) => o.completed).length, r.matches.length);
+});
+
+test('opportunities carry their chain, so per-match totals are derivable', () => {
+  const data = log([
+    ['duel', 0, 'us', 'A', 'm1'], ['shot', 2, 'opp', null, 'm1'],
+    ['duel', 0, 'us', 'A', 'm2'], ['clearance', 2, 'us', 'B', 'm2'],
+  ]);
+  const r = run('duel@ >> shot within 8s', data);
+  assert.deepEqual(r.opportunities.map((o) => [o.chain, o.completed]), [['m1', true], ['m2', false]]);
+});
+
+test('NEGATIVE CONTROL: no anchor means no opportunity rows to misread', () => {
+  // Without `@` there is no denominator, so there is nothing to emit one row per. An
+  // empty list is the honest answer; inventing rows from the matches would quietly
+  // redefine the denominator as "times it worked", which is the one number that
+  // cannot be a denominator.
+  const data = log([['duel', 0, 'us', 'A'], ['shot', 2, 'opp', null]]);
+  assert.deepEqual(run('duel >> shot', data).opportunities, []);
+});

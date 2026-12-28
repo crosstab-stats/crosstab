@@ -165,6 +165,27 @@ bottom; they are the project's memory and are not summarised away.
       impossible. With that fixed the matcher lives in `pattern.js` after all, and
       being two-file is now the regression guard for it.
 
+      **Why the pattern exists at all, from him (2026-12-28):** *"the sequence is only
+      necessary bc we only know that there was a duel or a defensive tap challenge … we
+      do not know from the data the won/lost outcome."* The pattern is not his question
+      — it is a **substitute for a variable his log does not contain.** "A shot followed
+      within 8 s" is being used to MEASURE whether the duel was lost.
+
+      That changes what the 8-second window is. It is not a parameter being tuned for
+      precision, it is the measuring instrument, which is why squeezing and expanding it
+      matters to him as much as it does. It also means the honest name for the output is
+      "duels followed by a shot", never "duels lost" — the tool cannot know the
+      difference and must not imply one.
+
+      It also makes the denominator work: duels ARE recorded, so opportunities are
+      observable even though outcomes are not, and `@` gives exactly the share he wants.
+
+      **So the analysis now emits one row per OPPORTUNITY, not per chain** — chain, row,
+      time and `completed` 0/1. A count cannot be checked against anything; rows can.
+      Hand-code the outcome for a sample of duels and the proxy's accuracy becomes an
+      ordinary crosstab; and "does it hold across matches" becomes a logistic mixed
+      model with chain as the random effect.
+
       *Still to do:* a proper tolerance interval (the `tolerance` package is in the
       repo; today the span row is the empirical quantile, labelled as such); a chip
       builder for the pattern box like Compute has; and the sweep that reports where

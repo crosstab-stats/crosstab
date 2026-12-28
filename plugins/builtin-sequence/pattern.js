@@ -272,6 +272,7 @@ export function matchPattern(pattern, data) {
 
   const matches = [];
   const perChain = new Map();
+  const opportunities = [];
   let anchors = 0;
 
   for (const [key, rows] of byChain) {
@@ -294,17 +295,44 @@ export function matchPattern(pattern, data) {
       occ += 1;
       pos = end; // non-overlapping
     }
-    // Opportunities: every event matching the anchor term on its own.
+    // Opportunities: every event matching the anchor term on its own — recorded
+    // INDIVIDUALLY, not just counted.
+    //
+    // The count answers "how often"; the rows answer "which ones", and that is the
+    // difference between a summary and a dataset. It matters most when the pattern is
+    // standing in for something unobserved: if a log records that a duel happened but
+    // not who won it, then "a shot followed within 8 s" is being used to MEASURE the
+    // outcome, and a measurement has to be checkable against something. One row per
+    // opportunity can be joined to whatever else is known about that moment; a total
+    // per match cannot.
     let opp = 0;
     if (anchor >= 0) {
       const a = terms[anchor];
-      for (const i of rows) if (termMatches(a, i, ev)) opp += 1;
+      const inMatch = new Set();
+      for (const m of matches) if (m.chain === key) for (const i of m.events) inMatch.add(i);
+      for (const i of rows) {
+        if (!termMatches(a, i, ev)) continue;
+        opp += 1;
+        opportunities.push({
+          chain: key,
+          row: i,
+          time: ev.time ? Number(ev.time[i]) : null,
+          // Part of a completed occurrence. Read as "the pattern finished from here",
+          // which for a repeated anchor term is the honest claim — the event took part
+          // in a match, not necessarily at the anchor's own position in it.
+          completed: inMatch.has(i),
+        });
+      }
       anchors += opp;
     }
     perChain.set(key, { occurrences: occ, opportunities: anchor >= 0 ? opp : null, events: rows.length });
   }
 
-  return { matches, perChain, anchors: anchor >= 0 ? anchors : null, chains: byChain.size };
+  return {
+    matches, perChain, opportunities,
+    anchors: anchor >= 0 ? anchors : null,
+    chains: byChain.size,
+  };
 }
 
 /**
