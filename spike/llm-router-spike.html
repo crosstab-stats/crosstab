@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CrossTab — on-device router spike</title>
+<!--
+  Can a model small enough to run on a phone route a plain-English question to the right
+  CrossTab analysis?
+
+  ## Why this exists rather than a guess
+
+  The transcription work (#201) is the precedent and the warning: quick probes said
+  WebGPU would win and the real measurement said the opposite — WASM q8 was ready in
+  3.9 s against 50.9 s, because the cost was loading weights, not running them. Model
+  sizes are the same story. Before measuring, the estimates used here were "0.5B at q4
+  is about 350 MB"; the actual file is 460 MB, and `q4` turns out to be LARGER than
+  `int8` for several of these. Nothing below is estimated.
+
+  ## What it measures, and the one number that decides the feature
+
+  Three routers over the SAME corpus and the same questions:
+
+    1. KEYWORD      — no model at all, plain token overlap. The control.
+    2. EMBEDDER     — ~22 MB, semantic similarity.
+    3. GENERATIVE   — 260 MB–1.1 GB, picks from the embedder's shortlist.
+
+  Accuracy is the number that decides this, not latency. If the keyword baseline is
+  close to the embedder, no model is earning its download; if the embedder is close to
+  the 0.5B, the 0.5B is not earning its 460 MB. Latency and load time only matter for
+  whichever of the three is accurate enough to ship.
+
+  The generative stage picks from a NUMBERED SHORTLIST rather than generating a name.
+  That is how the real feature would work too — it makes a hallucinated analysis
+  structurally impossible — and it is also what gives a small model a chance.
+
+  ## The corpus is real
+
+  `llm-corpus.json` is generated from the actual manifests by
+  `scripts/build-llm-corpus.mjs`: 67 plugins, 134 menu items, their input labels and
+  hints, 262 how-to topic titles, 670 keywords. The hints were written for users and
+  happen to be the best routing signal in the repo.
+
+  Run it on a desktop, a phone and a tablet; the numbers differ enough that only one of
+  them is an answer. Copy the report at the end.
+-->
+<style>
+  :root { color-scheme: light dark; --ink:#1b2430; --dim:#5d6b7a; --line:#d7dee6; --ok:#1a7f4b; --bad:#b03030; --bg:#fff; --panel:#f6f8fa; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e8eef5; --dim:#9fb0c0; --line:#2c3a49; --ok:#6fd49b; --bad:#ff9b9b; --bg:#141a21; --panel:#1b232c; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); -webkit-text-size-adjust:100%; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:22px 0 8px; }
+  p.sub { color:var(--dim); margin:0 0 16px; }
+  fieldset { border:1px solid var(--line); border-radius:8px; margin:0 0 14px; padding:10px 12px; }
+  legend { font-weight:600; padding:0 6px; }
+  label { display:block; padding:3px 0; }
+  select, button { font:inherit; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:var(--panel); color:inherit; }
+  button.go { background:#2f6f9f; border-color:#2f6f9f; color:#fff; font-weight:600; padding:11px 18px; }
+  button:disabled { opacity:.55; }
+  pre { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:12.5px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th,td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { color:var(--dim); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .size { color:var(--dim); font-size:12.5px; }
+  #log { max-height:30vh; }
+</style>
+</head>
+<body>
+<h1>On-device router spike</h1>
+<p class="sub">Can a phone-sized model send &ldquo;how do I see if the player improved in passing&rdquo; to the right analysis? Accuracy decides it; timings only matter for whichever one is accurate.</p>
+
+<fieldset><legend>1 &middot; This device</legend><pre id="caps">probing…</pre></fieldset>
+
+<fieldset>
+  <legend>2 &middot; What to run</legend>
+  <label><input type="checkbox" id="m-keyword" checked disabled> Keyword baseline <span class="size">— no download, no model. The control.</span></label>
+  <div id="models"></div>
+  <p class="size" style="margin:10px 0 0">Sizes are the real file sizes, read from Hugging Face. Downloads are cached by the browser, so a second run is load-from-disk.</p>
+</fieldset>
+
+<fieldset>
+  <legend>3 &middot; Backend</legend>
+  <label>Device <select id="device"></select></label>
+  <label>Quantisation <select id="dtype">
+    <option value="auto">auto (per model default below)</option>
+    <option value="q8">q8 / int8 — smallest, CPU-friendly</option>
+    <option value="q4f16">q4f16 — smallest for generative; needs fp16</option>
+    <option value="q4">q4</option>
+    <option value="fp16">fp16</option>
+  </select></label>
+</fieldset>
+
+<p><button class="go" id="run">Run the benchmark</button>
+   <button id="copy" disabled>Copy report</button></p>
+
+<h2>Progress</h2>
+<pre id="log">idle</pre>
+
+<h2>Results</h2>
+<div id="results"><p class="sub">Nothing yet.</p></div>
+
+<script type="module">
+import { mlBackends, mlBackendLines } from '../core/ml-backends.js';
+
+const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1';
+
+/**
+ * The models on offer, with REAL sizes (read from the Hugging Face API, not estimated).
+ * `q4` is larger than `int8` for several of these, which is the sort of thing an
+ * estimate gets backwards.
+ */
+const MODELS = [
+  { id: 'Xenova/all-MiniLM-L6-v2', kind: 'embed', mb: 22, dtype: 'q8', on: true,
+    note: 'the whole Tier-1 proposal — a third of the whisper model already shipped' },
+  { id: 'HuggingFaceTB/SmolLM2-360M-Instruct', kind: 'gen', mb: 260, dtype: 'q4f16', on: false,
+    note: 'smallest instruct model worth trying' },
+  { id: 'onnx-community/Qwen2.5-0.5B-Instruct', kind: 'gen', mb: 461, dtype: 'q4f16', on: false,
+    note: 'the usual floor for reliable structured output' },
+  { id: 'onnx-community/Qwen2.5-1.5B-Instruct', kind: 'gen', mb: 1165, dtype: 'q4f16', on: false,
+    note: 'desktop only — will very likely fail on a phone, which is itself a result' },
+];
+
+/**
+ * Questions in the words a coach or student would use, each with the set of answers that
+ * would count as right.
+ *
+ * A SET, not one answer, and that is deliberate: "did the player improve" is legitimately
+ * either a change-between-assessments or a trend, and scoring a defensible alternative as
+ * wrong would understate every router equally but make the ceiling meaningless. Each
+ * target below was checked against the generated corpus — a typo here silently becomes a
+ * failed question for every model at once.
+ */
+const QUESTIONS = [
+  ['how do I see if the player improved in passing', ['builtin-performance.change', 'builtin-plots.trends', 'builtin-changepoint.segmented']],
+  ['is the difference between our home and away scores real', ['builtin-compare.independent']],
+  ['compare the same players before and after the training block', ['builtin-compare.paired', 'builtin-plots.beforeAfter']],
+  ['how often does a turnover lead to a shot', ['builtin-sequence.transitions']],
+  ['how predictable is our attacking play', ['builtin-sequence.entropy']],
+  ['did our pressing drop off partway through the match', ['builtin-changepoint.segmented', 'builtin-performance.eventRate']],
+  ['do two analysts agree when they code the same clips', ['builtin-agreement.run', 'builtin-agreement.fromCodings']],
+  ['how consistent are my raters scores on the rubric', ['builtin-agreement.icc', 'builtin-reliability.run']],
+  ['which players group into similar playing styles', ['builtin-cluster.kmeans', 'builtin-cluster.hierarchical']],
+  ['model the number of shots per match', ['builtin-countmodels.poisson', 'builtin-countmodels.negbin']],
+  ['my shot counts are far more spread out than poisson expects', ['builtin-countmodels.negbin']],
+  ['does playing at home change the odds of winning', ['builtin-logistic.run']],
+  ['players are nested within teams and I need to account for that', ['builtin-multilevel.linear']],
+  ['how long until a player returns from injury', ['builtin-survival.kaplanMeier']],
+  ['what percentage of passes were completed, split by position', ['builtin-crosstabs.run']],
+  ['just give me means and standard deviations', ['builtin-descriptives.run']],
+  ['is this variable normally distributed', ['builtin-assumptions.normality']],
+  ['chart possession across the season', ['builtin-plots.trends', 'builtin-plots.line']],
+  ['show the spread of sprint distances by position', ['builtin-plots.boxplot', 'builtin-plots.violin']],
+  ['which words come up most in the coaches notes', ['builtin-textanalytics.wordFrequency']],
+  ['forecast next months training load', ['builtin-timeseries.arima']],
+  ['is there a seasonal pattern in our results', ['builtin-timeseries.decompose']],
+  ['one athlete, baseline then intervention, repeated', ['builtin-sced.run', 'builtin-sced.graph']],
+  ['is sprint speed related to jump height', ['builtin-correlation.run']],
+  ['predict distance covered from age and position', ['builtin-regression.run']],
+  ['my outcome is a 1-5 rating, not a number', ['builtin-ordinal.ordinal']],
+  ['the groups are tiny and the data is skewed', ['builtin-nonparametric.mannWhitney', 'builtin-nonparametric.kruskal']],
+  ['rank the teams on several measures at once', ['builtin-performance.profiles', 'builtin-manova.run']],
+];
+
+/** The system prompt the real feature would use. Constrained to CHOOSING, never naming. */
+const SYSTEM = [
+  'You route questions to statistical analyses in CrossTab.',
+  'You are given a numbered list of candidate analyses. Reply with the number of the single best match and nothing else.',
+  'Do not explain. Do not invent an analysis that is not on the list. If none fit, reply 0.',
+].join(' ');
+
+const $ = (s) => document.querySelector(s);
+const log = (m) => { const el = $('#log'); el.textContent = (el.textContent === 'idle' ? '' : `${el.textContent}\n`) + m; el.scrollTop = el.scrollHeight; };
+const ms = (n) => (n >= 10000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '—');
+
+let CORPUS = null;
+let DOCS = [];
+const REPORT = [];
+
+// ---------------------------------------------------------------- the corpus
+
+/**
+ * One searchable document per menu item.
+ *
+ * Everything a router could legitimately see, flattened: plugin name, category, the
+ * item's own label, its input labels and hints, and the plugin's keywords and topic
+ * titles. The hints carry most of the signal and none of them were written for this.
+ */
+/**
+ * Hints that say nothing about what an analysis is FOR.
+ *
+ * "Tick the chart you want beside the tables" appears under most menu items, so it
+ * contributes no discrimination and real noise — it drags every document slightly
+ * towards every question. Dropped by prefix rather than by an exact list because the
+ * wording varies ("…beside the table", "…beside the tables").
+ */
+const BOILERPLATE = [/^tick the chart/i, /^tick the charts/i, /^leave blank/i, /^optional\b/i];
+
+function buildDocs(corpus) {
+  const out = [];
+  for (const p of corpus.plugins) {
+    for (const m of p.menu) {
+      const hints = m.hints.filter((h) => !BOILERPLATE.some((re) => re.test(h)));
+      out.push({
+        key: `${p.id}.${m.run}`,
+        label: `${p.name} → ${m.label}`,
+        // The item's own label twice. It is the one phrase written to say what this
+        // analysis IS, and it is one line against a paragraph of hints — without the
+        // repetition it is outvoted by its own help text.
+        text: [m.label, m.label, p.name, p.category, ...hints, ...p.keywords, ...p.topics].join(' . '),
+      });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- router 1: keyword
+
+const STOP = new Set('a an the is are was were do does did how i my we our you your to of in on for with and or if it that this what which when who whats theres im ive get give show me not no over across by at from than then there their them these those'.split(' '));
+const toks = (s) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
+
+/** Plain TF-IDF-ish overlap. The control: if a model cannot beat this, it is not earning
+ *  its download, and that is the most useful possible outcome of this spike. */
+function keywordRank(question, docs, df, N) {
+  const q = toks(question);
+  return docs.map((d, i) => {
+    let score = 0;
+    for (const t of new Set(q)) {
+      if (!d.tf.has(t)) continue;
+      const idf = Math.log(1 + N / (1 + (df.get(t) || 0)));
+      score += idf * (1 + Math.log(d.tf.get(t)));
+    }
+    return { i, score };
+  }).sort((a, b) => b.score - a.score);
+}
+
+// ---------------------------------------------------------------- scoring
+
+const hit = (ranked, accepted, n) => ranked.slice(0, n).some((r) => accepted.includes(DOCS[r.i].key));
+
+function scoreRouter(name, rankFor, perMs) {
+  let t1 = 0; let t3 = 0;
+  const misses = [];
+  QUESTIONS.forEach(([q, accepted], qi) => {
+    const ranked = rankFor(qi);
+    if (hit(ranked, accepted, 1)) t1 += 1; else misses.push(`${q}  →  got ${DOCS[ranked[0]?.i]?.key || '(none)'}`);
+    if (hit(ranked, accepted, 3)) t3 += 1;
+  });
+  return { name, t1, t3, n: QUESTIONS.length, perMs, misses };
+}
+
+// ---------------------------------------------------------------- transformers
+
+let TF = null;
+async function transformers() {
+  if (!TF) {
+    const t0 = performance.now();
+    TF = await import(/* @vite-ignore */ TRANSFORMERS);
+    TF.env.allowLocalModels = false;
+    log(`transformers.js loaded in ${ms(performance.now() - t0)}`);
+  }
+  return TF;
+}
+
+/** Load a pipeline, timing it, and report download progress so a phone on a slow link
+ *  shows something other than a frozen page. */
+async function loadPipe(task, id, device, dtype) {
+  const t = await transformers();
+  const t0 = performance.now();
+  let lastPct = -1;
+  const pipe = await t.pipeline(task, id, {
+    device,
+    dtype,
+    progress_callback: (p) => {
+      if (p.status !== 'progress' || !p.total) return;
+      const n = Math.round((100 * p.loaded) / p.total);
+      if (n >= lastPct + 25) { lastPct = n; log(`  ${id}: ${n}%`); }
+    },
+  });
+  return { pipe, loadMs: performance.now() - t0 };
+}
+
+// ---------------------------------------------------------------- the run
+
+async function run() {
+  $('#run').disabled = true;
+  $('#results').innerHTML = '';
+  REPORT.length = 0;
+  const device = $('#device').value;
+  const dtypeSel = $('#dtype').value;
+
+  REPORT.push('CrossTab on-device router spike');
+  REPORT.push(`Run: device=${device} dtype=${dtypeSel}`);
+  REPORT.push(`UA: ${navigator.userAgent}`);
+  REPORT.push('');
+  REPORT.push(...$('#caps').textContent.split('\n').map((l) => `  ${l}`));
+  REPORT.push('');
+  REPORT.push(`Corpus: ${CORPUS.counts.plugins} plugins, ${DOCS.length} menu items, `
+    + `${CORPUS.counts.topics} topics, ${CORPUS.counts.keywords} keywords`);
+  REPORT.push(`Questions: ${QUESTIONS.length}`);
+  REPORT.push('');
+
+  const rows = [];
+
+  // --- 1. keyword control -------------------------------------------------
+  log('keyword baseline…');
+  const df = new Map();
+  for (const d of DOCS) {
+    d.tf = new Map();
+    for (const t of toks(d.text)) d.tf.set(t, (d.tf.get(t) || 0) + 1);
+    for (const t of new Set(d.tf.keys())) df.set(t, (df.get(t) || 0) + 1);
+  }
+  const kwTimes = [];
+  const kwRanked = QUESTIONS.map(([q]) => {
+    const t0 = performance.now();
+    const r = keywordRank(q, DOCS, df, DOCS.length);
+    kwTimes.push(performance.now() - t0);
+    return r;
+  });
+  const kw = scoreRouter('Keyword (no model)', (i) => kwRanked[i], median(kwTimes));
+  kw.loadMs = 0; kw.mb = 0;
+  rows.push(kw);
+  log(`  top-1 ${pct(kw.t1, kw.n)}, top-3 ${pct(kw.t3, kw.n)}`);
+
+  // --- 2. embedder --------------------------------------------------------
+  let embRanked = null;
+  for (const m of MODELS.filter((x) => x.kind === 'embed' && $(`#chk-${CSS.escape(x.id)}`).checked)) {
+    try {
+      log(`loading ${m.id}…`);
+      const dtype = dtypeSel === 'auto' ? m.dtype : dtypeSel;
+      const { pipe, loadMs } = await loadPipe('feature-extraction', m.id, device, dtype);
+      log(`  loaded in ${ms(loadMs)} — embedding ${DOCS.length} items`);
+
+      const ti = performance.now();
+      const docEmb = await pipe(DOCS.map((d) => d.text), { pooling: 'mean', normalize: true });
+      const indexMs = performance.now() - ti;
+      const dim = docEmb.dims[1];
+      const DE = docEmb.data;
+      log(`  index built in ${ms(indexMs)} (${Math.round(DOCS.length / (indexMs / 1000))} items/s)`);
+
+      const times = [];
+      const ranked = [];
+      for (const [q] of QUESTIONS) {
+        const t0 = performance.now();
+        const qe = await pipe(q, { pooling: 'mean', normalize: true });
+        const scores = [];
+        for (let i = 0; i < DOCS.length; i += 1) {
+          let s = 0;
+          for (let k = 0; k < dim; k += 1) s += qe.data[k] * DE[i * dim + k];
+          scores.push({ i, score: s });
+        }
+        scores.sort((a, b) => b.score - a.score);
+        times.push(performance.now() - t0);
+        ranked.push(scores);
+      }
+      embRanked = ranked;
+      const r = scoreRouter(`Embedder ${m.id.split('/')[1]}`, (i) => ranked[i], median(times));
+      r.loadMs = loadMs; r.indexMs = indexMs; r.mb = m.mb; r.dtype = dtype;
+      rows.push(r);
+      log(`  top-1 ${pct(r.t1, r.n)}, top-3 ${pct(r.t3, r.n)}, median ${ms(r.perMs)}/question`);
+    } catch (e) {
+      log(`  FAILED: ${e.message}`);
+      rows.push({ name: `Embedder ${m.id.split('/')[1]}`, failed: String(e.message).slice(0, 160), mb: m.mb });
+    }
+  }
+
+  // --- 3. generative, over the embedder's shortlist ------------------------
+  const gens = MODELS.filter((x) => x.kind === 'gen' && $(`#chk-${CSS.escape(x.id)}`).checked);
+  if (gens.length && !embRanked) {
+    log('generative stage skipped: it picks from the embedder shortlist, and the embedder did not run.');
+  }
+  for (const m of gens) {
+    if (!embRanked) break;
+    try {
+      log(`loading ${m.id} (${m.mb} MB)…`);
+      const dtype = dtypeSel === 'auto' ? m.dtype : dtypeSel;
+      const { pipe, loadMs } = await loadPipe('text-generation', m.id, device, dtype);
+      log(`  loaded in ${ms(loadMs)}`);
+
+      const times = [];
+      const ranked = [];
+      for (let qi = 0; qi < QUESTIONS.length; qi += 1) {
+        const [q] = QUESTIONS[qi];
+        const short = embRanked[qi].slice(0, 8).map((r) => DOCS[r.i]);
+        const list = short.map((d, k) => `${k + 1}. ${d.label}`).join('\n');
+        const t0 = performance.now();
+        const out = await pipe(
+          [{ role: 'system', content: SYSTEM },
+            { role: 'user', content: `Question: ${q}\n\nCandidates:\n${list}\n\nNumber:` }],
+          { max_new_tokens: 4, do_sample: false, return_full_text: false },
+        );
+        times.push(performance.now() - t0);
+        const text = out?.[0]?.generated_text;
+        const pick = parseInt(String(typeof text === 'string' ? text : text?.at?.(-1)?.content || '').match(/\d+/)?.[0] || '0', 10);
+        // Re-rank so the model's pick leads; the rest keep the embedder's order. A refusal
+        // (0) or a number off the end leaves the shortlist untouched, which scores the
+        // model as "added nothing" rather than crashing the run.
+        const chosen = short[pick - 1];
+        ranked.push(chosen
+          ? [{ i: DOCS.indexOf(chosen) }, ...embRanked[qi].filter((r) => DOCS[r.i] !== chosen)]
+          : embRanked[qi]);
+      }
+      const r = scoreRouter(`+ ${m.id.split('/')[1]}`, (i) => ranked[i], median(times));
+      r.loadMs = loadMs; r.mb = m.mb; r.dtype = dtype;
+      rows.push(r);
+      log(`  top-1 ${pct(r.t1, r.n)}, median ${ms(r.perMs)}/question`);
+    } catch (e) {
+      // An out-of-memory on a phone is a RESULT, not a crash. Record and carry on.
+      log(`  FAILED: ${e.message}`);
+      rows.push({ name: `+ ${m.id.split('/')[1]}`, failed: String(e.message).slice(0, 160), mb: m.mb });
+    }
+  }
+
+  render(rows);
+  $('#run').disabled = false;
+  $('#copy').disabled = false;
+  log('done.');
+}
+
+function render(rows) {
+  const t = document.createElement('table');
+  t.innerHTML = '<thead><tr><th>Router</th><th class="num">MB</th><th class="num">Load</th>'
+    + '<th class="num">Index</th><th class="num">Per question</th><th class="num">Top-1</th><th class="num">Top-3</th></tr></thead>';
+  const tb = document.createElement('tbody');
+  REPORT.push('Router                                 MB    Load     Index    /question  Top-1  Top-3');
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    if (r.failed) {
+      tr.innerHTML = `<td>${r.name}</td><td class="num">${r.mb}</td><td colspan="5" class="bad">did not run — ${r.failed}</td>`;
+      REPORT.push(`${r.name.padEnd(38)} ${String(r.mb).padStart(5)}  did not run — ${r.failed}`);
+    } else {
+      const cells = [r.name, r.mb || '—', r.loadMs ? ms(r.loadMs) : '—', r.indexMs ? ms(r.indexMs) : '—',
+        ms(r.perMs), pct(r.t1, r.n), pct(r.t3, r.n)];
+      tr.innerHTML = `<td>${cells[0]}</td>` + cells.slice(1).map((c, i) => `<td class="num${i >= 4 ? ' ok' : ''}">${c}</td>`).join('');
+      REPORT.push(`${String(cells[0]).padEnd(38)} ${String(cells[1]).padStart(5)} ${String(cells[2]).padStart(8)} `
+        + `${String(cells[3]).padStart(8)} ${String(cells[4]).padStart(10)} ${String(cells[5]).padStart(6)} ${String(cells[6]).padStart(6)}`);
+    }
+    tb.append(tr);
+  }
+  t.append(tb);
+  $('#results').append(t);
+
+  // The misses matter more than the percentage — they say whether the failures are
+  // near-misses a confirmation dialog would absorb, or nonsense.
+  for (const r of rows) {
+    if (!r.misses?.length) continue;
+    REPORT.push('');
+    REPORT.push(`${r.name} — top-1 misses:`);
+    for (const m of r.misses) REPORT.push(`  ${m}`);
+  }
+  const h = document.createElement('h2');
+  h.textContent = 'Report (copy this)';
+  const pre = document.createElement('pre');
+  pre.textContent = REPORT.join('\n');
+  $('#results').append(h, pre);
+}
+
+// ---------------------------------------------------------------- boot
+
+(async () => {
+  const b = await mlBackends();
+  $('#caps').textContent = mlBackendLines(b).join('\n');
+
+  const dev = $('#device');
+  for (const [v, label] of [['wasm', 'wasm (CPU)'], ['webgpu', 'webgpu (GPU)'], ['webnn-npu', 'webnn-npu (NPU)'], ['webnn-gpu', 'webnn-gpu']]) {
+    const o = new Option(label, v);
+    // Offered but marked, rather than hidden: "this device cannot" is a finding.
+    if (v === 'webgpu' && !b.webgpu.available) o.textContent += ' — not available here';
+    if (v.startsWith('webnn') && b.webnn.devices?.[v.split('-')[1]] !== 'available') o.textContent += ' — not available here';
+    dev.append(o);
+  }
+  dev.value = b.webgpu.available ? 'webgpu' : 'wasm';
+
+  const box = $('#models');
+  for (const m of MODELS) {
+    const id = `chk-${m.id}`;
+    const l = document.createElement('label');
+    l.innerHTML = `<input type="checkbox" id="${id}" ${m.on ? 'checked' : ''}> ${m.id} `
+      + `<span class="size">— ${m.mb} MB ${m.kind === 'embed' ? 'embedder' : 'generative'}, ${m.note}</span>`;
+    box.append(l);
+  }
+
+  CORPUS = await (await fetch('llm-corpus.json')).json();
+  DOCS = buildDocs(CORPUS);
+  log(`corpus: ${CORPUS.counts.plugins} plugins, ${DOCS.length} routable menu items, ${QUESTIONS.length} questions`);
+
+  $('#run').addEventListener('click', () => { run().catch((e) => { log(`ERROR: ${e.message}`); $('#run').disabled = false; }); });
+  $('#copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(REPORT.join('\n')); $('#copy').textContent = 'Copied'; }
+    catch { const r = document.createRange(); r.selectNodeContents($('#results').querySelector('pre')); getSelection().removeAllRanges(); getSelection().addRange(r); $('#copy').textContent = 'Selected — ⌘/Ctrl+C'; }
+  });
+})();
+</script>
+</body>
+</html>

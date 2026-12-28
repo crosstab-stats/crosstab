@@ -273,3 +273,48 @@ test('the announcement is wired to that predicate, and to NEWER not merely diffe
   assert.match(block, /now > served/, 'strictly newer');
   assert.ok(!/now !== served/.test(block), 'the any-difference test must be gone');
 });
+
+// =============================================================================
+// A page that is not the app must resolve to itself
+// =============================================================================
+
+test('any .html other than the entry point is its own document', () => {
+  // The shell fallback answers in-app navigations from cache. It was catching real
+  // pages: with the app installed, opening spike/llm-router-spike.html served
+  // CrossTab. Anyone with the PWA on their phone got that from any such link.
+  const src = readFileSync('sw.js', 'utf8');
+  const isOwn = new Function(`${src.match(/const STANDALONE_DOCS[\s\S]*?\n}\n/)[0]}
+${src.match(/function isOwnDocument[\s\S]*?\n}\n/)[0]}
+return isOwnDocument;`)();
+  for (const url of [
+    'https://example.edu/crosstab/spike/llm-router-spike.html',
+    'https://example.edu/crosstab/oauth-callback.html',
+    'https://example.edu/crosstab/plugin-host.html',
+    'https://example.edu/testing.html',
+  ]) assert.equal(isOwn(url), true, url);
+});
+
+test('NEGATIVE CONTROL: in-app URLs still boot from the shell', () => {
+  // The whole point of the fallback. Break this and an installed app stops opening
+  // offline, which is a far worse bug than the one above.
+  const src = readFileSync('sw.js', 'utf8');
+  const isOwn = new Function(`${src.match(/const STANDALONE_DOCS[\s\S]*?\n}\n/)[0]}
+${src.match(/function isOwnDocument[\s\S]*?\n}\n/)[0]}
+return isOwnDocument;`)();
+  for (const url of [
+    'https://example.edu/crosstab/',
+    'https://example.edu/crosstab/index.html',
+    'https://example.edu/crosstab/?launch=demo-quant',
+    'https://example.edu/crosstab/index.html?launch=demo-qual',
+  ]) assert.equal(isOwn(url), false, url);
+});
+
+test('the two predicates stay separate', () => {
+  // isStandaloneDoc also decides the cache key (ignoreSearch) and whether a response is
+  // withheld from the cache because its query carries a sign-in code. Folding the
+  // broader rule into it would change both for pages that need neither.
+  const src = readFileSync('sw.js', 'utf8');
+  assert.match(src, /caches\.match\(r, isStandaloneDoc\(r\.url\)/, 'cache key still uses the narrow one');
+  assert.match(src, /isOauthReturn = isStandaloneDoc\(r\.url\)/, 'so does the oauth guard');
+  assert.match(src, /&& !isOwnDocument\(r\.url\)/, 'only the navigation rule uses the broad one');
+});

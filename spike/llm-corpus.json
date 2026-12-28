@@ -1,0 +1,3738 @@
+{
+ "generatedFrom": "plugins/*/index.js",
+ "counts": {
+  "plugins": 67,
+  "menuItems": 134,
+  "topics": 262,
+  "keywords": 670
+ },
+ "plugins": [
+  {
+   "id": "builtin-aggregate",
+   "name": "Aggregate",
+   "category": "Transform",
+   "keywords": [
+    "aggregate",
+    "collapse",
+    "group by",
+    "summarise",
+    "group means",
+    "counts",
+    "pivot"
+   ],
+   "menu": [
+    {
+     "label": "Aggregate / collapse…",
+     "run": "run",
+     "hints": [
+      "Group by",
+      "Summarise (numeric)",
+      "Function",
+      "N (rows per group)",
+      "The variable(s) that define the groups; one output row per group.",
+      "The numeric variable(s) to summarise within each group.",
+      "How to summarise each variable, such as mean or count."
+     ]
+    }
+   ],
+   "topics": [
+    "Aggregate / collapse to one row per group"
+   ]
+  },
+  {
+   "id": "builtin-agreement",
+   "name": "Inter-rater Agreement",
+   "category": "Scale",
+   "keywords": [
+    "kappa",
+    "cohen",
+    "fleiss",
+    "krippendorff",
+    "alpha",
+    "inter-rater",
+    "interrater",
+    "icc",
+    "intraclass correlation",
+    "sem",
+    "standard error of measurement",
+    "mdc",
+    "minimal detectable change",
+    "measurement error",
+    "test-retest",
+    "inter-coder",
+    "intercoder",
+    "agreement",
+    "reliability",
+    "coding",
+    "qualitative",
+    "content analysis",
+    "raters",
+    "coders"
+   ],
+   "menu": [
+    {
+     "label": "Inter-rater agreement…",
+     "run": "run",
+     "hints": [
+      "Rater columns",
+      "κ weighting (2 raters only)",
+      "Plots",
+      "Bland-Altman (agreement) plot",
+      "Intraclass correlation (ICC)…",
+      "One column per rater; each row is a unit they both coded.",
+      "Tick the chart you want. Bland-Altman needs exactly two raters on a numeric scale."
+     ]
+    },
+    {
+     "label": "Intraclass correlation (ICC)…",
+     "run": "icc",
+     "hints": [
+      "Rater columns",
+      "Model",
+      "Two-way — the same raters scored everyone",
+      "One-way — different raters per subject",
+      "Agreement or consistency",
+      "Absolute agreement",
+      "Consistency",
+      "Score being used",
+      "Average of the raters",
+      "A single rater",
+      "Inter-coder agreement from codings…",
+      "One column per rater; each row is a subject they all scored. Numeric — ICC is ",
+      "Two-way when the SAME raters scored every subject, which is the usual case. ",
+      "Absolute agreement counts a rater who is systematically a point high as ",
+      "The mean of all raters, or one rater alone. Pick what you will ACTUALLY use: "
+     ]
+    },
+    {
+     "label": "Inter-coder agreement from codings…",
+     "run": "fromCodings",
+     "hints": [
+      "No difference",
+      "Bias",
+      "Upper limit",
+      "Lower limit"
+     ]
+    }
+   ],
+   "topics": [
+    "Inter-rater agreement",
+    "Inter-coder agreement from codings",
+    "Intraclass correlation (ICC), SEM and smallest real change",
+    "Mean of the two raters"
+   ]
+  },
+  {
+   "id": "builtin-anova",
+   "name": "ANOVA (factorial & repeated measures)",
+   "category": "Comparison",
+   "keywords": [
+    "anova",
+    "factorial",
+    "two-way",
+    "interaction",
+    "repeated measures",
+    "within-subjects",
+    "eta squared"
+   ],
+   "menu": [
+    {
+     "label": "Factorial ANOVA…",
+     "run": "factorial",
+     "hints": [
+      "Outcome",
+      "Factors (2+)",
+      "Plots",
+      "Cell means with error bars",
+      "Interaction (profile) plot",
+      "Pairwise differences (Tukey 95% CI)",
+      "Repeated-measures ANOVA…",
+      "The numeric measure whose averages you want to compare.",
+      "Two or more grouping variables whose effects you want to test."
+     ]
+    },
+    {
+     "label": "Repeated-measures ANOVA…",
+     "run": "repeated",
+     "hints": [
+      "Repeated measures (2+ columns)",
+      "Plots",
+      "Condition means with error bars",
+      "One line per subject (before-after)",
+      "Pairwise differences (Bonferroni 95% CI)",
+      "The columns measuring the same people at each time or condition.",
+      "Tick the charts you want beside the tables. Each one arrives as a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Factorial ANOVA",
+    "Repeated-measures ANOVA",
+    "Condition means",
+    "Condition",
+    "Mean",
+    "Each subject across conditions",
+    "Value",
+    "Pairwise differences between conditions"
+   ]
+  },
+  {
+   "id": "builtin-assumptions",
+   "name": "Assumption Checks",
+   "category": "Assumptions",
+   "keywords": [
+    "normality",
+    "shapiro",
+    "levene",
+    "homogeneity",
+    "variance",
+    "q-q",
+    "qq plot",
+    "assumptions",
+    "skewness",
+    "kurtosis"
+   ],
+   "menu": [
+    {
+     "label": "Normality (Shapiro–Wilk)…",
+     "run": "normality",
+     "hints": [
+      "Variables",
+      "The numeric variables to check for a normal distribution."
+     ]
+    },
+    {
+     "label": "Variables",
+     "run": "levene",
+     "hints": [
+      "Outcome",
+      "Groups",
+      "The numeric measure whose spread you want to compare across groups.",
+      "The variable that sorts cases into the groups being compared."
+     ]
+    }
+   ],
+   "topics": [
+    "Check normality (Shapiro–Wilk)",
+    "Homogeneity of variance (Levene\\",
+    "Theoretical quantiles",
+    "Sample quantiles"
+   ]
+  },
+  {
+   "id": "builtin-bayesian",
+   "name": "Bayesian",
+   "category": "Bayesian",
+   "keywords": [
+    "bayesian",
+    "bayes factor",
+    "posterior",
+    "credible interval",
+    "mcmc",
+    "bvar",
+    "prior"
+   ],
+   "menu": [
+    {
+     "label": "Linear regression…",
+     "run": "regression",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Plots",
+      "Posterior means with 95% credible intervals",
+      "Posterior distributions",
+      "Bayes factor: t-test…",
+      "The numeric outcome you want to model and explain.",
+      "The variables you think predict the outcome.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Bayes factor: t-test…",
+     "run": "bfTTest",
+     "hints": [
+      "Outcome (numeric)",
+      "Group",
+      "Group 1",
+      "Group 2",
+      "Bayes factor: correlation…",
+      "The numeric measure whose means you want to compare.",
+      "The variable that splits cases into groups; pick the two to compare next.",
+      "The first group to compare. A variable with more than two groups can now be compared two at a time instead of being refused.",
+      "The second group, compared against Group 1."
+     ]
+    },
+    {
+     "label": "Bayes factor: correlation…",
+     "run": "bfCorr",
+     "hints": [
+      "Variable X",
+      "Variable Y",
+      "Vector autoregression (BVAR)…",
+      "One of the two numeric variables to test for a relationship.",
+      "The other numeric variable to test against the first."
+     ]
+    },
+    {
+     "label": "Vector autoregression (BVAR)…",
+     "run": "bvar",
+     "hints": [
+      "Time series (2+ numeric, in order)",
+      "Lags",
+      "Forecast horizon",
+      "Two or more numeric columns that move together over time.",
+      "How many past time steps feed into each prediction.",
+      "How many future time steps to predict."
+     ]
+    }
+   ],
+   "topics": [
+    "Bayesian linear regression",
+    "Bayes factor: t-test",
+    "Bayes factor: correlation",
+    "Bayesian VAR",
+    "Posterior means (95% credible interval)",
+    "Density"
+   ]
+  },
+  {
+   "id": "builtin-bootstrap",
+   "name": "Bootstrap",
+   "category": "Resampling",
+   "keywords": [
+    "resample",
+    "bootstrap",
+    "ci",
+    "confidence"
+   ],
+   "menu": [
+    {
+     "label": "Bootstrap the mean…",
+     "run": "run",
+     "hints": [
+      "Number of resamples",
+      "Plots",
+      "Bootstrap distribution, with the interval marked",
+      "Bootstrap a statistic…",
+      "The numeric variable whose mean you want a robust interval for.",
+      "How many bootstrap samples to draw; more gives a smoother estimate.",
+      "Tick the chart you want. Showing the sampling distribution is the whole argument of the method."
+     ]
+    },
+    {
+     "label": "Bootstrap a statistic…",
+     "run": "bootStatistic",
+     "hints": [
+      "Variable",
+      "Statistic",
+      "Mean",
+      "Median",
+      "Std. deviation",
+      "Variance",
+      "IQR",
+      "Trimmed mean (10%)",
+      "Number of resamples",
+      "Plots",
+      "Bootstrap distribution, with the interval marked",
+      "Bootstrap a correlation…",
+      "The numeric variable to summarize and get an interval for.",
+      "Which summary number to bootstrap an interval around.",
+      "How many bootstrap samples to draw; more gives a smoother estimate.",
+      "Tick the chart you want. Showing the sampling distribution is the whole argument of the method."
+     ]
+    },
+    {
+     "label": "Bootstrap a correlation…",
+     "run": "bootCorr",
+     "hints": [
+      "Variable X",
+      "Variable Y",
+      "Number of resamples",
+      "Plots",
+      "Bootstrap distribution, with the interval marked",
+      "Permutation test (2 groups)…",
+      "One of the two numeric variables to correlate.",
+      "The other numeric variable to correlate with the first.",
+      "How many bootstrap samples to draw; more gives a smoother estimate.",
+      "Tick the chart you want. Showing the sampling distribution is the whole argument of the method."
+     ]
+    },
+    {
+     "label": "Permutation test (2 groups)…",
+     "run": "permutation",
+     "hints": [
+      "Outcome (numeric)",
+      "Group",
+      "Group 1",
+      "Group 2",
+      "Compare",
+      "Difference in means",
+      "Difference in medians",
+      "Number of permutations",
+      "Plots",
+      "Permutation distribution, with the observed difference marked",
+      "Power by simulation (t-test)…",
+      "The numeric measure whose group difference you want to test.",
+      "The variable that splits cases into groups; pick the two to compare next.",
+      "The first group to compare. A variable with more than two groups can now be compared two at a time instead of being refused.",
+      "The second group, compared against Group 1.",
+      "Whether to compare the groups by their means or medians.",
+      "How many random label-shuffles to run; more sharpens the p-value.",
+      "Tick the chart you want. Showing the sampling distribution is the whole argument of the method."
+     ]
+    },
+    {
+     "label": "Power by simulation (t-test)…",
+     "run": "power",
+     "hints": [
+      "N per group",
+      "Alpha",
+      "Simulations",
+      "Observed",
+      "Lower",
+      "Upper",
+      "How many cases you plan to have in each group.",
+      "The size of the difference you expect to detect.",
+      "The significance cutoff, usually 0.05.",
+      "How many studies to simulate; more steadies the power estimate."
+     ]
+    }
+   ],
+   "topics": [
+    "Bootstrap the mean",
+    "Bootstrap a statistic",
+    "Bootstrap a correlation",
+    "Permutation test (two groups)",
+    "Power by simulation (t-test)",
+    "Resampled mean",
+    "Resamples",
+    "Bootstrap distribution of r",
+    "Resampled r",
+    "Permutation distribution (null)",
+    "Difference under the null",
+    "Permutations"
+   ]
+  },
+  {
+   "id": "builtin-caqdas",
+   "name": "Qualitative Coding (CAQDAS)",
+   "category": "Qualitative",
+   "keywords": [
+    "qualitative",
+    "coding",
+    "caqdas",
+    "transcript",
+    "codebook",
+    "content analysis",
+    "image",
+    "audio",
+    "video",
+    "media"
+   ],
+   "menu": [],
+   "topics": [
+    "Qualitative coding (CAQDAS)",
+    "Transcribe interviews on this device",
+    "Transcripts",
+    "Coding"
+   ]
+  },
+  {
+   "id": "builtin-categorical",
+   "name": "Categorical Tests",
+   "category": "Categorical",
+   "keywords": [
+    "chi-square",
+    "goodness of fit",
+    "proportion",
+    "prop.test",
+    "binomial",
+    "mcnemar",
+    "categorical"
+   ],
+   "menu": [
+    {
+     "label": "Chi-square goodness-of-fit…",
+     "run": "gof",
+     "hints": [
+      "Variable",
+      "Expected proportions (comma-separated; blank = equal)",
+      "Plots",
+      "Observed vs expected counts",
+      "One-proportion test…",
+      "The categorical variable whose distribution you want to test.",
+      "The proportions you expect per category; blank assumes equal.",
+      "Tick the chart you want beside the table."
+     ]
+    },
+    {
+     "label": "One-proportion test…",
+     "run": "oneProp",
+     "hints": [
+      "Binary variable",
+      "Category to test",
+      "Test proportion",
+      "Weight cases by (optional)",
+      "Two-proportion test…",
+      "The yes/no variable whose proportion you want to test.",
+      "Which category’s proportion is compared against the test proportion — the other category is 1 minus this one.",
+      "The proportion to compare against, such as 0.5.",
+      "A survey weight (e.g. WTSSNR), so the test describes the population rather than the sample. With a weight the exact binomial gives way to a normal approximation (SPSS’s large-sample method); cancel this to count each case once."
+     ]
+    },
+    {
+     "label": "Two-proportion test…",
+     "run": "twoProp",
+     "hints": [
+      "Binary outcome",
+      "Which category are you counting?",
+      "Groups",
+      "Group 1",
+      "Group 2",
+      "The yes/no outcome whose rate you compare across groups.",
+      "The proportions reported are the share of cases in THIS category.",
+      "The variable that splits cases into groups; pick the two to compare next.",
+      "The first group. The difference is reported as Group 1 minus Group 2.",
+      "The second group, compared against Group 1."
+     ]
+    },
+    {
+     "label": "Group 2",
+     "run": "mcnemar",
+     "hints": [
+      "Variable 1",
+      "Variable 2",
+      "Log-linear model…",
+      "The first paired measure, such as the before response.",
+      "The second paired measure on the same people, such as after."
+     ]
+    },
+    {
+     "label": "Log-linear model…",
+     "run": "loglinear",
+     "hints": [
+      "Categorical variables (2–4)",
+      "Model",
+      "Mutual independence (main effects only)",
+      "Homogeneous association (all two-way)",
+      "Saturated (all interactions)",
+      "The categorical variables whose associations you want to test.",
+      "How many associations the model is allowed to include."
+     ]
+    }
+   ],
+   "topics": [
+    "Chi-square goodness-of-fit",
+    "One-proportion test",
+    "Two-proportion test",
+    "McNemar\\",
+    "Log-linear model",
+    "Count"
+   ]
+  },
+  {
+   "id": "builtin-causal",
+   "name": "Causal inference",
+   "category": "Regression",
+   "keywords": [
+    "causal",
+    "difference-in-differences",
+    "did",
+    "regression discontinuity",
+    "rdd",
+    "matching",
+    "propensity score",
+    "matchit",
+    "rdrobust",
+    "att",
+    "treatment effect",
+    "quasi-experimental"
+   ],
+   "menu": [
+    {
+     "label": "Difference-in-differences…",
+     "run": "did",
+     "hints": [
+      "Outcome",
+      "Treatment group",
+      "Which category is TREATED?",
+      "Post period",
+      "Which category is AFTER treatment began?",
+      "Covariates (optional)",
+      "Regression discontinuity…",
+      "The numeric result you expect the treatment to change.",
+      "Marks who got the treatment versus the comparison group.",
+      "The other category is the comparison group. Get this backwards and the estimated effect changes sign.",
+      "Marks observations measured after treatment began.",
+      "The other category is the before period.",
+      "Extra controls to adjust for, if you have any."
+     ]
+    },
+    {
+     "label": "Regression discontinuity…",
+     "run": "rdd",
+     "hints": [
+      "Outcome",
+      "Running / forcing variable",
+      "Cutoff",
+      "Bandwidth (blank/0 = automatic)",
+      "Matching (propensity / nearest neighbour)…",
+      "The numeric result that may jump at the cutoff.",
+      "The score that decides treatment once it crosses the cutoff.",
+      "The threshold value on the running variable that assigns treatment.",
+      "How far from the cutoff to look; leave 0 to choose it for you."
+     ]
+    },
+    {
+     "label": "Matching (propensity / nearest neighbour)…",
+     "run": "matching",
+     "hints": [
+      "Outcome",
+      "Treatment",
+      "Which category is TREATED?",
+      "Covariates to balance on",
+      "Distance",
+      "Propensity score (logistic)",
+      "Mahalanobis distance",
+      "Plots",
+      "Covariate balance (love plot)",
+      "The numeric result compared between treated and matched controls.",
+      "Marks who got the treatment versus the comparison group.",
+      "The other category is the pool matched controls are drawn from.",
+      "Background traits to make the two groups comparable on.",
+      "How closeness between cases is measured when matching.",
+      "Tick the chart you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "Difference-in-differences",
+    "Regression discontinuity",
+    "Matching (propensity / nearest neighbour)",
+    "Covariate balance, before and after matching",
+    "Covariate",
+    "|Standardized mean difference|"
+   ]
+  },
+  {
+   "id": "builtin-changepoint",
+   "name": "Change detection",
+   "category": "Time Series",
+   "keywords": [
+    "changepoint",
+    "change point",
+    "breakpoint",
+    "break point",
+    "structural break",
+    "structural change",
+    "segmented regression",
+    "piecewise regression",
+    "broken stick",
+    "bai-perron",
+    "bai perron",
+    "supf",
+    "davies test",
+    "regime change",
+    "slope change",
+    "trend change",
+    "interrupted time series",
+    "knot",
+    "join point"
+   ],
+   "menu": [
+    {
+     "label": "Change in slope (segmented)…",
+     "run": "segmented",
+     "hints": [
+      "Series",
+      "Time or position (optional)",
+      "Number of changes to fit",
+      "What kind of measure is it?",
+      "A measurement — temperature, score, price",
+      "A COUNT per interval — events per minute, cases per week",
+      "Plots",
+      "Series with the fitted segments",
+      "Structural breaks (Bai–Perron)…",
+      "The numeric measure whose slope may change.",
+      "Minute, year, session. Leave blank to use the order of the rows.",
+      "How many kinks to allow. One unless you have a reason.",
+      "A count per interval is not normally distributed, and treating it as one gives intervals that are too narrow where counts are small.",
+      "Tick the chart you want beside the table."
+     ]
+    },
+    {
+     "label": "Structural breaks (Bai–Perron)…",
+     "run": "breaks",
+     "hints": [
+      "Series",
+      "Time or position (optional)",
+      "Most breaks to consider",
+      "Shortest segment, as a fraction of the series",
+      "Plots",
+      "Series with the breaks marked",
+      "The numeric measure that may step to a new level.",
+      "Leave blank to use the order of the rows.",
+      "BIC chooses how many there actually are, up to this.",
+      "A break needs room either side to be estimable. 0.15 means each segment is at least 15% of the data.",
+      "Tick the chart you want beside the table."
+     ]
+    }
+   ],
+   "topics": [
+    "Which change detection do I want?",
+    "Change in slope (segmented regression)",
+    "Structural breaks (Bai–Perron)"
+   ]
+  },
+  {
+   "id": "builtin-charts",
+   "name": "Chart engine",
+   "category": "Graphs",
+   "keywords": [
+    "chart",
+    "charts",
+    "plot",
+    "graph",
+    "figure",
+    "bar",
+    "line",
+    "scatter",
+    "pie",
+    "violin",
+    "boxplot",
+    "box plot",
+    "dot plot",
+    "histogram",
+    "bins",
+    "word cloud",
+    "forest plot",
+    "kaplan-meier",
+    "survival curve",
+    "single-case",
+    "sced"
+   ],
+   "menu": [],
+   "topics": [
+    "The chart engine"
+   ]
+  },
+  {
+   "id": "builtin-cluster",
+   "name": "Cluster analysis",
+   "category": "Multivariate",
+   "keywords": [
+    "cluster",
+    "k-means",
+    "kmeans",
+    "segmentation",
+    "classification",
+    "unsupervised"
+   ],
+   "menu": [
+    {
+     "label": "k-means cluster analysis…",
+     "run": "kmeans",
+     "hints": [
+      "Variables (numeric)",
+      "Number of clusters (k)",
+      "Standardize",
+      "Yes — z-scores (recommended)",
+      "No — raw values",
+      "Plots",
+      "Cluster profiles (centres per variable)",
+      "Cluster sizes",
+      "Hierarchical cluster analysis…",
+      "The numeric traits used to judge how similar cases are.",
+      "How many groups to split the cases into.",
+      "Put variables on a common scale so none dominates by size.",
+      "Tick the charts you want beside the tables."
+     ]
+    },
+    {
+     "label": "Hierarchical cluster analysis…",
+     "run": "hierarchical",
+     "hints": [
+      "Variables (numeric)",
+      "Clusters to cut at",
+      "Linkage",
+      "Ward (compact, similar-sized)",
+      "Complete (furthest pair)",
+      "Average",
+      "Single (nearest pair; can chain)",
+      "Centroid",
+      "Distance",
+      "Euclidean",
+      "Manhattan (city block)",
+      "Standardize",
+      "Yes — z-scores (recommended)",
+      "No — raw values",
+      "Plots",
+      "Dendrogram",
+      "Cluster profiles",
+      "The numeric traits used to judge how similar cases are.",
+      "Where to cut the tree. You can move the cut on the chart afterwards.",
+      "How the distance between two CLUSTERS is measured once they hold more than one case.",
+      "How far apart two cases are.",
+      "Put variables on a common scale so none dominates by size.",
+      "The dendrogram is the output of this method, not an extra."
+     ]
+    }
+   ],
+   "topics": [
+    "k-means cluster analysis",
+    "Hierarchical cluster analysis",
+    "Cluster profiles",
+    "Variable",
+    "Cluster sizes",
+    "Cluster",
+    "Cases",
+    "Mean"
+   ]
+  },
+  {
+   "id": "builtin-clusterse",
+   "name": "Cluster-robust regression",
+   "category": "Regression",
+   "keywords": [
+    "cluster",
+    "cluster-robust",
+    "clustered standard errors",
+    "crve",
+    "sandwich",
+    "vcovcl",
+    "panel",
+    "robust"
+   ],
+   "menu": [
+    {
+     "label": "Cluster-robust regression…",
+     "run": "run",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Cluster variable",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "The numeric outcome you want to explain.",
+      "The variables you think predict the outcome.",
+      "The group cases fall into, like school or person.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Cluster-robust regression",
+    "Coefficients (95% CI, cluster-robust)"
+   ]
+  },
+  {
+   "id": "builtin-cointegration",
+   "name": "Cointegration & GARCH",
+   "category": "Time Series",
+   "keywords": [
+    "cointegration",
+    "johansen",
+    "vecm",
+    "error correction",
+    "garch",
+    "arch",
+    "volatility",
+    "conditional variance",
+    "urca",
+    "fgarch"
+   ],
+   "menu": [
+    {
+     "label": "Cointegration (Johansen)…",
+     "run": "cointegration",
+     "hints": [
+      "Series (2+ non-stationary, in time order)",
+      "Deterministic term",
+      "Constant (restricted)",
+      "Linear trend",
+      "None",
+      "Lags (K, in levels; ≥ 2)",
+      "GARCH volatility…",
+      "Two or more trending series, rows sorted by time.",
+      "Whether to allow a constant or trend in the long-run relationship.",
+      "How many past periods to include; at least two."
+     ]
+    },
+    {
+     "label": "GARCH volatility…",
+     "run": "garch",
+     "hints": [
+      "Return / series (time order)",
+      "ARCH order (q)",
+      "GARCH order (p)",
+      "Conditional distribution",
+      "Normal",
+      "GED",
+      "The return or series whose changing volatility you want to model.",
+      "How many recent shocks feed into current volatility.",
+      "How much past volatility carries over; 1 is the usual choice.",
+      "The error distribution; heavier tails handle extreme moves better."
+     ]
+    }
+   ],
+   "topics": [
+    "Cointegration (Johansen)",
+    "GARCH volatility",
+    "Conditional volatility",
+    "Time",
+    "Conditional SD"
+   ]
+  },
+  {
+   "id": "builtin-compare",
+   "name": "Compare Means",
+   "category": "Comparison",
+   "keywords": [
+    "t-test",
+    "t test",
+    "anova",
+    "means",
+    "compare",
+    "group",
+    "welch",
+    "levene",
+    "equal variances"
+   ],
+   "menu": [
+    {
+     "label": "One-sample t-test…",
+     "run": "oneSample",
+     "hints": [
+      "Test variable",
+      "Test value",
+      "Weight cases by (optional)",
+      "Plots",
+      "Distribution, with the test value marked",
+      "Independent-samples t-test…",
+      "The numeric measure whose mean you want to test.",
+      "The reference value to compare the mean against.",
+      "A survey weight (e.g. WTSSNR), so the test describes the population rather than the sample. Cancel this to count each case once; the caption names the weight used.",
+      "Tick the charts you want beside the table. Each one arrives as a live chart — the error bars, the data points and the mark are controls on the chart itself."
+     ]
+    },
+    {
+     "label": "Independent-samples t-test…",
+     "run": "independent",
+     "hints": [
+      "Outcome",
+      "Grouping variable",
+      "Group 1",
+      "Group 2",
+      "Weight cases by (optional)",
+      "Plots",
+      "Group means with error bars",
+      "Distribution by group",
+      "Paired-samples t-test…",
+      "The numeric measure whose mean you want to compare.",
+      "The variable that identifies the groups; pick the two to compare next.",
+      "The first group. The mean difference is reported as Group 1 minus Group 2.",
+      "The second group, compared against Group 1.",
+      "A survey weight (e.g. WTSSNR), so the test describes the population rather than the sample. Cancel this to count each case once; the caption names the weight used.",
+      "Tick the charts you want beside the table. Each one arrives as a live chart — the error bars, the data points and the mark are controls on the chart itself."
+     ]
+    },
+    {
+     "label": "Paired-samples t-test…",
+     "run": "paired",
+     "hints": [
+      "Variable 1",
+      "Variable 2",
+      "Weight cases by (optional)",
+      "Plots",
+      "One line per case (before-after)",
+      "Distribution of the differences",
+      "One-way ANOVA…",
+      "The first of two measures on the same cases.",
+      "The second measure, compared against the first.",
+      "A survey weight (e.g. WTSSNR), so the test describes the population rather than the sample. Cancel this to count each case once; the caption names the weight used.",
+      "Tick the charts you want beside the table. Each one arrives as a live chart — the error bars, the data points and the mark are controls on the chart itself."
+     ]
+    },
+    {
+     "label": "One-way ANOVA…",
+     "run": "oneway",
+     "hints": [
+      "Outcome",
+      "Factor",
+      "Groups to include (optional)",
+      "Weight cases by (optional)",
+      "Plots",
+      "Group means with error bars",
+      "Distribution by group",
+      "Pairwise differences (Tukey 95% CI)",
+      "Test value",
+      "Mean",
+      "The numeric measure whose mean you want to compare.",
+      "The variable that splits cases into three or more groups.",
+      "Leave empty to use every group, or pick which groups to compare (e.g. 3 of 5 categories).",
+      "A survey weight (e.g. WTSSNR), so the test describes the population rather than the sample. Cancel this to count each case once; the caption names the weight used.",
+      "Tick the charts you want beside the table. Each one arrives as a live chart — the error bars, the data points and the mark are controls on the chart itself."
+     ]
+    }
+   ],
+   "topics": [
+    "One-sample t-test",
+    "Independent-samples t-test",
+    "Paired-samples t-test",
+    "One-way ANOVA",
+    "Count",
+    "Difference"
+   ]
+  },
+  {
+   "id": "builtin-correlation",
+   "name": "Correlation",
+   "category": "Correlation",
+   "keywords": [
+    "pearson",
+    "correlation",
+    "bivariate",
+    "r"
+   ],
+   "menu": [
+    {
+     "label": "Bivariate…",
+     "run": "run",
+     "hints": [
+      "Method",
+      "Pearson",
+      "Weight cases by (optional)",
+      "Plots",
+      "Correlation heatmap",
+      "Scatterplot of the first two variables",
+      "Partial / part correlation…",
+      "Two or more numeric measures to correlate with each other.",
+      "Pearson for straight-line links; rank methods for ordinal or skewed data.",
+      "A survey weight (e.g. WTSSNR), so the correlation describes the population rather ",
+      "Tick the chart you want beside the matrix."
+     ]
+    },
+    {
+     "label": "Partial / part correlation…",
+     "run": "partial",
+     "hints": [
+      "Variables",
+      "Control for (partial out)",
+      "Type",
+      "Partial — remove controls from both variables",
+      "Semipartial (part) — remove controls from the row variable only",
+      "The numeric measures whose correlations you want, net of the controls.",
+      "The variables whose influence you want removed from each pair.",
+      "Partial removes controls from both variables; semipartial from the row only."
+     ]
+    }
+   ],
+   "topics": [
+    "Correlate two or more variables",
+    "Control for another variable"
+   ]
+  },
+  {
+   "id": "builtin-countmodels",
+   "name": "Count models",
+   "category": "Regression",
+   "keywords": [
+    "poisson",
+    "negative binomial",
+    "count",
+    "glm",
+    "rate",
+    "incidence",
+    "overdispersion",
+    "irr"
+   ],
+   "menu": [
+    {
+     "label": "Poisson regression…",
+     "run": "poisson",
+     "hints": [
+      "Negative binomial regression…"
+     ]
+    },
+    {
+     "label": "Negative binomial regression…",
+     "run": "negbin",
+     "hints": [
+      "Predictors",
+      "Plots",
+      "Incidence-rate-ratio plot (log axis)",
+      "A count of events per case; whole numbers, never negative.",
+      "The variables you think drive the event count up or down.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Poisson regression",
+    "Negative binomial regression",
+    "Incidence-rate ratios (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-crosstabs",
+   "name": "Crosstabs",
+   "category": "Descriptive Statistics",
+   "keywords": [
+    "chi-square",
+    "contingency",
+    "crosstab",
+    "association"
+   ],
+   "menu": [
+    {
+     "label": "Crosstabs…",
+     "run": "run",
+     "hints": [
+      "Row variable",
+      "Column variable",
+      "P-value",
+      "Asymptotic (default)",
+      "Monte Carlo (for sparse tables)",
+      "Percentages",
+      "Counts only",
+      "Row % (each row sums to 100)",
+      "Column % (each column sums to 100)",
+      "Total % (of all cases)",
+      "Association measures",
+      "Auto — add ordinal measures if both variables are ordinal",
+      "Include ordinal/directional measures",
+      "Nominal only (χ², φ, Cramér\\",
+      "Weight cases by (optional)",
+      "Plots",
+      "Clustered bar chart",
+      "Stacked bar chart (100%)",
+      "The category variable shown down the rows of the table.",
+      "The category variable shown across the columns of the table.",
+      "Use Monte Carlo when some cells have few cases.",
+      "Add a percentage table. Column % shows each column’s composition (e.g. the income mix within each year).",
+      "Pick ordinal only when both variables are ranked.",
+      "A survey weight (e.g. WTSSNR), so the table describes the population rather than "
+     ]
+    }
+   ],
+   "topics": [
+    "Cross-tabulate two variables",
+    "Choose row, column or total percentages",
+    "Add an association measure, or a Monte Carlo p-value",
+    "Count",
+    "Percent"
+   ]
+  },
+  {
+   "id": "builtin-csv-codec",
+   "name": "CSV codec",
+   "category": "Data",
+   "keywords": [
+    "csv",
+    "tsv",
+    "text",
+    "delimited",
+    "file"
+   ],
+   "menu": [],
+   "topics": [
+    "CSV and delimited text"
+   ]
+  },
+  {
+   "id": "builtin-decisions",
+   "name": "Decision Support",
+   "category": "Decision",
+   "keywords": [
+    "decision",
+    "cost-effectiveness",
+    "icer",
+    "cea",
+    "mcda",
+    "decision matrix",
+    "trade-off",
+    "willingness to pay"
+   ],
+   "menu": [],
+   "topics": [
+    "Decision support tools",
+    "Decisions"
+   ]
+  },
+  {
+   "id": "builtin-descriptives",
+   "name": "Descriptive Statistics",
+   "category": "Descriptive Statistics",
+   "keywords": [
+    "mean",
+    "sd",
+    "median",
+    "mode",
+    "variance",
+    "range",
+    "summary",
+    "descriptive",
+    "explore",
+    "confidence interval",
+    "weight",
+    "weighted"
+   ],
+   "menu": [
+    {
+     "label": "Descriptives…",
+     "run": "run",
+     "hints": [
+      "Weight cases by (optional)",
+      "Explore (confidence interval for the mean)…",
+      "The measures to summarize with mean, SD, variance, range and quartiles.",
+      "A survey weight (e.g. WTSSNR), so the estimates describe the population rather than "
+     ]
+    },
+    {
+     "label": "Explore (confidence interval for the mean)…",
+     "run": "explore",
+     "hints": [
+      "Dependent list",
+      "Factor list",
+      "Confidence level (%)",
+      "Weight cases by (optional)",
+      "Plots",
+      "Box plot (by group, if grouped)",
+      "Histogram",
+      "The measures to estimate a mean and a confidence interval for.",
+      "Optional: a grouping variable to estimate each group separately. ",
+      "Usually 95. Ask for 99 and the interval gets wider, not more accurate.",
+      "A survey weight (e.g. WTSSNR), so the estimates describe the population rather than "
+     ]
+    }
+   ],
+   "topics": [
+    "Summarise a variable",
+    "Confidence interval for a mean",
+    "Count"
+   ]
+  },
+  {
+   "id": "builtin-detection",
+   "name": "Detection & abundance",
+   "category": "Ecology",
+   "keywords": [
+    "distance sampling",
+    "detection function",
+    "detectability",
+    "abundance",
+    "density",
+    "transect",
+    "line transect",
+    "point count",
+    "occupancy",
+    "n-mixture",
+    "mrds",
+    "wildlife",
+    "survey",
+    "half-normal",
+    "hazard rate",
+    "effective strip width",
+    "imperfect detection",
+    "camera trap"
+   ],
+   "menu": [
+    {
+     "label": "Distance sampling…",
+     "run": "distance",
+     "hints": [
+      "Distance from the line or point",
+      "Survey shape",
+      "Line transect (perpendicular distance)",
+      "Point transect (radial distance)",
+      "Detection function",
+      "Half-normal",
+      "Hazard-rate",
+      "Uniform with cosine adjustment",
+      "Truncation distance (0 = largest observed)",
+      "Effort — total line length, or number of points (0 = skip density)",
+      "Study area, in the same units squared (0 = skip abundance)",
+      "Occupancy / N-mixture…",
+      "One numeric column, one row per detected object."
+     ]
+    },
+    {
+     "label": "Occupancy / N-mixture…",
+     "run": "occupancy",
+     "hints": [
+      "One column per repeat visit",
+      "Model",
+      "Occupancy — was it there at all (detection/non-detection)",
+      "N-mixture — how many were there (counts)",
+      "N-mixture: largest plausible site abundance (0 = choose for me)",
+      "Each row a site, each column one visit to it. Two or more."
+     ]
+    }
+   ],
+   "topics": [
+    "Distance sampling (line and point transects)",
+    "Occupancy and N-mixture models"
+   ]
+  },
+  {
+   "id": "builtin-docx-export",
+   "name": "Word Output Export",
+   "category": "Export",
+   "keywords": [
+    "word",
+    "docx",
+    "report",
+    "output"
+   ],
+   "menu": [],
+   "topics": [
+    "Export output as a Word document"
+   ]
+  },
+  {
+   "id": "builtin-doe",
+   "name": "Response surface (DOE)",
+   "category": "Regression",
+   "keywords": [
+    "doe",
+    "design of experiments",
+    "response surface",
+    "rsm",
+    "optimization",
+    "quadratic",
+    "stationary point",
+    "canonical"
+   ],
+   "menu": [
+    {
+     "label": "Response surface (second-order)…",
+     "run": "run",
+     "hints": [
+      "Response",
+      "Factors (2+ continuous)",
+      "Plots",
+      "Pareto of effects",
+      "The measured result you want to optimize.",
+      "The dials you varied in the experiment, two or more.",
+      "Tick the chart you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "Response surface (second-order)",
+    "Effects, largest first"
+   ]
+  },
+  {
+   "id": "builtin-ecology",
+   "name": "Ecological diversity",
+   "category": "Multivariate",
+   "keywords": [
+    "ecology",
+    "diversity",
+    "shannon",
+    "simpson",
+    "richness",
+    "evenness",
+    "ordination",
+    "nmds",
+    "vegan",
+    "community"
+   ],
+   "menu": [
+    {
+     "label": "Diversity & ordination…",
+     "run": "run",
+     "hints": [
+      "Species/category counts (one column each)",
+      "One count column per species, each row a site or sample."
+     ]
+    }
+   ],
+   "topics": [
+    "Diversity & ordination"
+   ]
+  },
+  {
+   "id": "builtin-econometrics",
+   "name": "Econometrics",
+   "category": "Econometrics",
+   "keywords": [
+    "econometrics",
+    "robust",
+    "heteroskedasticity",
+    "hc",
+    "instrumental variables",
+    "2sls",
+    "ivreg",
+    "panel",
+    "fixed effects",
+    "random effects",
+    "plm",
+    "breusch-pagan"
+   ],
+   "menu": [
+    {
+     "label": "Robust (HC) regression…",
+     "run": "robust",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "Instrumental variables (2SLS)…",
+      "The numeric outcome you want to explain.",
+      "The variables you think drive the outcome.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Instrumental variables (2SLS)…",
+     "run": "iv",
+     "hints": [
+      "Outcome",
+      "Endogenous regressor(s)",
+      "Instrument(s)",
+      "Exogenous controls (optional)",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "Panel regression (FE / RE)…",
+      "The numeric outcome you want to explain.",
+      "The predictor suspected of being tangled up with the error.",
+      "Variables that affect the regressor but not the outcome directly.",
+      "Other clean predictors to hold constant.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Panel regression (FE / RE)…",
+     "run": "panel",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Unit id",
+      "Time index",
+      "Model",
+      "Fixed effects (within)",
+      "Random effects",
+      "Pooled OLS",
+      "Effects",
+      "Unit effects",
+      "Time effects",
+      "Both (two-way)",
+      "Standard errors",
+      "Classical",
+      "Clustered by unit (Arellano)",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "Specification tests…",
+      "The numeric outcome you want to explain.",
+      "The variables you think drive the outcome.",
+      "Identifies each unit followed over time, like person or country.",
+      "The period each observation belongs to, like year.",
+      "How to handle each unit; fixed effects is the common default.",
+      "Which dimension the effects run along: units, periods, or both."
+     ]
+    },
+    {
+     "label": "Specification tests…",
+     "run": "spec",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Time order (optional)",
+      "Goldfeld–Quandt: sort by (optional)",
+      "Weighted least squares (WLS)…",
+      "The numeric outcome of the regression you want to interrogate.",
+      "The predictors in that regression.",
+      "The variable that puts the rows in time order, like year. Supply it and you also get the serial-correlation tests.",
+      "The variable you suspect drives the error variance. The test splits the sample along it."
+     ]
+    },
+    {
+     "label": "Weighted least squares (WLS)…",
+     "run": "wls",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Weight variable (optional)",
+      "Joint hypothesis test (F)…",
+      "The numeric outcome you want to explain.",
+      "The variables you think drive the outcome.",
+      "A variable proportional to 1/variance, used as the weight directly — group size, for instance. Leave it blank and the weights are estimated from the data."
+     ]
+    },
+    {
+     "label": "Joint hypothesis test (F)…",
+     "run": "joint",
+     "hints": [
+      "Outcome",
+      "Predictors (the full model)",
+      "Test these jointly = 0",
+      "Other restrictions (optional)",
+      "Chow test (structural break)…",
+      "The numeric outcome of the full model.",
+      "Every predictor in the unrestricted model.",
+      "The predictors whose coefficients you want to test together. Pick them from the list above.",
+      "One per line, written over coefficient names — \"educ = exper\" to test equality, \"educ + exper = 1\" for constant returns to scale."
+     ]
+    },
+    {
+     "label": "Chow test (structural break)…",
+     "run": "chow",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Break across",
+      "OLS (HC1)",
+      "R²",
+      "The numeric outcome.",
+      "The predictors whose coefficients might differ across groups.",
+      "The variable splitting the sample — before/after, region, sex. The test asks whether one regression fits both sides."
+     ]
+    }
+   ],
+   "topics": [
+    "Robust (HC) regression",
+    "Instrumental variables (2SLS)",
+    "Panel regression (FE / RE)",
+    "Specification tests",
+    "Weighted least squares (WLS)",
+    "Joint hypothesis test (F)",
+    "Chow test (structural break)"
+   ]
+  },
+  {
+   "id": "builtin-epi",
+   "name": "Epidemiological measures",
+   "category": "Categorical",
+   "keywords": [
+    "epidemiology",
+    "risk ratio",
+    "relative risk",
+    "odds ratio",
+    "risk difference",
+    "nnt",
+    "number needed to treat",
+    "attributable",
+    "rr",
+    "or"
+   ],
+   "menu": [
+    {
+     "label": "Risk / odds ratios (2×2)…",
+     "run": "run",
+     "hints": [
+      "Exposure / treatment",
+      "Which category is EXPOSED?",
+      "Outcome",
+      "Which category is a CASE?",
+      "Plots",
+      "Risk and odds ratios (log axis)",
+      "The yes/no exposure or treatment whose effect you want.",
+      "Every measure below is the effect of being in this category. With 1 = Yes / 2 = No coding, pick Yes — otherwise the risk ratio describes the effect of being unexposed.",
+      "The yes/no outcome marking who became a case.",
+      "The outcome you are counting — the event, illness or relapse, rather than its absence.",
+      "Tick the chart you want beside the table."
+     ]
+    }
+   ],
+   "topics": [
+    "Risk and odds ratios (2×2)"
+   ]
+  },
+  {
+   "id": "builtin-excel-codec",
+   "name": "Excel codec",
+   "category": "Data",
+   "keywords": [
+    "excel",
+    "xlsx",
+    "xls",
+    "spreadsheet",
+    "workbook",
+    "sheetjs",
+    "file"
+   ],
+   "menu": [],
+   "topics": [
+    "Excel workbooks"
+   ]
+  },
+  {
+   "id": "builtin-factor",
+   "name": "Factor Analysis",
+   "category": "Multivariate",
+   "keywords": [
+    "factor",
+    "efa",
+    "pca",
+    "principal components",
+    "dimension reduction",
+    "loadings"
+   ],
+   "menu": [
+    {
+     "label": "Factor analysis…",
+     "run": "run",
+     "hints": [
+      "Items",
+      "Number of factors (0 = auto, eigenvalue > 1)",
+      "Extraction",
+      "Principal components",
+      "Principal axis",
+      "Maximum likelihood",
+      "Rotation",
+      "Varimax",
+      "None",
+      "Oblimin",
+      "Promax",
+      "Plots",
+      "Loadings heatmap",
+      "The survey or scale items you expect to group into factors.",
+      "How many factors to extract; 0 lets the data decide.",
+      "How factors are pulled out; principal components is the common default.",
+      "How factors are turned to make loadings easier to interpret.",
+      "Tick the chart you want. The scree plot is always drawn."
+     ]
+    }
+   ],
+   "topics": [
+    "Factor analysis",
+    "Scree Plot",
+    "Component",
+    "Eigenvalue"
+   ]
+  },
+  {
+   "id": "builtin-frequencies",
+   "name": "Frequencies",
+   "category": "Descriptive Statistics",
+   "keywords": [
+    "frequency",
+    "counts",
+    "distribution",
+    "table",
+    "mode",
+    "median",
+    "variance",
+    "range",
+    "weight",
+    "weighted"
+   ],
+   "menu": [
+    {
+     "label": "Frequencies…",
+     "run": "run",
+     "hints": [
+      "Statistics",
+      "Weight cases by (optional)",
+      "Plots",
+      "Bar chart",
+      "Pie chart",
+      "Frequency",
+      "The variables to tabulate into counts and percentages.",
+      "Tick the statistics to report in one table above the frequency tables. ",
+      "A survey weight (e.g. WTSSNR), so the table describes the population rather than "
+     ]
+    }
+   ],
+   "topics": [
+    "Make a frequency table",
+    "Add a mode, median or variance",
+    "Count weighted cases",
+    "Frequency"
+   ]
+  },
+  {
+   "id": "builtin-hello-workspace",
+   "name": "Hello Workspace",
+   "category": "Workspaces",
+   "keywords": [
+    "workspace",
+    "demo",
+    "reference",
+    "tab"
+   ],
+   "menu": [],
+   "topics": [
+    "Hello Workspace (reference demo)",
+    "Hello WS"
+   ]
+  },
+  {
+   "id": "builtin-html-export",
+   "name": "HTML Output Export",
+   "category": "Export",
+   "keywords": [
+    "html",
+    "report",
+    "output"
+   ],
+   "menu": [],
+   "topics": [
+    "Export output as HTML"
+   ]
+  },
+  {
+   "id": "builtin-imputation",
+   "name": "Multiple imputation",
+   "category": "Regression",
+   "keywords": [
+    "multiple imputation",
+    "mice",
+    "missing data",
+    "attrition",
+    "rubin",
+    "fmi",
+    "pooled",
+    "pmm"
+   ],
+   "menu": [
+    {
+     "label": "Multiple imputation regression…",
+     "run": "run",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Number of imputations (m)",
+      "Model",
+      "Linear (OLS)",
+      "Logistic (binary outcome)",
+      "Plots",
+      "Pooled estimates with 95% CI",
+      "The outcome to model, even where it has missing values.",
+      "The variables you think predict the outcome.",
+      "How many filled-in datasets to make; 5 is a common start.",
+      "Pick linear for a numeric outcome, logistic for yes/no.",
+      "Tick the chart you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "Multiple imputation regression",
+    "Pooled estimates (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-inequality",
+   "name": "Inequality & segregation",
+   "category": "Descriptive Statistics",
+   "keywords": [
+    "inequality",
+    "gini",
+    "theil",
+    "atkinson",
+    "lorenz",
+    "segregation",
+    "dissimilarity",
+    "isolation",
+    "disparity",
+    "concentration"
+   ],
+   "menu": [
+    {
+     "label": "Inequality (Gini / Theil / Lorenz)…",
+     "run": "inequality",
+     "hints": [
+      "Quantity (e.g. income; non-negative)",
+      "Segregation indices…",
+      "The amount per case whose spread you want to measure."
+     ]
+    },
+    {
+     "label": "Segregation indices…",
+     "run": "segregation",
+     "hints": [
+      "Group A count per unit",
+      "Group B count per unit",
+      "Line of equality",
+      "Headcount of the first group in each area or unit.",
+      "Headcount of the second group in each area or unit."
+     ]
+    }
+   ],
+   "topics": [
+    "Inequality (Gini / Theil / Lorenz)",
+    "Segregation indices",
+    "Lorenz curve",
+    "Cumulative share of population",
+    "Cumulative share of quantity"
+   ]
+  },
+  {
+   "id": "builtin-limdep",
+   "name": "Quantile / Tobit / Heckman",
+   "category": "Regression",
+   "keywords": [
+    "quantile regression",
+    "tobit",
+    "censored",
+    "heckman",
+    "selection",
+    "rq",
+    "limited dependent",
+    "quantreg",
+    "inverse mills"
+   ],
+   "menu": [
+    {
+     "label": "Quantile regression…",
+     "run": "quantile",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Quantiles (comma-separated)",
+      "Plots",
+      "Coefficient path across quantiles",
+      "Tobit (censored) regression…",
+      "The numeric outcome whose distribution you want to model.",
+      "The variables you think shape the outcome.",
+      "Which points of the outcome to model, like .25, .5, .75.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Tobit (censored) regression…",
+     "run": "tobit",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Lower censoring limit (blank = none)",
+      "Upper censoring limit (blank = none)",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "Heckman selection model…",
+      "The outcome that piles up at a floor or ceiling.",
+      "The variables you think predict the outcome.",
+      "The floor value many cases are stuck at, if any.",
+      "The ceiling value many cases are stuck at, if any.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Heckman selection model…",
+     "run": "heckman",
+     "hints": [
+      "Outcome (observed only when selected)",
+      "Outcome predictors",
+      "Selection indicator (1 = observed)",
+      "Selection predictors",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "No effect",
+      "The outcome you only see for selected cases.",
+      "The variables you think predict the outcome itself.",
+      "Marks who is observed: 1 if selected, 0 if not.",
+      "The variables you think drive whether a case is observed.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Quantile regression",
+    "Tobit (censored) regression",
+    "Heckman selection model",
+    "Quantile (τ)",
+    "Coefficients (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-logistic",
+   "name": "Binary Logistic Regression",
+   "category": "Regression",
+   "keywords": [
+    "glm",
+    "logistic",
+    "probit",
+    "logit",
+    "odds",
+    "binary",
+    "regression",
+    "hosmer",
+    "lemeshow",
+    "classification",
+    "casewise",
+    "residuals",
+    "likelihood ratio",
+    "lrtest"
+   ],
+   "menu": [
+    {
+     "label": "Binary Logistic…",
+     "run": "run",
+     "hints": [
+      "Outcome (binary)",
+      "Which category is being modelled?",
+      "Predictors",
+      "Model",
+      "Logit (odds ratios)",
+      "Probit",
+      "Test these jointly = 0 (optional)",
+      "Categorical predictors (optional)",
+      "Reference category",
+      "First",
+      "Last",
+      "Statistics and plots",
+      "Classification table",
+      "Hosmer–Lemeshow goodness-of-fit",
+      "Classification plot",
+      "ROC curve (with AUC)",
+      "Odds-ratio plot (log axis) — a coefficient plot under probit",
+      "The yes/no outcome to model; must have exactly two categories.",
+      "The coefficients describe the probability of THIS category. SPSS models the higher code; with 1 = Yes / 2 = No that is No, so pick Yes if you want the odds of Yes.",
+      "The variables you think predict the outcome.",
+      "Logit gives odds ratios; probit gives the same story in standard-deviation units of a latent index. They almost always agree about what matters.",
+      "Predictors to test together with a likelihood-ratio test — the logit/probit answer to a joint F. Pick them from the predictors above.",
+      "SPSS\\",
+      "Which category each dummy-coded predictor is compared against. SPSS defaults to Last; CrossTab defaults to First, so an assignment that says \"select First, click Change\" already matches."
+     ]
+    }
+   ],
+   "topics": [
+    "Binary logistic regression",
+    "Categorical predictors and the reference category",
+    "1 − specificity (false positive rate)",
+    "Sensitivity (true positive rate)",
+    "Predicted probability"
+   ]
+  },
+  {
+   "id": "builtin-manova",
+   "name": "MANOVA",
+   "category": "Multivariate",
+   "keywords": [
+    "manova",
+    "multivariate",
+    "pillai",
+    "wilks",
+    "hotelling",
+    "roy"
+   ],
+   "menu": [
+    {
+     "label": "MANOVA…",
+     "run": "run",
+     "hints": [
+      "Outcomes (2+ numeric)",
+      "Factor",
+      "Plots",
+      "Profile of group means across the outcomes",
+      "The numeric measures to compare across groups all at once.",
+      "The variable that sorts cases into the groups being compared.",
+      "Tick the chart you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "MANOVA",
+    "Outcome",
+    "Mean (z-scored)"
+   ]
+  },
+  {
+   "id": "builtin-margins",
+   "name": "Marginal effects",
+   "category": "Regression",
+   "keywords": [
+    "marginal effects",
+    "ame",
+    "mem",
+    "average marginal effect",
+    "dydx",
+    "probability",
+    "logit",
+    "probit",
+    "poisson",
+    "glm"
+   ],
+   "menu": [
+    {
+     "label": "Marginal effects (AME / MEM)…",
+     "run": "margins",
+     "hints": [
+      "Outcome",
+      "Which category is being modelled? (logistic/probit only)",
+      "Predictors",
+      "Model",
+      "Logistic — binary outcome (probability)",
+      "Probit — binary outcome (probability)",
+      "Poisson — count outcome (expected count)",
+      "Linear (OLS) — continuous outcome",
+      "Effect type",
+      "Average marginal effect (AME) — recommended",
+      "Marginal effect at the mean (MEM)",
+      "Plots",
+      "Marginal effects with 95% CI",
+      "Logistic",
+      "Probit",
+      "Poisson",
+      "Linear (OLS)",
+      "The outcome to model; match its type to the model below.",
+      "For a binary outcome, the category whose probability the effects describe. Skip this for a linear or Poisson model, where it means nothing.",
+      "The variables you think predict the outcome.",
+      "The model that fits your outcome type, such as binary or count.",
+      "Average the effect over all cases, or for one typical case.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Marginal effects (AME / MEM)"
+   ]
+  },
+  {
+   "id": "builtin-mediation",
+   "name": "Mediation & moderation",
+   "category": "Regression",
+   "keywords": [
+    "mediation",
+    "moderation",
+    "indirect effect",
+    "simple slopes",
+    "interaction",
+    "process",
+    "path analysis",
+    "lavaan",
+    "sobel"
+   ],
+   "menu": [
+    {
+     "label": "Mediation (X → M → Y)…",
+     "run": "mediation",
+     "hints": [
+      "Predictor (X)",
+      "Mediator (M)",
+      "Outcome (Y)",
+      "Covariates (numeric, optional)",
+      "Indirect-effect inference",
+      "Delta method (fast)",
+      "Bootstrap (1000 resamples, slower)",
+      "Plots",
+      "Effects with 95% CI",
+      "Path diagram",
+      "Moderation (X × W)…",
+      "The cause whose effect you want to trace through the mediator.",
+      "The in-between variable you think carries the effect of X.",
+      "The final result that X is thought to influence.",
+      "Extra controls to adjust the paths for, if any.",
+      "How to test the indirect effect; bootstrap is more accurate but slower.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Moderation (X × W)…",
+     "run": "moderation",
+     "hints": [
+      "Outcome (Y)",
+      "Focal predictor (X)",
+      "Moderator (W)",
+      "Covariates (optional)",
+      "Plots",
+      "Simple slopes",
+      "The numeric result you want to explain.",
+      "The predictor whose effect you think depends on the moderator.",
+      "The variable that may strengthen or weaken X\\",
+      "Extra controls to adjust for, if any.",
+      "Tick the chart you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "Mediation (X → M → Y)",
+    "Moderation (X × W)"
+   ]
+  },
+  {
+   "id": "builtin-meta",
+   "name": "Meta-analysis",
+   "category": "Regression",
+   "keywords": [
+    "meta-analysis",
+    "meta analysis",
+    "effect size",
+    "forest plot",
+    "heterogeneity",
+    "random effects",
+    "metafor",
+    "evidence synthesis",
+    "systematic review",
+    "meta-regression"
+   ],
+   "menu": [
+    {
+     "label": "Meta-analysis…",
+     "run": "metaAnalysis",
+     "hints": [
+      "Effect size (one row per study)",
+      "Precision (SE or variance)",
+      "Precision is",
+      "Standard error",
+      "Sampling variance",
+      "Model",
+      "Random effects (REML)",
+      "Fixed / common effect",
+      "Moderators (meta-regression, optional)",
+      "Study label (optional)",
+      "Each study\\",
+      "Each effect size\\",
+      "Whether the precision column holds a standard error or a variance.",
+      "Random effects allows studies to differ; fixed assumes one true effect.",
+      "Study-level variables that may explain differing effects.",
+      "A name for each study, used to label the forest plot."
+     ]
+    }
+   ],
+   "topics": [
+    "Meta-analysis",
+    "Forest plot"
+   ]
+  },
+  {
+   "id": "builtin-mixedanova",
+   "name": "ANCOVA & repeated measures",
+   "category": "Compare Means",
+   "keywords": [
+    "ancova",
+    "ancova",
+    "repeated measures",
+    "mixed anova",
+    "within subjects",
+    "sphericity",
+    "covariate",
+    "aov",
+    "afex",
+    "emmeans",
+    "type iii"
+   ],
+   "menu": [
+    {
+     "label": "ANCOVA…",
+     "run": "ancova",
+     "hints": [
+      "Outcome",
+      "Factor(s)",
+      "Covariate(s)",
+      "Plots",
+      "Estimated marginal means with 95% CI",
+      "Repeated-measures / mixed ANOVA…",
+      "The numeric measure whose group means you want to compare.",
+      "The grouping variables whose effect on the outcome you test.",
+      "Continuous variables to adjust for before testing the factors.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Repeated-measures / mixed ANOVA…",
+     "run": "mixedAnova",
+     "hints": [
+      "Repeated measures (one column per condition/time)",
+      "Between-subjects factor (optional)",
+      "One column per condition or time point, measured on the same people.",
+      "A grouping variable to compare across, such as treatment group."
+     ]
+    }
+   ],
+   "topics": [
+    "ANCOVA",
+    "Repeated-measures / mixed ANOVA",
+    "Estimated marginal means (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-mixture",
+   "name": "Latent Class & Profile Analysis",
+   "category": "Analyze",
+   "keywords": [
+    "latent class",
+    "lca",
+    "latent profile",
+    "lpa",
+    "mixture model",
+    "finite mixture",
+    "poLCA",
+    "flexmix",
+    "mplus",
+    "typology",
+    "subgroups",
+    "clustering",
+    "model-based clustering",
+    "class membership",
+    "entropy",
+    "BIC",
+    "growth mixture",
+    "gmm",
+    "trajectory",
+    "trajectory classes",
+    "group-based trajectory",
+    "nagin",
+    "lcga",
+    "latent class growth",
+    "change over time"
+   ],
+   "menu": [
+    {
+     "label": "Latent class analysis (categorical items)…",
+     "run": "lca",
+     "hints": [
+      "Indicators (categorical)",
+      "Most classes to consider",
+      "Random seed",
+      "Save each case’s class?",
+      "No",
+      "Yes — new dataset with class membership",
+      "Plots",
+      "Class profile plot",
+      "Latent profile analysis (continuous items)…",
+      "The items whose pattern of answers might reveal subgroups. Their categories are recoded to 1…K for the model, and the mapping is printed.",
+      "Every number of classes from 1 up to this is fitted and compared; the detail is reported for this one.",
+      "These models start from random values, so the seed is what makes the result reproducible. Change it to check the solution is stable.",
+      "Puts the class and its probability in a new dataset, so classes can be crosstabbed or compared.",
+      "Tick the chart you want. The class profile plot is how a class solution is reported."
+     ]
+    },
+    {
+     "label": "Latent profile analysis (continuous items)…",
+     "run": "lpa",
+     "hints": [
+      "Indicators (numeric)",
+      "Most profiles to consider",
+      "Random seed",
+      "Save each case’s profile?",
+      "No",
+      "Yes — new dataset with profile membership",
+      "Plots",
+      "Class profile plot",
+      "Growth mixture model (classes of trajectory)…",
+      "The measures whose pattern might reveal subgroups — scale scores, symptom counts, test results.",
+      "Every number of profiles from 1 up to this is fitted and compared; the detail is reported for this one.",
+      "These models start from random values, so the seed is what makes the result reproducible. Change it to check the solution is stable.",
+      "Puts the profile and its probability in a new dataset, so profiles can be crosstabbed or compared.",
+      "Tick the chart you want. The class profile plot is how a class solution is reported."
+     ]
+    },
+    {
+     "label": "Growth mixture model (classes of trajectory)…",
+     "run": "gmm",
+     "hints": [
+      "The same measure at each occasion, earliest first",
+      "Most classes to consider",
+      "Random seed",
+      "Save each person’s class?",
+      "No",
+      "Yes — new dataset with class membership",
+      "Plots",
+      "Trajectory plot (one line per class)",
+      "One column per wave, in time order — the order IS the time axis. Classes are groups of people whose trajectories differ.",
+      "Every number of trajectory classes from 1 up to this is fitted and compared; the detail is reported for this one.",
+      "These models start from random values, so the seed is what makes the result reproducible. Change it to check the solution is stable.",
+      "Puts the trajectory class and its probability in a new dataset, so classes can be crosstabbed or compared.",
+      "Tick the chart you want. The trajectory plot is how a growth mixture is reported."
+     ]
+    }
+   ],
+   "topics": [
+    "Latent class analysis",
+    "Latent profile analysis",
+    "Growth mixture model",
+    "Class profiles",
+    "Indicator",
+    "Probability of this answer",
+    "Profile means",
+    "Mean",
+    "Estimated trajectory by class"
+   ]
+  },
+  {
+   "id": "builtin-multilevel",
+   "name": "Multilevel models",
+   "category": "Regression",
+   "keywords": [
+    "multilevel",
+    "mixed effects",
+    "hierarchical",
+    "lmer",
+    "glmer",
+    "random effects",
+    "random intercept",
+    "random slope",
+    "icc",
+    "nested",
+    "clustered",
+    "hlm"
+   ],
+   "menu": [
+    {
+     "label": "Linear mixed model…",
+     "run": "linear",
+     "hints": [
+      "Outcome",
+      "Fixed-effect predictors",
+      "Grouping variable (random intercept)",
+      "Random slope for (optional)",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "Random effects (caterpillar plot)",
+      "Logistic mixed model…",
+      "The numeric measure you want to explain.",
+      "Predictors whose average effect you want to estimate.",
+      "The cluster each case belongs to, such as school or clinic.",
+      "A predictor whose effect is allowed to vary across groups.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Logistic mixed model…",
+     "run": "logistic",
+     "hints": [
+      "Binary outcome",
+      "Which category is being modelled?",
+      "Fixed-effect predictors",
+      "Grouping variable (random intercept)",
+      "Plots",
+      "Odds-ratio plot (log axis)",
+      "Random effects (caterpillar plot)",
+      "Count mixed model (Poisson / NB)…",
+      "The yes/no outcome to model; must have exactly two categories.",
+      "Odds ratios describe the odds of THIS category. With 1 = Yes / 2 = No coding, pick Yes — otherwise every effect is reported upside down.",
+      "Predictors whose average effect you want to estimate.",
+      "The cluster each case belongs to, such as school or clinic.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Count mixed model (Poisson / NB)…",
+     "run": "count",
+     "hints": [
+      "Count outcome",
+      "Fixed-effect predictors",
+      "Grouping variable (random intercept)",
+      "Exposure (optional)",
+      "Distribution",
+      "Poisson",
+      "Negative binomial (overdispersed counts)",
+      "Plots",
+      "Rate-ratio plot (log axis)",
+      "Random effects (caterpillar plot)",
+      "A whole number of things that happened — tackles, injuries, visits. Not a rate, and not negative.",
+      "Predictors whose average effect you want to estimate.",
+      "The cluster each case belongs to — player, match, team, clinic.",
+      "How much opportunity each case had — minutes played, possessions, person-years. Supply it and every effect becomes a RATE ratio instead of a count ratio.",
+      "Start with Poisson. If the dispersion it reports is well above 1, come back and choose negative binomial.",
+      "Tick the charts you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "Linear mixed model",
+    "Count mixed model (Poisson / negative binomial)",
+    "Logistic mixed model",
+    "Fixed effects (95% CI)",
+    "Fixed effects (odds ratios, 95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-ndjson-codec",
+   "name": "JSON Lines codec",
+   "category": "Data",
+   "keywords": [
+    "json",
+    "ndjson",
+    "jsonl",
+    "json lines",
+    "newline delimited",
+    "stream",
+    "api",
+    "import",
+    "export"
+   ],
+   "menu": [],
+   "topics": [
+    "JSON Lines"
+   ]
+  },
+  {
+   "id": "builtin-nonparametric",
+   "name": "Nonparametric Tests",
+   "category": "Nonparametric",
+   "keywords": [
+    "mann-whitney",
+    "wilcoxon",
+    "kruskal-wallis",
+    "rank",
+    "ordinal",
+    "nonparametric"
+   ],
+   "menu": [
+    {
+     "label": "Mann-Whitney U (2 groups)…",
+     "run": "mannWhitney",
+     "hints": [
+      "Test variable",
+      "Groups",
+      "Group 1",
+      "Group 2",
+      "Plots",
+      "Distribution by group (box plot)",
+      "Wilcoxon signed-rank (paired)…",
+      "The numeric or ordinal measure whose ranks you compare.",
+      "The variable that splits cases into groups; pick the two to compare next.",
+      "The first group to compare. A variable with more than two groups can now be compared two at a time rather than being refused.",
+      "The second group, compared against Group 1.",
+      "Tick the charts you want. A rank test is read off the distributions, so that is what these draw."
+     ]
+    },
+    {
+     "label": "Wilcoxon signed-rank (paired)…",
+     "run": "wilcoxon",
+     "hints": [
+      "Variable 1",
+      "Variable 2",
+      "Plots",
+      "One line per case (before-after)",
+      "Distribution of the differences",
+      "Kruskal-Wallis (k groups)…",
+      "The first of two repeated measures on the same cases.",
+      "The second measure, compared against the first.",
+      "Tick the charts you want beside the table."
+     ]
+    },
+    {
+     "label": "Kruskal-Wallis (k groups)…",
+     "run": "kruskal",
+     "hints": [
+      "Test variable",
+      "Groups",
+      "Plots",
+      "Distribution by group (box plot)",
+      "The numeric or ordinal measure whose ranks you compare.",
+      "The variable that splits cases into three or more groups.",
+      "Tick the charts you want. A rank test is read off the distributions, so that is what these draw."
+     ]
+    }
+   ],
+   "topics": [
+    "Mann-Whitney U (two groups)",
+    "Wilcoxon signed-rank (paired)",
+    "Kruskal-Wallis (k groups)",
+    "Difference",
+    "Count"
+   ]
+  },
+  {
+   "id": "builtin-ordinal",
+   "name": "Ordinal & multinomial",
+   "category": "Regression",
+   "keywords": [
+    "ordinal",
+    "multinomial",
+    "logistic",
+    "polr",
+    "proportional odds",
+    "multinom",
+    "likert",
+    "rrr",
+    "relative risk ratio",
+    "categorical outcome"
+   ],
+   "menu": [
+    {
+     "label": "Ordinal logistic regression…",
+     "run": "ordinal",
+     "hints": [
+      "Ordered outcome",
+      "Predictors",
+      "Plots",
+      "Odds-ratio plot (log axis)",
+      "Multinomial logistic regression…",
+      "The ranked outcome to model, such as a Likert agreement scale.",
+      "The variables you think shift the outcome up or down.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Multinomial logistic regression…",
+     "run": "multinomial",
+     "hints": [
+      "Unordered outcome",
+      "Reference category",
+      "Predictors",
+      "Plots",
+      "Odds-ratio plot (log axis)",
+      "Ordinal mixed model (repeated measures)…",
+      "The category outcome with no natural order, like party chosen.",
+      "Every other category is compared against this one, so it decides what each relative-risk ratio means. Defaults to the first category.",
+      "The variables you think predict which category cases fall into.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    },
+    {
+     "label": "Ordinal mixed model (repeated measures)…",
+     "run": "ordinalMixed",
+     "hints": [
+      "Ordered outcome",
+      "Predictors",
+      "Grouping variable (random intercept)",
+      "Plots",
+      "Odds-ratio plot (log axis)",
+      "Multinomial mixed model (repeated measures)…",
+      "The ranked outcome, measured more than once per unit.",
+      "The variables you think shift the outcome up or down.",
+      "What was measured repeatedly — player, patient, pupil, club.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Multinomial mixed model (repeated measures)…",
+     "run": "multinomialMixed",
+     "hints": [
+      "Unordered outcome",
+      "Reference category",
+      "Predictors",
+      "Grouping variable (random intercept)",
+      "The category outcome, measured more than once per unit.",
+      "Every other category is compared against this one. Defaults to the first.",
+      "The variables you think predict which category cases fall into.",
+      "What was measured repeatedly."
+     ]
+    }
+   ],
+   "topics": [
+    "Ordinal logistic regression",
+    "Ordinal and multinomial with repeated measures",
+    "Multinomial logistic regression",
+    "Odds ratios (95% CI)",
+    "Fixed effects (odds ratios, 95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-ordination",
+   "name": "Correspondence & MDS",
+   "category": "Multivariate",
+   "keywords": [
+    "correspondence analysis",
+    "ca",
+    "biplot",
+    "mds",
+    "multidimensional scaling",
+    "perceptual map",
+    "cmdscale",
+    "inertia",
+    "ordination"
+   ],
+   "menu": [
+    {
+     "label": "Correspondence analysis…",
+     "run": "correspondence",
+     "hints": [
+      "Row variable",
+      "Column variable",
+      "Multidimensional scaling (MDS)…",
+      "The category that forms the rows of the table.",
+      "The category that forms the columns of the table."
+     ]
+    },
+    {
+     "label": "Multidimensional scaling (MDS)…",
+     "run": "mds",
+     "hints": [
+      "Attributes (numeric)",
+      "Object label (optional)",
+      "The measures used to judge how similar objects are.",
+      "A name for each object to show on the map."
+     ]
+    }
+   ],
+   "topics": [
+    "Correspondence analysis",
+    "Multidimensional scaling (MDS)",
+    "Correspondence biplot",
+    "MDS perceptual map"
+   ]
+  },
+  {
+   "id": "builtin-parquet-codec",
+   "name": "Parquet codec",
+   "category": "Data",
+   "keywords": [
+    "parquet",
+    "apache",
+    "columnar",
+    "big data",
+    "compressed",
+    "arrow",
+    "import",
+    "export"
+   ],
+   "menu": [],
+   "topics": [
+    "Parquet"
+   ]
+  },
+  {
+   "id": "builtin-performance",
+   "name": "Performance Analysis (Sport)",
+   "category": "Performance",
+   "keywords": [
+    "performance analysis",
+    "notational analysis",
+    "sport",
+    "sports",
+    "coaching",
+    "coach",
+    "player",
+    "squad",
+    "team",
+    "rubric",
+    "role profile",
+    "position",
+    "rating",
+    "scouting",
+    "football",
+    "soccer",
+    "basketball",
+    "hockey",
+    "netball",
+    "rugby",
+    "athlete",
+    "player profile",
+    "radar",
+    "spider"
+   ],
+   "menu": [
+    {
+     "label": "Player profiles…",
+     "run": "profiles",
+     "hints": [
+      "Role profile",
+      "Ratings to use",
+      "All sources (mean)",
+      "Assessment",
+      "Charts",
+      "Profile per player, against the squad average",
+      "Change between assessments…",
+      "Which set of criteria to report.",
+      "Both sources averaged, or one on its own — useful when the coach and the ",
+      "Which round of rating to report. Leave blank for every rating on record.",
+      "Nothing is drawn unless you ask. Charts open as radars; switch to bars or "
+     ]
+    },
+    {
+     "label": "Change between assessments…",
+     "run": "change",
+     "hints": [
+      "Role profile",
+      "Earlier assessment",
+      "Later assessment",
+      "Charts",
+      "Both rounds on one profile",
+      "Export matches to a dataset…",
+      "The profile both rounds were rated against.",
+      "The round to measure change FROM.",
+      "The round to measure change TO. Change is later minus earlier, so an ",
+      "Both rounds on one profile, rather than a chart of the differences — "
+     ]
+    },
+    {
+     "label": "Export matches to a dataset…",
+     "run": "exportMatches",
+     "hints": [
+      "Event rate over match time…"
+     ]
+    },
+    {
+     "label": "Event rate over match time…",
+     "run": "eventRate",
+     "hints": [
+      "Match minute",
+      "Event type (optional)",
+      "Which event",
+      "Minutes per interval",
+      "Half-time, in minutes (0 = none)",
+      "Export ratings to a dataset…",
+      "The minute each event happened. One row per event — this is the feed your provider exports, not a summary.",
+      "The column naming each event. Leave blank to count every row.",
+      "The one event type to count — defensive challenges, entries into the final third.",
+      "Narrower finds a sharper change and counts fewer events in each interval. 3 over a 90-minute match gives 30 intervals.",
+      "Marked on the chart, and a change found near it is flagged — half-time is a scheduled discontinuity, so finding one there is finding the clock."
+     ]
+    },
+    {
+     "label": "Export ratings to a dataset…",
+     "run": "exportRatings",
+     "hints": [
+      "Role profile",
+      "Shape",
+      "Long — one row per player × criterion × source",
+      "By criterion — for reliability and clustering",
+      "By rater — for agreement and ICC",
+      "Rubric health…",
+      "Which profile to export.",
+      "Pick the shape the analysis you are heading for needs — each one wants the "
+     ]
+    },
+    {
+     "label": "Rubric health…",
+     "run": "rubricHealth",
+     "hints": [
+      "Role profile",
+      "Is this profile measuring one thing, and is every criterion earning its place?"
+     ]
+    }
+   ],
+   "topics": [
+    "Rate a squad against a role profile",
+    "Read a squad as profiles",
+    "Is my role profile any good?",
+    "Has anyone improved?",
+    "Event rate over match time",
+    "Matches, weather and air quality",
+    "Performance",
+    "Criterion"
+   ]
+  },
+  {
+   "id": "builtin-plots",
+   "name": "Plots",
+   "category": "Graphs",
+   "keywords": [
+    "chart",
+    "histogram",
+    "scatter",
+    "boxplot",
+    "bar",
+    "bar chart",
+    "line",
+    "line chart",
+    "pie",
+    "plot",
+    "bins"
+   ],
+   "menu": [
+    {
+     "label": "Histogram…",
+     "run": "histogram",
+     "hints": [
+      "Bar chart…",
+      "The numeric variable whose distribution you want to see."
+     ]
+    },
+    {
+     "label": "Bar chart…",
+     "run": "bar",
+     "hints": [
+      "Line chart…",
+      "The category variable to draw one bar per value of."
+     ]
+    },
+    {
+     "label": "Line chart…",
+     "run": "line",
+     "hints": [
+      "Scatter…",
+      "The variable to plot the distribution of — a line joins the count at each value."
+     ]
+    },
+    {
+     "label": "Scatter…",
+     "run": "scatter",
+     "hints": [
+      "X",
+      "Y",
+      "Trends over time…",
+      "The variable on the horizontal axis.",
+      "The variable on the vertical axis."
+     ]
+    },
+    {
+     "label": "Trends over time…",
+     "run": "trends",
+     "hints": [
+      "X axis",
+      "Group (optional)",
+      "Measure (optional)",
+      "Plot",
+      "Count of cases",
+      "Mean of the measure",
+      "Boxplot…",
+      "The axis to plot across — often a time variable like year.",
+      "A category to draw one line / bar segment per group (e.g. income bracket). Omit for a single series.",
+      "A numeric measure — used only when “Value” is Mean.",
+      "How many cases there are, or the average of the measure above. Counts can be switched to percentages in Chart options afterwards."
+     ]
+    },
+    {
+     "label": "Boxplot…",
+     "run": "boxplot",
+     "hints": [
+      "Variable",
+      "Split by (optional)",
+      "Pie chart…",
+      "The numeric measure to summarize with the box.",
+      "A grouping variable to draw one box per group."
+     ]
+    },
+    {
+     "label": "Pie chart…",
+     "run": "pie",
+     "hints": [
+      "Bar chart with error bars…",
+      "The category variable whose shares form the slices."
+     ]
+    },
+    {
+     "label": "Bar chart with error bars…",
+     "run": "errorBars",
+     "hints": [
+      "Measure",
+      "Groups",
+      "Violin plot…",
+      "The numeric measure whose group means are plotted.",
+      "The variable defining the bars to compare."
+     ]
+    },
+    {
+     "label": "Violin plot…",
+     "run": "violin",
+     "hints": [
+      "Measure",
+      "Groups (optional)",
+      "Replicate (optional)",
+      "Dot plot (column scatter)…",
+      "The numeric measure whose distribution shape you want to see.",
+      "A category to draw one violin per group. Omit for a single distribution.",
+      "Biological/experimental replicate. Supply it to get a SuperPlot: points coloured by replicate, with each replicate’s mean marked."
+     ]
+    },
+    {
+     "label": "Dot plot (column scatter)…",
+     "run": "dotplot",
+     "hints": [
+      "Measure",
+      "Groups (optional)",
+      "Replicate (optional)",
+      "Before-after plot…",
+      "The numeric measure — every observation is drawn.",
+      "A category to draw one column per group.",
+      "Biological/experimental replicate. Supply it to get a SuperPlot: points coloured by replicate, with each replicate’s mean marked."
+     ]
+    },
+    {
+     "label": "Before-after plot…",
+     "run": "beforeAfter",
+     "hints": [
+      "Conditions",
+      "Subject id (optional)",
+      "Two or more columns measured on the same subjects (e.g. pre and post). One line is drawn per row.",
+      "Labels each line. Omit to number the rows."
+     ]
+    }
+   ],
+   "topics": [
+    "Choose the right chart",
+    "Histogram",
+    "Bar chart",
+    "Line chart",
+    "Scatter plot",
+    "Trends over time",
+    "Boxplot",
+    "Pie chart",
+    "Bar chart with error bars",
+    "Violin plot (and SuperPlots)",
+    "Dot plot (column scatter)",
+    "Before-after plot"
+   ]
+  },
+  {
+   "id": "builtin-rdata-export",
+   "name": "R Data Export",
+   "category": "Export",
+   "keywords": [
+    "r",
+    "rds",
+    "rdata",
+    "dataframe",
+    "export",
+    "reproducible"
+   ],
+   "menu": [],
+   "topics": [
+    "Export data for R"
+   ]
+  },
+  {
+   "id": "builtin-readstat-codec",
+   "name": "SPSS / Stata / SAS codec",
+   "category": "Data",
+   "keywords": [
+    "spss",
+    "sav",
+    "zsav",
+    "stata",
+    "dta",
+    "sas",
+    "sas7bdat",
+    "por",
+    "xpt",
+    "import",
+    "export",
+    "labels",
+    "value labels"
+   ],
+   "menu": [],
+   "topics": [
+    "SPSS, Stata and SAS files",
+    "Value labels are in a separate file"
+   ]
+  },
+  {
+   "id": "builtin-regression",
+   "name": "Linear Regression",
+   "category": "Regression",
+   "keywords": [
+    "lm",
+    "linear",
+    "ols",
+    "regression",
+    "vif",
+    "residuals",
+    "diagnostics",
+    "cook",
+    "beta",
+    "standardized",
+    "aic",
+    "bic",
+    "interaction",
+    "squared",
+    "quadratic",
+    "functional form"
+   ],
+   "menu": [
+    {
+     "label": "Linear…",
+     "run": "run",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "Squared terms for (optional)",
+      "Two-way interactions among (optional)",
+      "Plots",
+      "Coefficient plot (estimates with 95% CI)",
+      "The numeric measure you want to explain or predict.",
+      "The variables you think predict the outcome.",
+      "Adds x² alongside x, letting the effect bend — rising then falling, like earnings over a career. Pick from the predictors above.",
+      "Adds every pairwise product of the variables you pick, letting one predictor’s effect depend on another. Pick two or more from the predictors above.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Linear regression",
+    "Coefficients (95% CI)",
+    "Residuals vs Fitted",
+    "Fitted values",
+    "Residuals",
+    "Normal Q–Q (residuals)",
+    "Theoretical quantiles",
+    "Sample quantiles"
+   ]
+  },
+  {
+   "id": "builtin-reliability",
+   "name": "Reliability Analysis",
+   "category": "Scale",
+   "keywords": [
+    "cronbach",
+    "alpha",
+    "reliability",
+    "scale",
+    "internal consistency",
+    "items"
+   ],
+   "menu": [
+    {
+     "label": "Reliability analysis…",
+     "run": "run",
+     "hints": [
+      "Scale items",
+      "Plots",
+      "Item-total correlations",
+      "Alpha if item deleted",
+      "r (item vs rest)",
+      "Conventional floor (.30)",
+      "The survey items expected to measure one construct.",
+      "Tick the charts you want beside the tables."
+     ]
+    }
+   ],
+   "topics": [
+    "Reliability analysis",
+    "Corrected item-total correlation",
+    "Item",
+    "Correlation",
+    "Alpha if item deleted",
+    "Alpha"
+   ]
+  },
+  {
+   "id": "builtin-sced",
+   "name": "Single-Case Design",
+   "category": "Single-Case Design",
+   "keywords": [
+    "sced",
+    "single case",
+    "multiple baseline",
+    "tau-u",
+    "nap",
+    "pnd",
+    "ird",
+    "aba",
+    "abab",
+    "applied behaviour analysis",
+    "special education",
+    "n-of-1",
+    "overlap"
+   ],
+   "menu": [
+    {
+     "label": "Non-overlap indices (NAP, PND, Tau-U, IRD)…",
+     "run": "run",
+     "hints": [
+      "Outcome",
+      "Phase",
+      "Case (optional)",
+      "Session (optional)",
+      "Improvement means",
+      "Higher scores (increase)",
+      "Lower scores (decrease)",
+      "Multiple-baseline graph…",
+      "The behaviour being measured each session.",
+      "Baseline vs intervention. The first value to appear in session order is treated as the baseline.",
+      "Participant or behaviour — one graph panel and one row of statistics per case.",
+      "Measurement occasion. Omit to use the order of the rows within each case.",
+      "Whether a successful intervention pushes the outcome up (e.g. words read) or down (e.g. outbursts)."
+     ]
+    },
+    {
+     "label": "Multiple-baseline graph…",
+     "run": "graph",
+     "hints": [
+      "Outcome",
+      "Phase",
+      "Case (optional)",
+      "Session (optional)",
+      "Context (optional)",
+      "Multiple-baseline graph, several measures…",
+      "The behaviour being measured each session.",
+      "Baseline vs intervention (and any further conditions — an ABAB reversal draws all its phase lines).",
+      "Participant or behaviour — one stacked panel per case, sharing the session axis.",
+      "Measurement occasion. Omit to use the order of the rows within each case.",
+      "The antecedent each behaviour is scored against (e.g. “Newcomer’s arrival”). Printed down the left edge of its panel."
+     ]
+    },
+    {
+     "label": "Multiple-baseline graph, several measures…",
+     "run": "graphSeries",
+     "hints": [
+      "Value",
+      "Measure",
+      "Phase",
+      "Case (optional)",
+      "Session (optional)",
+      "Context (optional)",
+      "The score column. In long format every measure shares one value column.",
+      "Which dependent variable each row records (e.g. “Eye contact”). Each becomes its own marker within the panel.",
+      "Baseline vs intervention. The first value to appear in session order is treated as the baseline.",
+      "Participant or behaviour — one stacked panel per case, sharing the session axis.",
+      "Measurement occasion. Omit to use the order of the rows within each case.",
+      "The antecedent each behaviour is scored against. Printed down the left edge of its panel."
+     ]
+    }
+   ],
+   "topics": [
+    "Non-overlap indices (NAP, PND, Tau-U, IRD)",
+    "Multiple-baseline graph",
+    "Multiple-baseline graph, several measures"
+   ]
+  },
+  {
+   "id": "builtin-sem",
+   "name": "CFA & SEM",
+   "category": "Multivariate",
+   "keywords": [
+    "cfa",
+    "sem",
+    "lavaan",
+    "confirmatory factor analysis",
+    "structural equation",
+    "latent",
+    "fit indices",
+    "loadings"
+   ],
+   "menu": [
+    {
+     "label": "Confirmatory factor analysis…",
+     "run": "cfa",
+     "hints": [
+      "Items (one factor)",
+      "Factor name",
+      "Plots",
+      "Standardized loadings",
+      "Path diagram",
+      "Latent growth curve…",
+      "The scale items expected to measure one underlying factor.",
+      "A short name for the factor these items measure.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Latent growth curve…",
+     "run": "growth",
+     "hints": [
+      "The same measure at each occasion, earliest first",
+      "Add a quadratic (curved) term?",
+      "No — linear change",
+      "Yes — allow curvature",
+      "Structural equation model (syntax)…",
+      "One column per wave, in time order — the order IS the time axis.",
+      "A straight line assumes a constant rate of change; a quadratic lets the rate itself change."
+     ]
+    },
+    {
+     "label": "Structural equation model (syntax)…",
+     "run": "sem",
+     "hints": [
+      "Variables used in the model",
+      "Every variable named in your model syntax below.",
+      "The equations defining your factors and relationships among them."
+     ]
+    }
+   ],
+   "topics": [
+    "Confirmatory factor analysis",
+    "Latent growth curve",
+    "Structural equation model (lavaan syntax)",
+    "Standardized loadings (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-sequence",
+   "name": "Sequences & transitions",
+   "category": "Time Series",
+   "keywords": [
+    "sequence",
+    "transition",
+    "transition matrix",
+    "markov",
+    "markov chain",
+    "what follows what",
+    "lag",
+    "lag sequential",
+    "next action",
+    "chain",
+    "entropy",
+    "shannon entropy",
+    "conditional entropy",
+    "predictability",
+    "unpredictability",
+    "notational analysis",
+    "possession",
+    "rally",
+    "pathway"
+   ],
+   "menu": [
+    {
+     "label": "Transition matrix (Markov)…",
+     "run": "transitions",
+     "hints": [
+      "What happened",
+      "Chain (match, possession, case)",
+      "Order within the chain (optional)",
+      "Probabilities",
+      "Row — given the current state",
+      "Counts only",
+      "Plots",
+      "Transition heatmap",
+      "Entropy and predictability…",
+      "The column naming each event — pass, tackle, shot. One row per event, in order.",
+      "What separates one sequence from the next. Without it the end of one match is treated as leading into the start of the next.",
+      "A time or sequence number. Leave blank to use the order of the rows.",
+      "Row probabilities are the usual reading: given this state, what comes next.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Entropy and predictability…",
+     "run": "entropy",
+     "hints": [
+      "What happened",
+      "Chain (match, possession, case)",
+      "Order within the chain (optional)",
+      "Compare across (optional)",
+      "The column naming each event.",
+      "What separates one sequence from the next. Needed for the conditional entropy to mean anything.",
+      "A time or sequence number. Leave blank to use the order of the rows.",
+      "Report the entropies separately for each level — team, half, season."
+     ]
+    }
+   ],
+   "topics": [
+    "Transition matrix — what follows what",
+    "Entropy and predictability"
+   ]
+  },
+  {
+   "id": "builtin-sna",
+   "name": "Social network analysis",
+   "category": "Multivariate",
+   "keywords": [
+    "social network",
+    "sna",
+    "network",
+    "graph",
+    "centrality",
+    "betweenness",
+    "degree",
+    "density",
+    "igraph",
+    "edge list"
+   ],
+   "menu": [
+    {
+     "label": "Network analysis (edge list)…",
+     "run": "run",
+     "hints": [
+      "From (source node)",
+      "To (target node)",
+      "Edges are",
+      "Undirected",
+      "Directed",
+      "Layout",
+      "The actor at one end of each tie.",
+      "The actor at the other end of each tie.",
+      "Choose directed if ties have a sender and receiver.",
+      "Recomputes the figure in R — a few seconds on a large network."
+     ]
+    }
+   ],
+   "topics": [
+    "Network analysis (edge list)",
+    "Network"
+   ]
+  },
+  {
+   "id": "builtin-spatial",
+   "name": "Spatial analysis",
+   "category": "Spatial",
+   "keywords": [
+    "spatial",
+    "gis",
+    "moran",
+    "geary",
+    "autocorrelation",
+    "choropleth",
+    "map",
+    "sf",
+    "spdep",
+    "geojson",
+    "lisa",
+    "geocode",
+    "geocoding",
+    "point in polygon",
+    "spatial join",
+    "latitude",
+    "longitude",
+    "coordinates",
+    "region",
+    "assign regions"
+   ],
+   "menu": [
+    {
+     "label": "Spatial autocorrelation (Moran’s I)…",
+     "run": "autocorrelation",
+     "hints": [
+      "Value to test",
+      "X / longitude",
+      "Y / latitude",
+      "Neighbours (k)",
+      "Also find WHERE the clustering is",
+      "No — the overall test is enough",
+      "Yes — local Moran’s I (LISA)",
+      "Spatial lag regression…",
+      "The measure to check for geographic clustering.",
+      "The east–west coordinate of each case.",
+      "The north–south coordinate of each case.",
+      "How many nearest neighbours define each point’s local area.",
+      "Moran’s I is one number for the whole map. The local version scores every location, so you can see which places form the clusters."
+     ]
+    },
+    {
+     "label": "Spatial lag regression…",
+     "run": "lagregression",
+     "hints": [
+      "Outcome",
+      "Predictors",
+      "X / longitude",
+      "Y / latitude",
+      "Neighbours (k)",
+      "Choropleth map…",
+      "The numeric outcome to model.",
+      "The numeric predictors of the outcome.",
+      "The east–west coordinate of each case.",
+      "The north–south coordinate of each case.",
+      "How many nearest neighbours define the spatial weights."
+     ]
+    },
+    {
+     "label": "Choropleth map…",
+     "run": "choropleth",
+     "hints": [
+      "Region key (in your data)",
+      "Value to map",
+      "Boundary map (GeoJSON)",
+      "Matching property in the map",
+      "The column identifying each region (e.g. county FIPS, state code).",
+      "The measure to shade each region by (averaged per region).",
+      "A GeoJSON of region shapes — bring any geography (no map tiles, stays on-device).",
+      "The GeoJSON property that matches your region key (e.g. GEOID)."
+     ]
+    }
+   ],
+   "topics": [
+    "Spatial autocorrelation (Moran\\",
+    "Spatial lag regression",
+    "Choropleth map",
+    "Map"
+   ]
+  },
+  {
+   "id": "builtin-survey",
+   "name": "weight",
+   "category": "Survey",
+   "keywords": [
+    "survey",
+    "weights",
+    "complex sample",
+    "svydesign",
+    "svyglm",
+    "strata",
+    "cluster",
+    "gss",
+    "nhanes",
+    "anes"
+   ],
+   "menu": [
+    {
+     "label": "Weighted means…",
+     "run": "means",
+     "hints": [
+      "Variables (numeric)",
+      "Plots",
+      "Weighted means with 95% CI",
+      "Weighted crosstab…",
+      "The numeric measures whose weighted averages you want.",
+      "Tick the chart you want beside the tables."
+     ]
+    },
+    {
+     "label": "Weighted crosstab…",
+     "run": "crosstab",
+     "hints": [
+      "Row variable",
+      "Column variable",
+      "Survey regression…",
+      "The category variable shown down the rows of the table.",
+      "The category variable shown across the columns of the table."
+     ]
+    },
+    {
+     "label": "Survey regression…",
+     "run": "regression",
+     "hints": [
+      "Outcome",
+      "Which category is being modelled? (logistic only)",
+      "Predictors",
+      "Model",
+      "Linear",
+      "Logistic (binary outcome)",
+      "The measure you want to explain; binary for logistic.",
+      "For a logistic model, the category the odds ratios describe. Skip this for a linear model, where it means nothing.",
+      "The variables you think predict the outcome.",
+      "Linear for a continuous outcome; logistic for a yes/no outcome."
+     ]
+    }
+   ],
+   "topics": [
+    "Weighted means",
+    "Weighted crosstab",
+    "Survey regression",
+    "Weighted means (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-survival",
+   "name": "Survival analysis",
+   "category": "Survival",
+   "keywords": [
+    "survival",
+    "kaplan-meier",
+    "kaplan meier",
+    "log-rank",
+    "cox",
+    "proportional hazards",
+    "hazard ratio",
+    "time to event",
+    "censoring",
+    "event history"
+   ],
+   "menu": [
+    {
+     "label": "Kaplan–Meier & log-rank…",
+     "run": "kaplanMeier",
+     "hints": [
+      "Time to event",
+      "Event indicator",
+      "Which category means the EVENT happened?",
+      "Compare groups (optional)",
+      "Cox proportional hazards…",
+      "Follow-up time until the event or censoring.",
+      "Marks whether the event happened or the case was censored.",
+      "Everything else counts as censored. Get this backwards and the curves describe survival from the wrong state — with 1 = died / 2 = alive, pick died.",
+      "Splits cases into groups whose survival curves are compared."
+     ]
+    },
+    {
+     "label": "Cox proportional hazards…",
+     "run": "cox",
+     "hints": [
+      "Time to event",
+      "Event indicator",
+      "Which category means the EVENT happened?",
+      "Predictors",
+      "Plots",
+      "Hazard-ratio plot (log axis)",
+      "Follow-up time until the event or censoring.",
+      "Marks whether the event happened or the case was censored.",
+      "Everything else counts as censored. Hazard ratios are ratios of the hazard of THIS outcome.",
+      "The variables you think speed up or slow down the event.",
+      "Tick the charts you want beside the tables. Each one is a live chart you can restyle afterwards."
+     ]
+    }
+   ],
+   "topics": [
+    "Kaplan–Meier and log-rank",
+    "Cox proportional hazards",
+    "Kaplan–Meier survival",
+    "Survival probability",
+    "Hazard ratios (95% CI)"
+   ]
+  },
+  {
+   "id": "builtin-syntax-export",
+   "name": "R Syntax Export",
+   "category": "Export",
+   "keywords": [
+    "r",
+    "script",
+    "syntax",
+    "reproducible"
+   ],
+   "menu": [],
+   "topics": [
+    "Export the data steps as R code"
+   ]
+  },
+  {
+   "id": "builtin-textanalytics",
+   "name": "Text analytics",
+   "category": "Text",
+   "keywords": [
+    "text",
+    "qualitative",
+    "tidytext",
+    "word frequency",
+    "sentiment",
+    "tf-idf",
+    "kwic",
+    "concordance",
+    "content analysis",
+    "nlp"
+   ],
+   "menu": [
+    {
+     "label": "Word frequency…",
+     "run": "wordFrequency",
+     "hints": [
+      "Text column",
+      "Stop words",
+      "Remove common stop words (the, and, of…)",
+      "Keep all words",
+      "How many top words",
+      "Minimum word length",
+      "Word cloud…",
+      "The free-text responses you want to count words in.",
+      "Whether to drop common filler words like the and and.",
+      "How many of the most frequent words to show.",
+      "Ignore words shorter than this many letters."
+     ]
+    },
+    {
+     "label": "Word cloud…",
+     "run": "wordCloud",
+     "hints": [
+      "Text column",
+      "How many words",
+      "Minimum word length",
+      "Stop words",
+      "Remove common stop words (the, and, of…)",
+      "Keep all words",
+      "Placement",
+      "Group related words together (by co-occurrence)",
+      "Pack by frequency (classic spiral)",
+      "Colour groups (themes)",
+      "Sentiment analysis…",
+      "The free-text responses to visualise as a word cloud.",
+      "How many of the most frequent words to show.",
+      "Ignore words shorter than this many letters.",
+      "Whether to drop common filler words like the and and.",
+      "How words are positioned.",
+      "How many co-occurrence clusters to colour the words by."
+     ]
+    },
+    {
+     "label": "Sentiment analysis…",
+     "run": "sentiment",
+     "hints": [
+      "Text column",
+      "Group / document (optional)",
+      "TF-IDF (distinctive terms)…",
+      "The free-text responses to score for positive and negative tone.",
+      "Splits responses into groups to compare sentiment across."
+     ]
+    },
+    {
+     "label": "TF-IDF (distinctive terms)…",
+     "run": "tfidf",
+     "hints": [
+      "Text column",
+      "Group / document",
+      "Top terms per group",
+      "Keyword in context (KWIC)…",
+      "The free-text responses to mine for distinctive terms.",
+      "Splits responses into groups whose distinctive terms are compared.",
+      "How many distinctive terms to list for each group."
+     ]
+    },
+    {
+     "label": "Keyword in context (KWIC)…",
+     "run": "kwic",
+     "hints": [
+      "Text column",
+      "Search term (single word)",
+      "Context words each side",
+      "Topic modeling (LDA)…",
+      "The free-text responses to search for your keyword.",
+      "The word to find, shown with the words around it.",
+      "How many surrounding words to show on each side."
+     ]
+    },
+    {
+     "label": "Topic modeling (LDA)…",
+     "run": "topicModel",
+     "hints": [
+      "Text column",
+      "Number of topics",
+      "Top terms per topic",
+      "Plots",
+      "Topic x term heatmap",
+      "Content-analysis dictionary…",
+      "The free-text responses to discover recurring themes across.",
+      "How many themes to extract; try a few values and compare.",
+      "How many defining words to show for each topic.",
+      "Tick the chart you want beside the table."
+     ]
+    },
+    {
+     "label": "Content-analysis dictionary…",
+     "run": "dictionary",
+     "hints": [
+      "Text column",
+      "Dictionary (CSV: category,term)",
+      "Group / document (optional)",
+      "Count",
+      "The free-text responses to score against your categories.",
+      "A CSV with category,term rows — each term counts toward its category.",
+      "Splits responses into groups to compare category counts."
+     ]
+    }
+   ],
+   "topics": [
+    "Word frequency",
+    "Word cloud",
+    "Sentiment analysis",
+    "TF-IDF (distinctive terms)",
+    "Keyword in context (KWIC)",
+    "Topic modelling (LDA)",
+    "Content-analysis dictionary",
+    "Most frequent words",
+    "Word",
+    "Count"
+   ]
+  },
+  {
+   "id": "builtin-timeseries",
+   "name": "Time Series",
+   "category": "Time Series",
+   "keywords": [
+    "time series",
+    "acf",
+    "pacf",
+    "arima",
+    "forecast",
+    "stationarity",
+    "adf",
+    "kpss",
+    "stl",
+    "decomposition",
+    "autocorrelation"
+   ],
+   "menu": [
+    {
+     "label": "Correlogram (ACF / PACF)…",
+     "run": "correlogram",
+     "hints": [
+      "Series",
+      "Max lag (0 = auto)",
+      "Stationarity tests (ADF, KPSS)…",
+      "The numeric column to analyze, taken in row order over time.",
+      "How many past time steps to check; 0 picks a sensible default."
+     ]
+    },
+    {
+     "label": "Stationarity tests (ADF, KPSS)…",
+     "run": "stationarity",
+     "hints": [
+      "Series",
+      "Form of the test",
+      "With drift — a constant (the usual default)",
+      "With drift and trend — a trending series",
+      "Neither — a series centred on zero",
+      "Lags (blank = chosen by AIC)",
+      "Decomposition (STL)…",
+      "The numeric column to test for a stable mean over time.",
+      "What the series is allowed to do under the alternative: wander around zero, around a constant, or around a trend line.",
+      "How many lagged differences to include. Leave blank and the test picks the number by AIC."
+     ]
+    },
+    {
+     "label": "Decomposition (STL)…",
+     "run": "decompose",
+     "hints": [
+      "Series",
+      "Seasonal frequency (e.g. 12 monthly, 4 quarterly)",
+      "ARIMA forecast (auto)…",
+      "The numeric column to split into trend, season, and remainder.",
+      "How many time steps make one full cycle, like 12 for monthly."
+     ]
+    },
+    {
+     "label": "ARIMA forecast (auto)…",
+     "run": "arima",
+     "hints": [
+      "Series",
+      "Forecast horizon (steps)",
+      "Seasonal frequency (1 = non-seasonal)",
+      "The numeric column to fit a model to and project forward.",
+      "How many future time steps to predict.",
+      "How many steps make one cycle; use 1 if there is no season."
+     ]
+    }
+   ],
+   "topics": [
+    "Correlogram (ACF / PACF)",
+    "Stationarity tests (ADF, KPSS)",
+    "Decomposition (STL)",
+    "ARIMA forecast (auto)",
+    "Lag",
+    "Correlation",
+    "Time"
+   ]
+  },
+  {
+   "id": "builtin-trend",
+   "name": "Mann-Kendall trend",
+   "category": "Time Series",
+   "keywords": [
+    "mann-kendall",
+    "mann kendall",
+    "sen slope",
+    "trend",
+    "monotonic",
+    "non-parametric trend",
+    "theil-sen"
+   ],
+   "menu": [],
+   "topics": [
+    "Mann-Kendall trend test",
+    "Observation"
+   ]
+  },
+  {
+   "id": "builtin-var",
+   "name": "Vector Autoregression",
+   "category": "Time Series",
+   "keywords": [
+    "var",
+    "vector autoregression",
+    "granger",
+    "causality",
+    "impulse response",
+    "irf",
+    "macroeconometrics",
+    "multivariate time series"
+   ],
+   "menu": [
+    {
+     "label": "Vector autoregression (VAR)…",
+     "run": "varModel",
+     "hints": [
+      "Time series (2 or more, in time order)",
+      "Lag order (0 = choose by AIC)",
+      "Deterministic terms",
+      "Constant",
+      "Trend",
+      "Constant + trend",
+      "None",
+      "Impulse-response horizon (steps)",
+      "Two or more numeric series, rows already sorted by time.",
+      "How many past periods to include; 0 lets the data decide.",
+      "Whether to allow a constant and trend in each equation.",
+      "How many periods ahead to trace a shock\\"
+     ]
+    }
+   ],
+   "topics": [
+    "Vector autoregression (VAR)",
+    "Impulse-Response Functions (orthogonalized)"
+   ]
+  },
+  {
+   "id": "builtin-wikipedia",
+   "name": "Wikipedia Table Import",
+   "category": "Import",
+   "keywords": [
+    "web",
+    "scrape",
+    "table",
+    "wikipedia"
+   ],
+   "menu": [],
+   "topics": [
+    "Import a Wikipedia table",
+    "Choose a table",
+    "That article redirects"
+   ]
+  }
+ ]
+}

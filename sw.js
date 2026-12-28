@@ -101,6 +101,32 @@ function isStandaloneDoc(url) {
   }
 }
 
+/**
+ * Is this navigation to a document that IS itself, rather than an in-app URL the shell
+ * should answer?
+ *
+ * Separate from {@link isStandaloneDoc} on purpose, even though the oauth callback
+ * satisfies both. That one also decides two unrelated things — whether the cache key
+ * ignores the query, and whether a response is withheld from the cache because the
+ * query carries a sign-in code — and widening it to every `.html` would have changed
+ * both for pages that need neither.
+ *
+ * The rule: any `.html` that is not the app's entry point. Found by opening
+ * `spike/llm-router-spike.html` on a device with the app installed and being handed
+ * CrossTab instead. Anyone with the PWA on their phone would have got the same from any
+ * such link — including the spike pages this repo serves from Pages, which are exactly
+ * the pages you send someone to open on a phone.
+ */
+function isOwnDocument(url) {
+  if (isStandaloneDoc(url)) return true;
+  try {
+    const path = new URL(url).pathname;
+    return /\.html$/i.test(path) && !/(^|\/)index\.html$/i.test(path);
+  } catch {
+    return false;
+  }
+}
+
 const SHELL_PRECACHE = [
   './',
   'index.html',
@@ -796,7 +822,7 @@ async function handleFetch(r) {
   // resolve to its own cached document, never index.html — else the sandbox boots
   // the whole app and never signals ready.
   const isTopNav = r.mode === 'navigate' && r.destination === 'document'
-    && !isStandaloneDoc(r.url); // a page that is not the app must resolve to itself
+    && !isOwnDocument(r.url); // a page that is not the app must resolve to itself
   let sameOrigin = true;
   try {
     sameOrigin = new URL(r.url).origin === self.location.origin;

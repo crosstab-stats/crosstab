@@ -43,6 +43,7 @@ import { formatBuildTime, runningBuildStamp } from './build-stamp.js';
 import { deployConfig } from './deploy-config.js';
 import { el } from './plugin-stdlib.js';
 import { debug } from './debug.js';
+import { mlBackendLines, mlBackends } from './ml-backends.js';
 
 /**
  * Every pinned runtime, in reading order, as `[VERSIONS key, display name]`.
@@ -132,12 +133,23 @@ export async function collectVersions({ webr = null, offline = null, plugins = n
     rNote: '',
     packages: [],
     dependencies: [],
+    // What ML hardware this browser offers (#234). Here rather than in a separate
+    // screen because it answers the same question as the rest of the list -- what is
+    // this copy actually made of, on this device -- and because the answer differs per
+    // device in ways no user agent string reveals. Probed, never inferred.
+    ml: [],
     // Three states, not two. `false` means the repo was asked and did not answer, which
     // is worth printing; `null` means it was never asked (nothing is declared, or there
     // is no offline manager in this context) and printing "could not be reached" there
     // would invent a network failure that did not happen.
     indexRead: null,
   };
+
+  try {
+    report.ml = mlBackendLines(await mlBackends());
+  } catch (e) {
+    debug('versions', 'could not probe ML backends', { error: String(e) });
+  }
 
   const { engine, installed } = await readRState(webr);
   report.rEngine = engine;
@@ -219,6 +231,11 @@ export function versionsText(r) {
   lines.push(`Runtime files: ${r.assetMode}`);
   lines.push('');
   for (const { label, version } of r.runtimes) lines.push(`${label}: ${version}`);
+  if (r.ml?.length) {
+    lines.push('');
+    lines.push('Machine learning backends:');
+    for (const l of r.ml) lines.push(`  ${l}`);
+  }
   lines.push('');
   lines.push(`R: ${r.rEngine || 'not started'}`);
   if (r.rNote) lines.push(`  (${r.rNote})`);

@@ -166,3 +166,52 @@ test('the report never starts the R engine to answer a question about it', () =>
     'the guard must come before the call, not after it');
   assert.ok(!code.includes('preload()'), 'and nothing here may start the runtime');
 });
+
+// =============================================================================
+// ML backends (#234, added for the on-device model question)
+// =============================================================================
+
+test('the ML section is printed when probed, and absent when not', () => {
+  const withMl = versionsText({ ...full(), ml: ['WebGPU: nvidia (lovelace), max buffer 2048 MB', 'WebNN: not available — navigator.ml is absent'] });
+  assert.match(withMl, /Machine learning backends:/);
+  assert.match(withMl, /WebGPU: nvidia/);
+  // A probe that failed leaves the list empty, and an empty section is worse than none:
+  // a heading with nothing under it reads as "no backends", which is a different claim.
+  assert.ok(!versionsText(full()).includes('Machine learning backends'));
+});
+
+test('a backend is never reported as present without having been constructed', () => {
+  // The distinction the probe exists for: `navigator.ml` can exist while `npu` refuses,
+  // so each device type is probed by creating a context and the refusal is kept verbatim.
+  const code = readFileSync('core/ml-backends.js', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  assert.match(code, /navigator\.ml\.createContext\(\{ deviceType \}\)/,
+    'each device type must be probed by construction, not by feature-detecting navigator.ml');
+  assert.match(code, /for \(const deviceType of \['cpu', 'gpu', 'npu'\]\)/);
+  assert.ok(!/available: true[\s\S]{0,80}navigator\.ml\b/.test(code),
+    'the presence of the API must not by itself mark a device available');
+});
+
+test('the recommendation ranks NPU > GPU > WASM, and says threads', async () => {
+  const { recommendDevice } = await import('../core/ml-backends.js');
+  assert.equal(recommendDevice({ webnn: { devices: { npu: 'available' } }, webgpu: { available: true }, wasm: {} }), 'webnn-npu');
+  assert.equal(recommendDevice({ webnn: { devices: {} }, webgpu: { available: true }, wasm: {} }), 'webgpu');
+  assert.equal(recommendDevice({ webnn: {}, webgpu: {}, wasm: { threads: true } }), 'wasm (threaded)');
+  assert.equal(recommendDevice({ webnn: {}, webgpu: {}, wasm: { threads: false } }), 'wasm (single-threaded)');
+});
+
+test('the SharedArrayBuffer-without-isolation trap is reported, not hidden', async () => {
+  // The most common cause of an unexpectedly slow device: the constructor exists, so a
+  // naive check says "threads", but without cross-origin isolation there are none.
+  const { mlBackendLines } = await import('../core/ml-backends.js');
+  const lines = mlBackendLines({
+    webgpu: { available: false, why: 'test' },
+    webnn: { available: false, why: 'test' },
+    wasm: { simd: true, sharedArrayBuffer: true, crossOriginIsolated: false, threads: false, cores: 4, deviceMemoryGB: null },
+    recommended: 'wasm (single-threaded)',
+  }).join('\n');
+  assert.match(lines, /threads no/);
+  assert.match(lines, /SharedArrayBuffer present but not isolated/);
+  assert.match(lines, /device memory not reported/, 'unknown is said, not guessed');
+});
