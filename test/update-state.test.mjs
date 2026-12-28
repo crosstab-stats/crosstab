@@ -26,8 +26,15 @@ const CURRENT = { online: true, running: 1000, cached: 1000, latest: 1000, check
 test('"fully updated" needs the R index to have been re-read, not just the shell', () => {
   // The defect this feature exists to fix. The shell check cannot see R packages at
   // all, so a current shell alone earns the narrower sentence.
-  assert.equal(updateSummary(CURRENT).text, '✓ App up to date');
   assert.equal(updateSummary({ ...CURRENT, packages: { phase: 'ready' } }).text, '✓ Fully updated');
+
+  // And the narrow sentence must name the GAP, not the half that passed. "App up to
+  // date" was the first attempt and reads as a claim about the whole app — the R
+  // packages are part of the app by any reading a user would give the word, which
+  // makes it the same overclaim in smaller type.
+  const narrow = updateSummary(CURRENT).text;
+  assert.match(narrow, /R packages not checked/);
+  assert.ok(!/^✓ App up to date$/.test(narrow), 'must not read as a claim about the whole app');
 });
 
 test('a partial or failed package warm never upgrades the claim', () => {

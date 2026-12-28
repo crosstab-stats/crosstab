@@ -998,8 +998,8 @@ referenced*. "Loaded" and "active" are not states.
       tick several plugins you have never used.
       Expect: "✓ Fully updated" only once both halves have been checked — while the R
       packages are still coming it reads "Fetching R packages in the background… n/m",
-      and if the package warm fails or is skipped it settles on "✓ App up to date"
-      (narrower, and true). **"Fully updated" appearing instantly on a cold device is
+      and if the package warm fails or is skipped it settles on
+      "✓ Up to date — R packages not checked". **"Fully updated" appearing instantly on a cold device is
       the bug** — nothing could have been checked yet.
 
 - [ ] **A snapshot runs an analysis** (#233)

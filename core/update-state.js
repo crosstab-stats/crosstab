@@ -16,16 +16,27 @@
  * came back current AND the package warm completed — and the warm begins by fetching
  * `PACKAGES`, which the worker now treats as the one mutable runtime asset (#231), so
  * completing it means the index really was re-read. When only the shell was checked the
- * line says "App up to date", which is narrower and true.
+ * line says "Up to date — R packages not checked", which names the gap rather than the
+ * half that passed.
  *
- * ## The four states the owner asked for, and what each is read from
+ * ## Eight states, and what each one is read from
  *
- * | State | Read from |
- * |---|---|
- * | pinned build — updates off | `deployConfig().pinned` (#233) |
- * | restart to finish updating | the CACHED shell is newer than the RUNNING one |
- * | fetching R packages… | the launcher's live warm progress (#232) |
- * | fully updated | shell comparison current **and** the warm finished |
+ * | State | Line | Read from |
+ * |---|---|---|
+ * | `pinned` | ⛭ <label> — updates off | `deployConfig().pinned` / `CROSSTAB_PINNED` (#233) |
+ * | `restart` | ↻ Restart to finish updating | the CACHED shell is newer than the RUNNING one |
+ * | `behind` | ● Update available | the SERVER's shell is newer than the running one |
+ * | `offline` | Offline — can't check for updates | `navigator.onLine` |
+ * | `checking` | Checking for updates… | a comparison is in flight |
+ * | `packages` | Fetching R packages in the background… n/m | the launcher's live warm (#232) |
+ * | `unknown` | *(nothing)* | the comparison could not be made |
+ * | `current` | ✓ Fully updated | shell current **and** the warm finished |
+ * | `current` | ✓ Up to date — R packages not checked | shell current, warm did not finish |
+ *
+ * The last two share a state because they share a button and a colour; only the claim
+ * differs. The narrow one names the GAP rather than the half that passed — see the
+ * comment at the bottom of {@link updateSummary} for why that matters more than it
+ * looks like it should.
  *
  * "Restart to finish updating" is not a waiting service worker. The worker
  * `skipWaiting()`s and the page reloads itself on activation, so that state barely
@@ -144,10 +155,21 @@ export function updateSummary(facts = {}) {
   // Both halves checked, or only one. The wording is the difference, and it is the
   // point of the whole file: "fully updated" covers the R packages and is therefore
   // only available once the warm — which re-reads the package index — has finished.
+  //
+  // The narrow case says what was NOT checked, rather than naming what was. "App up to
+  // date" was the first attempt and reads as a statement about the whole app, which is
+  // precisely the overclaim this file exists to stop — the R packages are part of the
+  // app by any reading a user would give the word. Naming the gap is the only phrasing
+  // that cannot be read as the broad claim.
   if (phase === 'ready') {
     return { state: 'current', text: '✓ Fully updated', button: 'Check for updates', action: 'check' };
   }
-  return { state: 'current', text: '✓ App up to date', button: 'Check for updates', action: 'check' };
+  return {
+    state: 'current',
+    text: '✓ Up to date — R packages not checked',
+    button: 'Check for updates',
+    action: 'check',
+  };
 }
 
 /**

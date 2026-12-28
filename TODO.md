@@ -2652,9 +2652,13 @@ missing line is worse, but it is to be read as "look here", never as "this is op
       that actually moves between sessions. So "✓ Fully updated" is now claimed only
       when the shell comparison came back current AND the package warm finished, and
       the warm begins by fetching `PACKAGES`, which [[#231]] made the one mutable
-      runtime asset. Shell-only says "✓ App up to date", which is narrower and true.
+      runtime asset. Shell-only says "✓ Up to date — R packages not checked", which
+      names the GAP rather than the half that passed: the first attempt read
+      "✓ App up to date" and the owner caught it immediately — the R packages are part
+      of the app by any reading a user would give the word, so that was the same
+      overclaim in smaller type.
 
-      Seven states, each from a read: `pinned` (deploy.json `pinned`, see #233),
+      Eight states, each from a read: `pinned` (deploy.json `pinned`, see #233),
       `restart` (the CACHED shell is newer than the RUNNING one — the standalone
       revalidate case, via a new `cachedBuildTime()`), `behind`, `offline`, `checking`,
       `packages` (live warm progress), `current`. Precedence is tested rather than
