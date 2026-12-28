@@ -55,40 +55,65 @@ bottom; they are the project's memory and are not summarised away.
       That turns dead time at first use into time the user was going to spend reading
       the start screen anyway.
 
-- [ ] **#237 — timed pattern search: the thing a working analyst asked for and we
-      cannot do.** From a coach, unprompted, as his normal workflow (2026-12-28):
+- [ ] **#237 — a pattern language over event sequences.** From a working coach
+      (retired IT lead, youth club), unprompted, across three messages in Dec 2026. He
+      described not a feature request but a *method*, and it is one CrossTab cannot do
+      any part of.
 
-      > *"Here's the pattern ABC123 … the delta should be >15s … find the pattern across
-      > 12 sets. What % does 15s capture? Then I squeeze the delta until the sequence
-      > breaks, then expand the delta until the sequence breaks. What's the range? What's
-      > the confidence we broke the validity of the range?"*
+      **His method, in his words.** Start from a behavioural question — *"is the back
+      line challenging for the ball, but losing the duels?"* Then ask what pattern in
+      the event data would establish it:
 
-      **CrossTab has no answer to any of it.** `builtin-sequence` treats `order` as a
-      sort key only: there is no inter-event gap constraint, no search for a named
-      pattern, no support count, no threshold sweep. The router sends him to
-      `builtin-performance.eventRate` and `builtin-timeseries.correlogram`, confidently
-      and wrongly — the exact failure "a keyword is a promise" is about.
+      > opposition pass string (2–5 passes or more) → a defensive challenge or duel from
+      > player A–F → a shot on goal within 8 seconds
 
-      The method has a name in this field: **T-pattern analysis** (Magnusson), the basis
-      of THEME, which is what performance analysts actually use for this. The general
-      form is constrained sequential pattern mining — and `arulesSequences` (cSPADE,
-      with `mingap`/`maxgap`) is **NOT in the WebR repo**, checked 2026-12-28 against the
-      index. `arules` 1.7.15, `TraMineR` 2.2-14, `seqHMM` 2.2.0 and `clickstream` 1.3.4
-      ARE.
+      Then count it across sets, ask what share a threshold captures, and
+      *"squeeze the delta until the sequence breaks, then expand it until the sequence
+      breaks"* — reporting the range and a confidence on it.
 
-      But his version is far narrower than cSPADE and is hand-rollable: he already KNOWS
-      the pattern. It is (a) count occurrences of a given ordered pattern subject to an
-      inter-event gap, (b) report that count as a share, (c) sweep the gap and report
-      where support collapses, (d) a bootstrap interval on that breaking point. Base R
-      plus `data.table` covers it; the authority to validate against is the published
-      T-pattern definition, not a package.
+      **Why a fixed dialog cannot serve this.** The pattern needs element types, a
+      REPETITION quantifier (`pass{2,5}`), ATTRIBUTE predicates (team = opposition;
+      player ∈ a named set), INTER-ELEMENT time constraints (within 8 s; gap > 15 s),
+      and chain scoping so a pattern never spans two matches. That is a small regular
+      language over events, and the variability is unbounded — no input list expresses
+      it. It wants a written expression, and CrossTab already has that idiom: the
+      Compute / Select-cases builder, a curated DuckDB expression with click-to-insert
+      chips. Same shape, different vocabulary.
 
-      **Why this matters beyond one feature.** It is a third question population, and it
-      breaks the bracket the router spike had settled on. Not novice ("is this related
-      to that") and not expert-statistical ("over-dispersed poisson") — it is fluent,
-      precise, operational language with *no statistical vocabulary at all*: delta,
-      sets, squeeze, breaks, validity. Neither test set in `spike/RESULTS.md` contains
-      anything like it, so neither number describes him.
+      **Two things the counting must get right, or the answer is worse than none.**
+
+      *A denominator.* "Twelve occurrences" means nothing. His question is whether the
+      back line is losing duels, so the figure he needs is occurrences over
+      OPPORTUNITIES — duels entered, duels lost, and the share of each followed by a
+      shot within 8 s. A pattern counter that reports only matches invites exactly the
+      wrong reading.
+
+      *The threshold sweep is a multiple-comparisons trap.* Squeezing a threshold until
+      the sequence "breaks" and then reporting confidence in that breaking point is the
+      garden of forking paths: the threshold was chosen by looking. The defensible
+      version resamples whole matches, re-runs the entire sweep per resample, and
+      reports the distribution of the breaking point — the uncertainty of the SEARCH,
+      not of one arbitrary cut. This is the substance that justifies a statistics tool
+      over a chat assistant, which will answer the question as asked.
+
+      **Not T-pattern analysis, and that simplifies it.** THEME/Magnusson discovers
+      patterns bottom-up; he states his hypothesis first and tests it. Top-down is both
+      easier to build and more defensible. `arulesSequences` (cSPADE) is NOT in the WebR
+      repo (checked against the index, 2026-12-28); `arules` 1.7.15, `TraMineR` 2.2-14,
+      `seqHMM` 2.2.0 and `clickstream` 1.3.4 are. None of them does this directly, and
+      the matching itself is a scan — base R plus `data.table`, or DuckDB, is enough.
+
+      **Data shape already fits.** One row per event with a timestamp, team, player and
+      event type is exactly what `builtin-sequence` takes, plus a real clock. A Google
+      Sheet exports to `.xlsx`/`.csv` and our codecs read it today.
+
+      **Where an assistant legitimately helps**, and the only place it does: step two,
+      turning a behavioural question into a pattern spec. That is the hard human step.
+      The counting must be exact, inspectable and recorded. Propose, confirm, compute —
+      the same stance as pre-filled analysis inputs ([[preselect-dont-apply-invisibly]]).
+
+      Blocks any club-adoption conversation: an advocate who cannot do his own weekly
+      workflow in the tool has nothing to show.
 
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
