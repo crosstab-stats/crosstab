@@ -186,6 +186,41 @@ bottom; they are the project's memory and are not summarised away.
       ordinary crosstab; and "does it hold across matches" becomes a logistic mixed
       model with chain as the random effect.
 
+      **Run on a real match (2022 World Cup final, StatsBomb open data, 4,407 events;
+      `scripts/fetch-statsbomb-match.mjs`, output gitignored because the data carries
+      its own licence).** Two things came out that the hand-built fixture could not.
+
+      *Real logs are mostly bookkeeping, and it breaks adjacency.* 1,263 passes, but
+      only **36 adjacent pairs** — StatsBomb writes a Ball Receipt and a Carry between
+      almost every two. So "two to five passes in a row" matched NOTHING. Ignore those
+      three event types and the adjacent pairs become **530**. Added an "Events to
+      ignore" input; without it the feature does not work on real data at all, and
+      fails silently, as zero.
+
+      *The answer, once it runs:* 1 of 50 opportunities, **2.0% (95% CI 0.4–10.5%)**.
+      The interval is the useful part — one match cannot answer this, and it says so.
+
+      **And the proxy was testable after all, because StatsBomb records `duel.outcome`.**
+      Scoring "a shot within N seconds" against duels actually recorded as lost:
+
+      | window | flagged | of 11 real losses, caught | precision | recall |
+      |---|---|---|---|---|
+      | 8 s | 4 | 0 | 0.00 | 0.00 |
+      | 15 s | 7 | 1 | 0.14 | 0.09 |
+      | 60 s | 10 | 1 | 0.10 | 0.09 |
+
+      At no window does it track the recorded outcome. **Caveats are load-bearing**:
+      one match; 50 duels; 24 of them have no recorded outcome at all, which
+      undercounts losses and so understates precision; a World Cup final is not youth
+      soccer; and StatsBomb's "Duel" is not his "duel or defensive tap challenge".
+
+      The charitable and probably correct reading is that the two measure *different
+      things*. Most lost duels lead nowhere; his pattern finds the ones that led to a
+      shot. That may be the more useful construct for a coach — "dangerous loss" rather
+      than "loss" — and the honest consequence is only that the output must never be
+      labelled "duels lost". It is duels followed by a shot, and on this evidence those
+      are nearly disjoint sets.
+
       *Still to do:* a proper tolerance interval (the `tolerance` package is in the
       repo; today the span row is the empirical quantile, labelled as such); a chip
       builder for the pattern box like Compute has; and the sweep that reports where

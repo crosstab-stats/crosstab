@@ -253,7 +253,8 @@ function matchFrom(terms, ti, rows, pos, ev, prevEnd) {
  * Find every non-overlapping occurrence of a pattern.
  *
  * @param {object} pattern from {@link parsePattern}
- * @param {object} data `{event: string[], chain: ?any[], time: ?number[], attrs: {}}`
+ * @param {object} data `{event, chain, time, attrs, ignore}` — `ignore` lists event
+ * values to drop before matching (bookkeeping rows a pattern never means).
  * @returns {{matches: Array<object>, perChain: Map, anchors: number, chains: number}}
  */
 export function matchPattern(pattern, data) {
@@ -263,8 +264,17 @@ export function matchPattern(pattern, data) {
 
   // Group rows by chain, keeping their given order. One chain when none is supplied.
   const byChain = new Map();
+  // Events to skip entirely, before any matching. Real logs are full of rows nobody
+  // means: a StatsBomb match has 1,263 passes but only 36 pairs of ADJACENT ones,
+  // because a Ball Receipt and a Carry sit between almost every two. Drop those and
+  // the adjacent pairs become 530 — so "two to five passes in a row" is unmatchable
+  // on raw data and ordinary once the bookkeeping is out of the way. Skipping happens
+  // here rather than in the caller so that row indices stay ORIGINAL and an
+  // opportunity still points at the row it came from.
+  const ignore = new Set((data.ignore || []).map((x) => String(x).trim().toLowerCase()).filter(Boolean));
   for (let i = 0; i < n; i += 1) {
     if (data.event[i] == null || data.event[i] === '') continue;
+    if (ignore.has(String(data.event[i]).trim().toLowerCase())) continue;
     const key = data.chain ? String(data.chain[i]) : '';
     if (!byChain.has(key)) byChain.set(key, []);
     byChain.get(key).push(i);

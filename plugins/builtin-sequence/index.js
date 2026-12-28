@@ -115,6 +115,15 @@ export const manifest = {
         { name: 'time', kind: 'variables', label: 'Time in seconds (optional)', hint: 'Needed only for “within” / “after” limits. Elapsed seconds, not a clock time.', multiple: false, types: ['numeric'], optional: true, unique: true },
         { name: 'attrs', kind: 'variables', label: 'Columns the pattern may test (optional)', hint: 'Any column you want to use in a […] test, such as team or actor.', multiple: true, optional: true },
         {
+          name: 'ignore',
+          kind: 'text',
+          label: 'Events to ignore (optional, comma-separated)',
+          hint: 'Bookkeeping rows your pattern never means. A StatsBomb export needs '
+            + '"Ball Receipt*, Carry, Pressure" here, or "two passes in a row" never matches '
+            + 'because those sit between almost every pair.',
+          optional: true,
+        },
+        {
           name: 'pattern',
           kind: 'text',
           label: 'Pattern — e.g.  pass[team=opp]{2,5} > duel@[actor in A,B,C] >> (shot|corner) within 8s',
@@ -494,7 +503,8 @@ export async function entropy(app, { state: stateName, chain: chainName, order: 
  * here. Extraction was the gap; the statistics were never missing.
  */
 export async function findPattern(app, {
-  event: eventName, chain: chainName, time: timeName, attrs: attrNames = [], pattern: src,
+  event: eventName, chain: chainName, time: timeName, attrs: attrNames = [],
+  ignore: ignoreList = '', pattern: src,
 }) {
   let parsed;
   try {
@@ -535,6 +545,7 @@ export async function findPattern(app, {
     chain: chainName ? (cols[chainName] || []).map((v) => (v == null ? '' : String(v))) : null,
     time: timeName ? (cols[timeName] || []).map(Number) : null,
     attrs: Object.fromEntries(chosen.map((c) => [c, cols[c] || []])),
+    ignore: String(ignoreList || '').split(',').map((x) => x.trim()).filter(Boolean),
   };
 
   const res = matchPattern(parsed, data);

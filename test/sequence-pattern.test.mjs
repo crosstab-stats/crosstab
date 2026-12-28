@@ -258,3 +258,49 @@ test('NEGATIVE CONTROL: no anchor means no opportunity rows to misread', () => {
   const data = log([['duel', 0, 'us', 'A'], ['shot', 2, 'opp', null]]);
   assert.deepEqual(run('duel >> shot', data).opportunities, []);
 });
+
+// =============================================================================
+// Ignoring bookkeeping events — what real logs forced
+// =============================================================================
+
+test('ignored events do not break a run of adjacent terms', () => {
+  // Measured on the 2022 World Cup final: 1,263 passes, but only 36 ADJACENT pairs,
+  // because StatsBomb writes a Ball Receipt and a Carry between almost every two.
+  // Filter those and the adjacent pairs become 530. "Two to five passes in a row" is
+  // unmatchable on raw data and ordinary once the bookkeeping is out of the way.
+  const data = log([
+    ['pass', 0, 'opp', ''], ['receipt', 1, 'opp', ''], ['carry', 2, 'opp', ''],
+    ['pass', 3, 'opp', ''], ['receipt', 4, 'opp', ''],
+    ['duel', 5, 'us', 'A'], ['shot', 7, 'opp', ''],
+  ]);
+  assert.equal(run('pass{2} > duel@ >> shot within 8s', data).matches.length, 0,
+    'raw: the receipt between the passes breaks the run');
+  const r = matchPattern(parsePattern('pass{2} > duel@ >> shot within 8s'),
+    { ...data, ignore: ['receipt', 'carry'] });
+  assert.equal(r.matches.length, 1, 'ignored: the two passes are now adjacent');
+});
+
+test('an ignored event is gone entirely, not merely skipped between terms', () => {
+  // It must not count as an opportunity either, or the denominator quietly grows.
+  const data = log([['noise', 0, '', ''], ['duel', 1, 'us', 'A'], ['noise', 2, '', '']]);
+  const r = matchPattern(parsePattern('duel@'), { ...data, ignore: ['noise'] });
+  assert.equal(r.anchors, 1);
+  assert.equal(r.perChain.get('m1').events, 1, 'the ignored rows are not in the chain');
+});
+
+test('opportunity rows still point at the ORIGINAL row number', () => {
+  // The reason filtering happens inside the matcher. If ignoring shifted the indices,
+  // every row number in the emitted dataset would point at the wrong event, and
+  // nothing downstream could be joined to the source data.
+  const data = log([['noise', 0, '', ''], ['noise', 1, '', ''], ['duel', 2, 'us', 'A']]);
+  const r = matchPattern(parsePattern('duel@'), { ...data, ignore: ['noise'] });
+  assert.deepEqual(r.opportunities.map((o) => o.row), [2]);
+});
+
+test('NEGATIVE CONTROL: an empty ignore list changes nothing', () => {
+  const data = log([['a', 0, '', ''], ['b', 1, '', '']]);
+  const base = run('a > b', data).matches.length;
+  for (const ig of [undefined, [], ['']]) {
+    assert.equal(matchPattern(parsePattern('a > b'), { ...data, ignore: ig }).matches.length, base);
+  }
+});
