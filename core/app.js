@@ -28,6 +28,7 @@ import { openProjectManager } from './project-manager.js';
 import { holdSessionLock, scanLostFiles, deleteLostFiles } from './storage-scan.js';
 import { registerHelpMenu, environmentRows, showBugReport } from './help.js';
 import { addDeployIssues, loadDeployConfig } from './deploy-config.js';
+import { pinnedLabel } from './update-state.js';
 import { loadSitePlugins } from './site-plugins.js';
 import { openSyntaxGuide } from './syntax-guide.js';
 import { createHowtoLibrary } from './howto-library.js';
@@ -2862,7 +2863,12 @@ export async function boot(mounts) {
   // Opportunistic update check when online: refresh the SW registration so a newer
   // version is fetched. Combined with the standalone stale-while-revalidate serving,
   // the app self-updates on the next launch (the SW skipWaiting()s + claims).
-  if (navigator.onLine) {
+  //
+  // Not on a pinned snapshot (#233) — the whole point of a dated build is that it does
+  // not move under a class mid-term. sw.js's page-side registration refuses the reload
+  // and the polling for the same reason; this is the third place that would otherwise
+  // reach for a newer worker.
+  if (navigator.onLine && !pinnedLabel()) {
     navigator.serviceWorker?.getRegistration?.().then((reg) => reg?.update?.()).catch(() => {});
   }
 

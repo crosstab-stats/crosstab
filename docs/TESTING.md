@@ -1002,6 +1002,24 @@ referenced*. "Loaded" and "active" are not states.
       (narrower, and true). **"Fully updated" appearing instantly on a cold device is
       the bug** — nothing could have been checked yet.
 
+- [ ] **A snapshot runs an analysis** (#233)
+      Recipe: `node scripts/make-snapshot.mjs --label "Test" --out snapshot/test
+      --no-packages`, serve that directory, open it, and run Frequencies on the
+      quantitative demo.
+      Expect: a real frequency table. **This is the test, not the boot** — the first
+      snapshot booted and listed its plugins and could not run one, because
+      `plugin-host.html` (the sandbox document every plugin loads into) was missing
+      from the copied file list.
+
+- [ ] **A pinned build does not reload itself** (#233)
+      Recipe: open the snapshot, set `window.__alive = 1`, append a comment to its
+      `sw.js` on disk, then `(await navigator.serviceWorker.getRegistration()).update()`.
+      Wait 15 s.
+      Expect: the new worker installs and activates and **`window.__alive` is still
+      there**. Repeat on the unpinned build for the control: there the page reloads and
+      the sentinel is gone. Both halves are needed — "it did not reload" proves nothing
+      unless the unpinned build does.
+
 - [ ] **A pinned build offers no updates** (#233/#235)
       Recipe: add `"pinned": "Fall 2026 snapshot"` to `deploy.json` and reload.
       Expect: the line reads "⛭ Fall 2026 snapshot — updates off" and the update button

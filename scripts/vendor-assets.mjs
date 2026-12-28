@@ -24,7 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync, existsSync, cpSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = join(ROOT, 'vendor');
@@ -277,7 +277,21 @@ function declaredPackages() {
   return wanted;
 }
 
-async function vendorPackages() {
+/**
+ * Mirror the WebR binary repo -- the frozen index plus the tarballs it names -- into
+ * `repoRoot` (which gets the `bin/emscripten/contrib/<R>/` layout WebR expects).
+ *
+ * Exported and parameterised because `scripts/make-snapshot.mjs` needs exactly this and
+ * nothing else from this file (#233): a pinned snapshot's only MUTABLE dependency is
+ * the R package index -- WebR, DuckDB and Arrow already live at version-stamped URLs
+ * that never change -- so freezing the repo IS the pin. A second copy of the closure
+ * walk is how "base packages are not in the repo" gets got wrong twice.
+ *
+ * @param {string} repoRoot - directory to write `bin/emscripten/contrib/<R>/` under
+ * @param {string} [label] - what to call it in the log
+ * @returns {Promise<{mirrored: number, closure: number, dir: string}>}
+ */
+export async function mirrorPackages(repoRoot, label = 'vendor/webr-packages') {
   log('R package mirror…');
   const base = `${WEBR_REPO}/bin/emscripten/contrib/${R_VERSION_DIR}`;
   const index = parsePackages(await fetchText(`${base}/PACKAGES`));
@@ -298,8 +312,8 @@ async function vendorPackages() {
   }
   log(`  closure: ${closure.size} packages`);
 
-  const outDir = join(VENDOR, 'webr-packages', 'bin', 'emscripten', 'contrib', R_VERSION_DIR);
-  rmSync(join(VENDOR, 'webr-packages'), { recursive: true, force: true });
+  const outDir = join(repoRoot, 'bin', 'emscripten', 'contrib', R_VERSION_DIR);
+  rmSync(repoRoot, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 
   let ok = 0;
@@ -318,8 +332,14 @@ async function vendorPackages() {
   // A PACKAGES index containing just the mirrored subset, so WebR resolves installs
   // against the local repo. (No gzip needed — WebR reads plain PACKAGES.)
   writeFileSync(join(outDir, 'PACKAGES'), blocks.join('\n\n') + '\n');
-  log(`  → vendor/webr-packages/ (${ok}/${closure.size} packages + PACKAGES index)`);
+  log(`  → ${label}/ (${ok}/${closure.size} packages + PACKAGES index)`);
   log('  NOTE: re-run this after adding plugins or R packages.');
+  return { mirrored: ok, closure: closure.size, dir: outDir };
+}
+
+/** The air-gap mirror, into `vendor/`. */
+async function vendorPackages() {
+  await mirrorPackages(join(VENDOR, 'webr-packages'));
 }
 
 /**
@@ -443,4 +463,10 @@ async function main() {
   log('done. Serve with ?assets=local (or set CROSSTAB_ASSETS_MODE). See docs/OFFLINE.md.');
 }
 
-main();
+/**
+ * Only when run directly. `make-snapshot.mjs` imports {@link mirrorPackages} from here,
+ * and an import that vendors 300 MB as a side effect is not an import.
+ */
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+
+export { R_VERSION_DIR, WEBR_REPO, declaredPackages, parsePackages };

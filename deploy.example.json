@@ -57,6 +57,18 @@
   // mirror here if you set "assets" above, or its files will not be cached for offline use.
   // "runtimeHosts": ["mirror.example.edu"],
 
+  // ---------------------------------------------------------------- pinned snapshots
+  // Set this and the build stops offering updates: no "Check for updates" button, no
+  // self-reload into a newer service worker, no asking the network whether one exists.
+  // The start screen says so, with this text. Use it for a dated build handed to a
+  // class, so everyone stays on the same numbers for the term.
+  //
+  // `scripts/make-snapshot.mjs` builds one for you and sets this field itself (plus the
+  // synchronous `window.CROSSTAB_PINNED` in index.html, which sw.js reads before any
+  // settings file has loaded). Setting it by hand here pins the UI and app.js but NOT
+  // the service worker's self-update, so prefer the script. See docs/DEPLOY.md.
+  // "pinned": "Fall 2026 snapshot",
+
   // ---------------------------------------------------------------- your own plugins
   // A directory of plugins you maintain, served from this same deployment. CrossTab reads
   // `<pluginDir>/index.json` to find them, so you add a plugin by editing that index rather

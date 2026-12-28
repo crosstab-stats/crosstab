@@ -55,26 +55,6 @@ bottom; they are the project's memory and are not summarised away.
       That turns dead time at first use into time the user was going to spend reading
       the start screen anyway.
 
-- [ ] **#233 — pinned snapshot builds, hosted and self-made.** Two or so a year once
-      development slows. A snapshot is the app at a commit — which already pins WebR,
-      DuckDB and Arrow via `assets.js` — plus **a frozen copy of the `PACKAGES`
-      index**, which is the actual pinning mechanism: WebR resolves against that file,
-      and a list of version numbers in the repo is for humans and CI, not for the
-      runtime. Verified 2026-12-27 that a plain `PACKAGES` suffices; no `.rds` needed.
-
-      Hosted at a dated url so a teacher with no server and no IT can hand out a link
-      and have every student identical, late joiners included. Institutions can build
-      their own with the same machinery (`vendor-assets.mjs`).
-
-      A pinned build must **resist updates**: Check for updates disabled, and the
-      automatic worker-update reload suppressed too — otherwise a pinned build can
-      still swap itself out from under the course.
-
-      Known exposure: our hosted snapshots rely on r-wasm RETAINING superseded
-      tarballs. True today (`lme4_2.0-1.tgz` still serves from the 4.6 path) and not
-      promised. An institution vendoring its own copy has no such exposure, which is a
-      reason to point serious users there.
-
 - [ ] **#228 — NEEDS DISCUSSION: do self-organising maps and neural nets belong here?**
       Raised by the coverage review (2026-12-27) and pinned rather than built, because
       it is a scope question and not a gap.
@@ -2567,6 +2547,51 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#233 — pinned snapshot builds, hosted and self-made. SHIPPED 2026-12-27.**
+      `node scripts/make-snapshot.mjs --label "Fall 2026" --out snapshot/2026-fall`.
+
+      **Less is frozen than you would think, and that is the design.** WebR, DuckDB,
+      Arrow and the rest already load from VERSION-STAMPED urls, so they cannot move;
+      the app's own files are frozen by being a copy. The one mutable dependency is the
+      R package index, which WebR resolves versions against — so freezing `PACKAGES`,
+      and the tarballs it names, IS the pin, and the script does little else.
+
+      **Self-contained, which removes the exposure this item used to record.** The
+      earlier sketch served a frozen index and left the tarballs on r-wasm, since their
+      urls carry their version. That holds only while r-wasm retains superseded
+      tarballs — true today, promised nowhere. A term of teaching should not rest on
+      another project's retention policy, so the snapshot mirrors them (a few hundred
+      MB). The closure walk is `mirrorPackages`, now EXPORTED from `vendor-assets.mjs`
+      rather than copied.
+
+      **Three mechanisms had to say no, not one.** The launcher button (it disappears,
+      rather than greying out), `sw.js`'s `updatefound` → reload, and `app.js`'s
+      opportunistic `reg.update()` on boot. Hence two flags: `deploy.json`'s `pinned`
+      is the label, and `window.CROSSTAB_PINNED` in the snapshot's own index.html is
+      the same fact available SYNCHRONOUSLY — sw.js wires its reload at script load,
+      long before a settings file has been fetched. Setting only the deploy.json field
+      by hand would pin the UI and leave the worker free to reload the page into a
+      newer build, which is the one failure nobody would notice.
+
+      **Negative control, same registration, only the flag changed:** pinned, a
+      byte-changed `sw.js` installed and activated and the page STAYED; unpinned, the
+      identical procedure reloaded the page out from under the evaluation.
+
+      **One bug the first build had, and the rule it produced.** The file list was a
+      hand-written allow-list of directories, on the reasoning that an ignore-list
+      ships whatever is added next. It omitted `plugin-host.html` — the sandbox
+      document EVERY plugin is loaded into — and `vendor/readstat/`, so the snapshot
+      booted, listed its plugins, and could not run one. It is now `git ls-files` minus
+      a deny-list: an allow-list does not fail safe, it fails quietly in the direction
+      of a build that is missing something.
+
+      Two caveats, documented in `docs/DEPLOY.md` rather than engineered around: OPFS
+      and the service worker are both ORIGIN-scoped, so a snapshot under a path of an
+      origin already running a live CrossTab shares project storage with it and is
+      served by its worker until the snapshot's own one activates. Serve a snapshot
+      from its own origin if both will be in heavy use. [[#236]]'s format guard is what
+      makes the storage collision legible instead of silent.
 
 - [x] **#236 — project format: a one-way-door warning, and a guard that refuses
       clearly. SHIPPED 2026-12-27.** `core/project-format.js` owns both directions.

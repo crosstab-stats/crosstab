@@ -157,3 +157,74 @@ git pull
 That is the whole update. Your `deploy.json`, your plugin directory and your `manifest.json`
 edits are the only local state — the first two are gitignored, so only `manifest.json` can
 conflict, and only if we change it too.
+
+## 6. Pinned snapshots — a build that does not move
+
+The default stance is a web app's: every load gets the latest CrossTab, and the R packages
+each analysis installs are whatever the repository offers that day. That is right for almost
+everyone and wrong for one case — **a course**, where everybody has to get the same numbers
+from the same data for a term, including the student who joins in week nine.
+
+A snapshot is the answer. Build one, serve it from a dated URL, hand out that URL:
+
+```sh
+node scripts/make-snapshot.mjs --label "Fall 2026" --out snapshot/2026-fall
+```
+
+It refuses to run from a dirty working tree — a snapshot of an unknown state is not a
+snapshot — and writes a `SNAPSHOT.md` into the output naming the commit and date.
+
+### What is actually being frozen
+
+Less than you might expect, and that is the good news. CrossTab loads WebR, DuckDB, Arrow
+and the rest from **version-stamped URLs** (`core/assets.js`), so `webr.r-wasm.org/v0.6.0/…`
+is the same bytes for ever; the app's own files are frozen by being a copy. The one thing
+that moves is the **R package index** — WebR resolves versions against `PACKAGES`, and the
+repository publishes new ones. So freezing that index, and the tarballs it names, is the pin.
+
+The snapshot mirrors the tarballs rather than pointing at the upstream repository. Their URLs
+carry their version, so in principle they could be left there — but only for as long as
+r-wasm keeps superseded versions available, which is true today and promised nowhere. A term
+of teaching should not rest on another project's retention policy. Budget a few hundred MB.
+
+`--no-packages` skips the mirror. The app is then pinned and its statistics are not, which is
+useful for a quick test and is not a snapshot.
+
+### What a pinned build will not do
+
+Check for updates, reload itself into a newer build, or ask the network whether one exists.
+Three separate mechanisms had to be switched off, and all three are: the launcher's button
+(it disappears, rather than being disabled), the service worker's reload-on-new-worker, and
+the opportunistic registration refresh on boot. The start screen reads
+"⛭ Fall 2026 — updates off" instead of a version comparison.
+
+To move a class to a newer CrossTab, hand out a different URL.
+
+### Two flags, and why
+
+`deploy.json`'s `pinned` is the label. `window.CROSSTAB_PINNED`, written into the snapshot's
+own `index.html`, is the same fact available **synchronously** — `sw.js` wires its self-update
+reload at script load, long before any settings file has been fetched. The script writes both.
+Setting only the `deploy.json` field by hand pins the UI and leaves the service worker free to
+reload the page into a newer build, which is the one failure that would go unnoticed.
+
+### Two caveats
+
+**Same-origin storage.** OPFS is scoped to the ORIGIN, not the path, so a snapshot at
+`example.edu/crosstab/2026-fall/` shares projects and DuckDB storage with a live CrossTab at
+`example.edu/crosstab/`. Projects really can be opened by both, alternately. CrossTab makes
+that legible rather than silent — a project saved by the newer build refuses to open in the
+older one and says why (see the format guard) — but if you expect heavy use of both, serve
+the snapshot from its own origin or subdomain.
+
+**Same-origin service worker.** For the same reason, a live build at `/` already controls
+`/crosstab/2026-fall/`. The snapshot registers its own worker at its own narrower scope, but
+until that worker activates, the live build's worker is the one serving pages. Another reason
+to prefer a separate origin when both will be in use at once.
+
+### Building your own
+
+Everything above works for an institution unchanged — the script is in the repo and takes no
+arguments beyond a label and an output directory. An institution that mirrors its own
+packages has no dependency on anyone else's retention at all, which is a reason to point
+serious users at building their own rather than at a URL we host.

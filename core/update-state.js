@@ -157,5 +157,17 @@ export function updateSummary(facts = {}) {
  * #233's "a pinned build must resist updates" has exactly one predicate to be wrong in.
  */
 export function pinnedLabel() {
-  return deployConfig().pinned || null;
+  // Two sources, and they are two CLOCKS rather than two truths. `deploy.json` is the
+  // configurable one and is what a hand-pinned deployment sets, but it is fetched, so
+  // nothing that runs at script load can see it — and sw.js's registration, which is
+  // where the self-update reload lives, runs at script load. So a snapshot built by
+  // `scripts/make-snapshot.mjs` also writes `window.CROSSTAB_PINNED` into its own
+  // index.html, where it is a property of the build and cannot arrive late.
+  //
+  // deploy.json wins when both are set: it is the one a person can edit.
+  const cfg = deployConfig().pinned;
+  if (cfg) return cfg;
+  const flag = globalThis.CROSSTAB_PINNED;
+  if (typeof flag === 'string' && flag.trim()) return flag.trim().slice(0, 80);
+  return flag === true ? 'Pinned build' : null;
 }

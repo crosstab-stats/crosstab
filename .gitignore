@@ -47,3 +47,8 @@ sample-data/
 # in docs/TESTING.md is the source of truth; this is a local working copy whose progress
 # lives in your own localStorage.
 testing.html
+
+# Pinned snapshot builds (#233, scripts/make-snapshot.mjs). A snapshot is a COPY of the
+# app plus a few hundred MB of mirrored R packages; it is published to a dated URL from
+# wherever it was built, not carried in this repo's history.
+snapshot/

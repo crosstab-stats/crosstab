@@ -640,6 +640,20 @@ if (typeof window === 'undefined') {
     window.sessionStorage.removeItem('coiReloadedBySelf');
     const coepDegrading = reloadedBySelf === 'coepdegrade';
 
+    // A PINNED SNAPSHOT build (#233) still registers — it needs the COI headers and the
+    // offline cache like any other — but it must never update ITSELF. A dated build
+    // handed to a class for a term that quietly swapped its own code mid-term would
+    // defeat the only reason for making one.
+    //
+    // Read from a global rather than from `deploy.json`, and that is not a second source
+    // of truth so much as a different clock: everything below runs synchronously at
+    // script load, long before the page has fetched a settings file. `scripts/
+    // make-snapshot.mjs` writes this line into the snapshot's own index.html, where it
+    // is a property of the BUILD. `deploy.json`'s `pinned` is the label the UI shows
+    // (see core/update-state.js), and the two are checked against each other by
+    // test/pinned-build.test.mjs.
+    const pinnedBuild = !!window.CROSSTAB_PINNED;
+
     const n = navigator;
     if (!window.isSecureContext) {
       console.warn('COI service worker: not a secure context; SharedArrayBuffer unavailable.');
@@ -678,6 +692,7 @@ if (typeof window === 'undefined') {
         // (it is read and cleared at the top of every load), so a worker that re-announces
         // cannot start a reload loop.
         registration.addEventListener('updatefound', () => {
+          if (pinnedBuild) return; // #233 — a snapshot does not replace itself
           const fresh = registration.installing;
           if (!fresh || !n.serviceWorker.controller) return; // first install → isolate path
           fresh.addEventListener('statechange', () => {
@@ -696,10 +711,17 @@ if (typeof window === 'undefined') {
         // now). iOS Safari won't re-check a controlled tab on its own, so without this
         // a deploy isn't picked up until the tab is fully closed — the "had to kill the
         // tab" bug. `updatefound` above then reloads into the new version automatically.
+        // ...unless pinned, in which case there is nothing to pick up and asking is
+        // just a request that fails on an air-gapped machine. Skipped entirely rather
+        // than checked-and-ignored: the reload above is already off, and a build that
+        // polls for an update it will never take is noise in a network panel that
+        // somebody will eventually read as a privacy question.
         const checkForUpdate = () => { registration.update().catch(() => {}); };
-        window.addEventListener('focus', checkForUpdate);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
-        checkForUpdate();
+        if (!pinnedBuild) {
+          window.addEventListener('focus', checkForUpdate);
+          document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+          checkForUpdate();
+        }
 
         if (alreadyIsolated) return; // host sent real COI headers — no dance needed
 
@@ -925,3 +947,4 @@ function withIsolation(response) {
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
+
