@@ -2,8 +2,8 @@
  "generatedFrom": "plugins/*/index.js",
  "counts": {
   "plugins": 67,
-  "menuItems": 134,
-  "topics": 262,
+  "menuItems": 135,
+  "topics": 265,
   "keywords": 670
  },
  "plugins": [
@@ -3143,6 +3143,23 @@
    ],
    "menu": [
     {
+     "label": "Find a timed pattern…",
+     "run": "findPattern",
+     "hints": [
+      "What happened",
+      "Chain (match, case, session)",
+      "Time in seconds (optional)",
+      "Columns the pattern may test (optional)",
+      "Pattern — e.g.  pass[team=opp]{2,5} > duel@[actor in A,B,C] >> (shot|corner) within 8s",
+      "Transition matrix (Markov)…",
+      "The column naming each event. One row per event, in order.",
+      "What separates one sequence from the next. Without it a pattern can run from the end of one case into the start of the next.",
+      "Needed only for “within” / “after” limits. Elapsed seconds, not a clock time.",
+      "Any column you want to use in a […] test, such as team or actor.",
+      "“>” is the very next event, “>>” is anywhere later. {2,5} repeats. [col=v] / [col in a,b] test a column. @ marks the opportunity you want a share of."
+     ]
+    },
+    {
      "label": "Transition matrix (Markov)…",
      "run": "transitions",
      "hints": [
@@ -3178,8 +3195,11 @@
     }
    ],
    "topics": [
+    "Find a timed pattern in a sequence",
     "Transition matrix — what follows what",
-    "Entropy and predictability"
+    "Entropy and predictability",
+    "How long the pattern took, first event to last",
+    "By chain"
    ]
   },
   {

@@ -44,10 +44,27 @@ rejected. If you think one is wrong, say so and make the argument; don't quietly
   privileged path. Never gate another tool's format behind a size cap or worse UX than ours.
 - **Qualitative analysis is first-class**, an equal owner of the word "stats". Never frame it
   as out of scope or as a lesser branch.
-- **No courses, no curriculum, ever.** Guides are narrow and about *the tool* ("how do I run
-  a crosstab with weights"), never about a discipline's methods. When something wants a
-  course, build the tooling a course author needs instead. Never reuse prose, examples or
-  sequence from anyone's teaching materials.
+- **No courses, no curriculum, ever — but that was never "no help".** The rule kept getting
+  read as a ban on guidance, which it is not: 17 how-to topics already choose for the user
+  ("Which change detection do I want?"), and they are right to. The test is where the
+  guidance COMES FROM.
+
+  > **Derived from what CrossTab knows → tooling. Derived from what a discipline believes
+  > → curriculum.**
+
+  Measurement level, the operation just performed, what is actually in this dataset: ours
+  to say. `task-choose-a-test` is the exemplar — it routes on the Measure column, a fact
+  we hold. A field's conventions, a planned sequence that builds understanding over time,
+  exercises and assessment: someone else's job, and a different product.
+
+  Two riders. When the test is ambiguous, ask whether being wrong would be VISIBLE —
+  "these five items form one scale" yields a plausible correlation and no error anywhere,
+  which is the worst place to guess. And the audience is not the axis: a faculty member
+  and a soccer coach both want a tool that is authoritative about what it just did and
+  honest about what it cannot answer. Neither is served by being taught statistics.
+
+  When something wants a course, build the tooling a course author needs instead. Never
+  reuse prose, examples or sequence from anyone's teaching materials.
 - **Project-level settings are pre-filled into each run's own control, never applied
   invisibly.** Frequency weights are the shipped example: the weight appears in every
   analysis's input, pre-filled, and can be cleared for one run without changing the project
