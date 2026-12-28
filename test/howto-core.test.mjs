@@ -129,6 +129,11 @@ test('no sidecar uses markdown the renderer does not implement', () => {
       const at = `${path}:${i + 1}`;
       assert.doesNotMatch(line, /^\s*\|/, `${at} is a markdown table; the renderer has none`);
       assert.doesNotMatch(line, /^\s*>\s/, `${at} is a blockquote; the renderer has none`);
+      // Added after a fenced block reached a sidecar and this sweep did not notice.
+      // `howto-render.js` handles headings, lists, paragraphs and inline marks; a
+      // fence is not a block type it knows, so it renders as literal backticks around
+      // literal text. An inline code span on its own line is the thing that works.
+      assert.doesNotMatch(line, /^\s*```/, `${at} is a fenced code block; the renderer has none — use an inline code span`);
     });
   }
 });

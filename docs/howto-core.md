@@ -460,10 +460,8 @@ Expressions (EXPR) are DuckDB SQL, kept verbatim — anything DuckDB can evaluat
 
 **Two kinds of quoting, and they belong to different layers.** The statement's own names — the variable a `compute` creates, the one a `recode` reads — are CrossTab's, and go in `` `backticks` `` when they contain spaces or punctuation. Everything to the right of the `=` is DuckDB's, where a variable goes in `"double quotes"` and a text value in `'single quotes'`; numbers are bare in both.
 
-```
-compute `cost per head` = "total cost" / "people"
-keep if "region" = 'West'
-```
+- `` compute `cost per head` = "total cost" / "people" ``
+- `` keep if "region" = 'West' ``
 
 Backticks do **not** work inside an expression — DuckDB rejects them — and `"West"` there would mean a column called West, not the word.
 

@@ -55,7 +55,7 @@ bottom; they are the project's memory and are not summarised away.
       That turns dead time at first use into time the user was going to spend reading
       the start screen anyway.
 
-- [ ] **#237 — a pattern language over event sequences.** From a working coach
+- [~] **#237 — a pattern language over event sequences. MATCHER SHIPPED 2026-12-28.** From a working coach
       (retired IT lead, youth club), unprompted, across three messages in Dec 2026. He
       described not a feature request but a *method*, and it is one CrossTab cannot do
       any part of.
@@ -141,6 +141,34 @@ bottom; they are the project's memory and are not summarised away.
       turning a behavioural question into a pattern spec. That is the hard human step.
       The counting must be exact, inspectable and recorded. Propose, confirm, compute —
       the same stance as pre-filled analysis inputs ([[preselect-dont-apply-invisibly]]).
+
+      **Shipped: Time Series ▸ Find a timed pattern…** (`builtin-sequence.findPattern`).
+      The language is `pass[team=opp]{2,5} > duel@[actor in A,B,C] >> (shot|corner)
+      within 8s` — alternation, `{m,n}` repetition, `[col=v]` / `[col in a,b]` tests,
+      `>` for the next event against `>>` for anywhere later (CSS child vs descendant),
+      `within`/`after` limits in seconds or minutes, and `@` marking the opportunity so
+      the result reads as a share with a Wilson interval rather than a bare count. It
+      emits a per-chain dataset, which is the whole point: "does it hold across
+      matches?" is then the count mixed model or the meta-analysis heterogeneity that
+      already exist.
+
+      Verified in the browser against a hand-built fixture whose answer was known:
+      3 of 4 opportunities (the duel by a non-back-line player is correctly not an
+      opportunity; the one with a 30 s gap is an opportunity that did not complete),
+      spans 6/8/11 s, per-chain 50%/100%/100%. The 8-second span confirms the
+      repetition backtracked — seven consecutive passes, greedy five fails, four fails,
+      five from a later start succeeds.
+
+      **One architectural fact learnt the hard way:** the matcher was first written as
+      `pattern.js` beside the plugin. Plugins load into a sandboxed iframe from a
+      `blob:` URL, so `import './pattern.js'` cannot resolve and the plugin fails to
+      load entirely. **A plugin is one file** unless it declares an asset. Worth
+      knowing before anyone else splits one up.
+
+      *Still to do:* a proper tolerance interval (the `tolerance` package is in the
+      repo; today the span row is the empirical quantile, labelled as such); a chip
+      builder for the pattern box like Compute has; and the sweep that reports where
+      support collapses as a limit is varied.
 
       Blocks any club-adoption conversation: an advocate who cannot do his own weekly
       workflow in the tool has nothing to show.

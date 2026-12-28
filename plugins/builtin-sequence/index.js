@@ -72,6 +72,16 @@ export const manifest = {
   howtoFile: 'howto.md',
   howtoIndex: [
     {
+      id: 'sequence-pattern',
+      title: 'Find a timed pattern in a sequence',
+      category: 'Time Series',
+      keywords: ['pattern', 'timed pattern', 'sequence pattern', 'event pattern', 'within seconds',
+        'time window', 'behaviour sequence', 'behavior sequence', 'ethogram', 'clinical pathway',
+        'interaction analysis', 'notational analysis', 'clickstream', 't-pattern', 'duel', 'episode'],
+      needs: ['builtin-sequence'],
+      seeAlso: ['sequence-transitions', 'sequence-entropy'],
+    },
+    {
       id: 'sequence-transitions',
       title: 'Transition matrix — what follows what',
       category: 'Time Series',
@@ -92,6 +102,24 @@ export const manifest = {
   ],
   rPackages: [],
   menu: [
+    {
+      howto: 'sequence-pattern',
+      label: 'Find a timed pattern…',
+      run: 'findPattern',
+      order: 145,
+      inputs: [
+        { name: 'event', kind: 'variables', label: 'What happened', hint: 'The column naming each event. One row per event, in order.', multiple: false, types: ['factor', 'string', 'numeric'], unique: true },
+        { name: 'chain', kind: 'variables', label: 'Chain (match, case, session)', hint: 'What separates one sequence from the next. Without it a pattern can run from the end of one case into the start of the next.', multiple: false, types: ['factor', 'string', 'numeric'], optional: true, unique: true },
+        { name: 'time', kind: 'variables', label: 'Time in seconds (optional)', hint: 'Needed only for “within” / “after” limits. Elapsed seconds, not a clock time.', multiple: false, types: ['numeric'], optional: true, unique: true },
+        { name: 'attrs', kind: 'variables', label: 'Columns the pattern may test (optional)', hint: 'Any column you want to use in a […] test, such as team or actor.', multiple: true, optional: true },
+        {
+          name: 'pattern',
+          kind: 'text',
+          label: 'Pattern — e.g.  pass[team=opp]{2,5} > duel@[actor in A,B,C] >> (shot|corner) within 8s',
+          hint: '“>” is the very next event, “>>” is anywhere later. {2,5} repeats. [col=v] / [col in a,b] test a column. @ marks the opportunity you want a share of.',
+        },
+      ],
+    },
     {
       howto: 'sequence-transitions',
       label: 'Transition matrix (Markov)…',
@@ -448,4 +476,516 @@ export async function entropy(app, { state: stateName, chain: chainName, order: 
   );
 
   await noteBoundaries(app, { chainName, chains: anyChains, crossings: anyCrossing });
+}
+
+// =============================================================================
+// Timed pattern search (#237)
+// =============================================================================
+
+/**
+ * Find every occurrence of a stated pattern, and report it as a share where it can.
+ *
+ * The design decision worth naming: this does NOT try to be the whole analysis. It
+ * emits a tidy per-chain table as a dataset, so "does the pattern hold up across
+ * matches?" is answered by the count mixed model, the meta-analysis heterogeneity and
+ * the plots that already exist — rather than by a second, worse copy of them living
+ * here. Extraction was the gap; the statistics were never missing.
+ */
+export async function findPattern(app, {
+  event: eventName, chain: chainName, time: timeName, attrs: attrNames = [], pattern: src,
+}) {
+  let parsed;
+  try {
+    parsed = parsePattern(src);
+  } catch (e) {
+    await app.results.appendError(`That pattern could not be read. ${e.message}`);
+    return;
+  }
+
+  const needsTime = parsed.terms.some((t) => t.time);
+  if (needsTime && !timeName) {
+    // Refused rather than ignored. A pattern whose 8-second limit is silently dropped
+    // answers a different question from the one that was asked, and it comes back with
+    // a LARGER count and nothing on screen to say anything was lost.
+    await app.results.appendError(
+      'This pattern has a "within" or "after" limit, so it needs the time column. '
+      + 'Set "Time in seconds", or take the limit out of the pattern.',
+    );
+    return;
+  }
+
+  const chosen = (Array.isArray(attrNames) ? attrNames : [attrNames]).filter(Boolean);
+  const missing = parsed.columns.filter((c) => !chosen.includes(c));
+  if (missing.length) {
+    await app.results.appendError(
+      `The pattern tests ${missing.map((c) => `[${c}...]`).join(', ')}, but `
+      + `${missing.length === 1 ? 'that column is' : 'those columns are'} not listed under `
+      + '"Columns the pattern may test". Add them there. A test against a column that was not '
+      + 'supplied matches nothing, so the result would come back empty and read as a real absence.',
+    );
+    return;
+  }
+
+  const wanted = [eventName, chainName, timeName, ...chosen].filter(Boolean);
+  const cols = await app.data.getColumns({ variables: wanted });
+  const data = {
+    event: (cols[eventName] || []).map((v) => (v == null ? '' : String(v))),
+    chain: chainName ? (cols[chainName] || []).map((v) => (v == null ? '' : String(v))) : null,
+    time: timeName ? (cols[timeName] || []).map(Number) : null,
+    attrs: Object.fromEntries(chosen.map((c) => [c, cols[c] || []])),
+  };
+
+  const res = matchPattern(parsed, data);
+  const chains = [...res.perChain.keys()].sort();
+
+  await app.results.appendText(`**Pattern:** \`${src}\``);
+
+  if (!chainName) {
+    await app.results.appendText(
+      'WARNING: _no **chain** variable was given, so every row is treated as following the one '
+      + 'above it. A pattern can then run from the end of one match, case or session into the '
+      + 'start of the next, and those occurrences are invented. Set the chain variable._',
+    );
+  }
+
+  if (!res.matches.length) {
+    await app.results.appendText(
+      `**No occurrences.** ${data.event.length} events in ${res.chains} `
+      + `chain${res.chains === 1 ? '' : 's'} were scanned`
+      + `${res.anchors != null ? `, of which ${res.anchors} matched the anchor term on its own` : ''}. `
+      + 'Nothing has gone wrong — this is what the pattern not happening looks like. Worth checking '
+      + 'the event spellings against your coding scheme first, since terms are matched by name.',
+    );
+    return;
+  }
+
+  // --- the headline --------------------------------------------------------
+  const occ = res.matches.length;
+  if (res.anchors != null && res.anchors > 0) {
+    // Wilson, not the normal approximation: these searches produce small counts and
+    // the textbook interval is both wrong there and wrong in the flattering direction.
+    const n = res.anchors;
+    const ph = occ / n;
+    const z = 1.96;
+    const d = 1 + (z * z) / n;
+    const centre = (ph + (z * z) / (2 * n)) / d;
+    const half = (z * Math.sqrt((ph * (1 - ph)) / n + (z * z) / (4 * n * n))) / d;
+    await app.results.appendText(
+      `**${occ} of ${n}** opportunities completed the pattern — **${(100 * ph).toFixed(1)}%** `
+      + `(95% CI ${(100 * Math.max(0, centre - half)).toFixed(1)}–${(100 * Math.min(1, centre + half)).toFixed(1)}%).`,
+    );
+  } else {
+    await app.results.appendText(
+      `**${occ} occurrence${occ === 1 ? '' : 's'}** across ${res.chains} `
+      + `chain${res.chains === 1 ? '' : 's'}. _A bare count is hard to read and easy to misreport. `
+      + 'Mark one term with `@` — the duel, the triage, the prompt — and this becomes '
+      + '"x of y opportunities", which is an answer to a question rather than a number._',
+    );
+  }
+
+  // --- how long it takes ---------------------------------------------------
+  if (data.time) {
+    const cov = spanCoverage(res.matches.map((m) => m.span), 0.9);
+    if (cov) {
+      await app.results.appendTable(
+        {
+          columns: ['', 'Seconds'],
+          rows: [
+            ['Shortest', cov.min.toFixed(2)],
+            ['Median', cov.median.toFixed(2)],
+            ['Longest', cov.max.toFixed(2)],
+            ['Middle 90% of occurrences', `${cov.lower.toFixed(2)} to ${cov.upper.toFixed(2)}`],
+          ],
+        },
+        { title: 'How long the pattern took, first event to last' },
+      );
+      await app.results.appendText(
+        `_The 90% row is **empirical**: 90% of the ${cov.n} occurrences seen fell inside it. It is `
+        + 'not a tolerance interval — it carries no confidence about occurrences you have not seen, '
+        + 'and with few matches it moves a great deal. Squeezing a time limit by hand until the '
+        + 'pattern "breaks" is this same quantile found the slow way; reading it off once gives the '
+        + 'same answer without the temptation to stop at a convenient number._',
+      );
+    }
+  }
+
+  // --- per chain, which is what the across-matches question needs ----------
+  await app.results.appendTable(
+    {
+      columns: ['Chain', 'Events', 'Occurrences', ...(res.anchors != null ? ['Opportunities', 'Share'] : [])],
+      rows: chains.map((k) => {
+        const c = res.perChain.get(k);
+        return [
+          k || '(all rows)', String(c.events), String(c.occurrences),
+          ...(res.anchors != null
+            ? [String(c.opportunities), c.opportunities ? `${((100 * c.occurrences) / c.opportunities).toFixed(0)}%` : '—']
+            : []),
+        ];
+      }),
+    },
+    { title: 'By chain' },
+  );
+
+  // --- hand it to the rest of the app --------------------------------------
+  await app.data.create({
+    name: 'Pattern occurrences',
+    variables: [
+      { name: 'chain', type: 'string' },
+      { name: 'occurrences', type: 'number' },
+      ...(res.anchors != null ? [{ name: 'opportunities', type: 'number' }] : []),
+      { name: 'events', type: 'number' },
+    ],
+    columns: {
+      chain: chains,
+      occurrences: chains.map((k) => res.perChain.get(k).occurrences),
+      ...(res.anchors != null ? { opportunities: chains.map((k) => res.perChain.get(k).opportunities) } : {}),
+      events: chains.map((k) => res.perChain.get(k).events),
+    },
+  });
+
+  await app.results.appendText(
+    '_One row per chain is now a dataset, so **"does it hold up across matches?"** is an ordinary '
+    + 'analysis from here. A **count mixed model** with chain as the random effect asks whether the '
+    + 'rate is stable across them; **meta-analysis** reports the heterogeneity. Those were never '
+    + 'missing from CrossTab — only the table to ask them of._',
+  );
+}
+
+// =============================================================================
+// The pattern language (#237)
+// =============================================================================
+/**
+ * over timed event sequences, and the matcher for it.
+ *
+ * IN THIS FILE, not beside it. A plugin is loaded into a sandboxed iframe from a
+ * `blob:` URL, so `import './pattern.js'` cannot resolve — "Invalid relative url or
+ * base scheme isn't hierarchical", at load, with the plugin simply absent. A plugin
+ * is one file unless it declares an asset. The pure functions are still exported and
+ * still unit-tested directly; Node imports this module without the sandbox.
+ *
+ * ## What this is for, and why it is not a sports feature
+ *
+ * It arrived from a soccer coach describing his weekly method — *"opposition pass
+ * string (2–5 passes), a duel from player A–F, a shot on goal within 8 seconds"* — but
+ * the shape is domain-free. The same question is asked wherever behaviour is coded in
+ * order against a clock:
+ *
+ *  - **ethology** — an approach, then a display, then a retreat within 30 s
+ *  - **clinical pathways** — triage, then imaging, then admission within 4 hours
+ *  - **interaction / conversation analysis** — a question, two turns, then a repair
+ *  - **classroom observation** — off-task, redirect, back on task inside a minute
+ *  - **clickstreams and support logs** — search, search, abandon
+ *
+ * So this is a general analysis that happens to have been specified by a coach, not a
+ * sports analysis. The vocabulary in the docs deliberately spans those fields.
+ *
+ * ## The language
+ *
+ *   `pass[team=opp]{2,5} > duel@[player in A,B,C] >> (shot|corner) within 8s`
+ *
+ *  - **terms** are event values: `pass`, `(shot|corner)` for alternation, `*` for any
+ *  - **`{m,n}`** repeats a term — `{2,5}`, `{2,}`, `{3}`
+ *  - **`[col=val]`**, `[col!=val]`, `[col in a,b,c]` test other columns on that event
+ *  - **`>`** means the very next event; **`>>`** means anywhere later in the same chain
+ *  - **`within Ns`** / **`after Ns`** constrain the gap across the link they follow
+ *  - **`@`** marks the ANCHOR term — see below, it is what makes the count meaningful
+ *
+ * `>` vs `>>` is borrowed from CSS child vs descendant on purpose: it is the one
+ * convention most people have already met for "immediately" against "somewhere under".
+ *
+ * ## The anchor, which is the part that stops the result being misleading
+ *
+ * "Twelve occurrences" answers nothing. The coach's real question was whether his back
+ * line *loses* its duels — a share, not a count, and a share needs a denominator the
+ * matcher cannot guess. Marking a term with `@` says *this is the opportunity*: every
+ * event matching that term alone is a trial, and the full pattern matching is a
+ * success. "Of the 94 duels we entered, 31 were followed by a shot within 8 s" is an
+ * answer; "31 occurrences" is a number waiting to be misread.
+ *
+ * ## Matching rules, stated because every one of them is a decision
+ *
+ *  - Matching never crosses a chain. A pattern spanning the end of one match and the
+ *    start of the next is the same error `pairsFrom` exists to prevent.
+ *  - Repetition is greedy **with backtracking**: `pass{2,5}` against seven passes
+ *    followed by a duel tries five, then four, then three, then two. Greedy without
+ *    backtracking would take five, find a sixth pass where it wanted a duel, and
+ *    report no match — silently, which is the worst way to be wrong.
+ *  - Matches are leftmost and non-overlapping: scanning resumes after a match ends, so
+ *    one long run cannot inflate the count.
+ *  - Values compare case-insensitively after trimming. Hand-coded event logs are messy
+ *    and "Pass" / "pass " are not different behaviours.
+ *  - Time constraints need a time column. Without one, `within`/`after` is an error
+ *    rather than silently ignored — a pattern that quietly drops its 8-second limit
+ *    answers a different question from the one asked.
+ */
+
+/** Tokens: a term, an operator, or a constraint. Kept separate from parsing so a
+ *  syntax error can point at the offending token rather than the whole string. */
+function tokenise(src) {
+  const out = [];
+  let i = 0;
+  const s = String(src || '');
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) { i += 1; continue; }
+    if (s.startsWith('>>', i)) { out.push({ t: 'op', v: '>>' }); i += 2; continue; }
+    if (c === '>') { out.push({ t: 'op', v: '>' }); i += 1; continue; }
+    const kw = /^(within|after)\s+([0-9]*\.?[0-9]+)\s*(s|sec|secs|seconds|m|min|mins|minutes)?\b/i.exec(s.slice(i));
+    if (kw) {
+      const mult = /^m/i.test(kw[3] || 's') ? 60 : 1;
+      out.push({ t: 'time', kind: kw[1].toLowerCase(), secs: Number(kw[2]) * mult });
+      i += kw[0].length;
+      continue;
+    }
+    // A term runs to the next operator or time keyword, brackets included.
+    let j = i; let depth = 0; let buf = '';
+    while (j < s.length) {
+      const d = s[j];
+      if (d === '[' || d === '(') depth += 1;
+      if (d === ']' || d === ')') depth -= 1;
+      if (depth === 0 && (s.startsWith('>', j) || /^(within|after)\s/i.test(s.slice(j)))) break;
+      buf += d;
+      j += 1;
+    }
+    const text = buf.trim();
+    if (!text) throw new Error(`Empty term near position ${i}.`);
+    out.push({ t: 'term', v: text });
+    i = j;
+  }
+  return out;
+}
+
+/** `[col=val]`, `[col!=val]`, `[col in a,b,c]` → predicate descriptors. */
+function parsePredicates(text) {
+  const preds = [];
+  const rest = text.replace(/\[([^\]]*)\]/g, (_, body) => {
+    const inList = /^\s*([^\s!=]+)\s+in\s+(.+)$/i.exec(body);
+    if (inList) {
+      preds.push({ col: inList[1].trim(), op: 'in', values: inList[2].split(',').map((x) => x.trim()).filter(Boolean) });
+      return '';
+    }
+    const cmp = /^\s*([^\s!=]+)\s*(!=|=)\s*(.*)$/.exec(body);
+    if (!cmp) throw new Error(`Cannot read the test [${body}]. Use [col=value], [col!=value] or [col in a,b,c].`);
+    preds.push({ col: cmp[1].trim(), op: cmp[2], values: [cmp[3].trim()] });
+    return '';
+  });
+  return { preds, rest: rest.trim() };
+}
+
+/**
+ * Parse a pattern into terms.
+ *
+ * @param {string} src
+ * @returns {{terms: Array<object>, anchor: number, columns: string[]}}
+ *   `anchor` is the index of the `@` term, or -1.
+ */
+export function parsePattern(src) {
+  const toks = tokenise(src);
+  if (!toks.length) throw new Error('The pattern is empty.');
+
+  const terms = [];
+  let pendingOp = null;
+
+  for (const tok of toks) {
+    if (tok.t === 'op') {
+      if (pendingOp) throw new Error(`Two operators in a row ("${pendingOp} ${tok.v}").`);
+      if (!terms.length) throw new Error(`The pattern starts with "${tok.v}".`);
+      pendingOp = tok.v;
+      continue;
+    }
+    if (tok.t === 'time') {
+      // The constraint TRAILS its term — `A >> B within 8s` limits the A→B gap, and B
+      // has already been pushed by the time we read it. So it attaches backwards, to
+      // the last term's incoming link. Attaching it forwards (to the next term) is the
+      // obvious misreading and silently drops the limit on the final term, which is
+      // exactly where these patterns put it.
+      if (!terms.length) throw new Error(`"${tok.kind}" has no link to apply to.`);
+      const last = terms[terms.length - 1];
+      if (!last.op) throw new Error(`"${tok.kind}" needs a ">" before it to constrain.`);
+      if (last.time) throw new Error(`Two time limits on one link, at "${last.src}".`);
+      last.time = { kind: tok.kind, secs: tok.secs };
+      continue;
+    }
+    // No "two terms with no operator" guard: the tokeniser cannot produce that state,
+    // because a term runs until the next `>` or time keyword. Multi-word event values
+    // are therefore ONE term, which is what real coding schemes need — "shot on goal",
+    // "defensive duel", "off task". A guard for an impossible state would only have
+    // read as a reason to doubt that.
+
+    let text = tok.v;
+    const anchored = /@/.test(text);
+    text = text.replace(/@/g, '');
+
+    const rep = /\{\s*(\d+)\s*(?:,\s*(\d*)\s*)?\}\s*$/.exec(text);
+    let min = 1; let max = 1;
+    if (rep) {
+      min = Number(rep[1]);
+      max = rep[2] === undefined ? min : (rep[2] === '' ? Infinity : Number(rep[2]));
+      if (max < min) throw new Error(`"{${rep[1]},${rep[2]}}" has a maximum below its minimum.`);
+      text = text.slice(0, rep.index).trim();
+    }
+
+    const { preds, rest } = parsePredicates(text);
+    const body = rest.replace(/^\(|\)$/g, '').trim();
+    const values = body === '*' || body === ''
+      ? null // any event
+      : body.split('|').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (values && !values.length) throw new Error(`Term "${tok.v}" names no event.`);
+
+    terms.push({
+      values, preds, min, max, anchor: anchored,
+      op: terms.length ? pendingOp : null,
+      time: null, // filled in by a trailing `within`/`after`, see above
+      src: tok.v,
+    });
+    pendingOp = null;
+  }
+  if (pendingOp) throw new Error(`The pattern ends with "${pendingOp}".`);
+
+  const anchors = terms.map((t, i) => (t.anchor ? i : -1)).filter((i) => i >= 0);
+  if (anchors.length > 1) throw new Error('Only one term may carry "@".');
+  const columns = [...new Set(terms.flatMap((t) => t.preds.map((p) => p.col)))];
+  return { terms, anchor: anchors.length ? anchors[0] : -1, columns };
+}
+
+/** Does one event satisfy a term's value list and predicates? */
+function termMatches(term, i, ev) {
+  if (term.values) {
+    const v = String(ev.event[i] ?? '').trim().toLowerCase();
+    if (!term.values.includes(v)) return false;
+  }
+  for (const p of term.preds) {
+    const col = ev.attrs[p.col];
+    if (!col) return false; // a test on a column that was not supplied never matches
+    const v = String(col[i] ?? '').trim().toLowerCase();
+    const want = p.values.map((x) => x.toLowerCase());
+    if (p.op === 'in' && !want.includes(v)) return false;
+    if (p.op === '=' && v !== want[0]) return false;
+    if (p.op === '!=' && v === want[0]) return false;
+  }
+  return true;
+}
+
+/** Is the gap from `fromIdx` to `toIdx` allowed by this term's time constraint? */
+function timeOk(term, ev, fromIdx, toIdx) {
+  if (!term.time) return true;
+  if (!ev.time) return false; // guarded earlier; belt and braces
+  const gap = Number(ev.time[toIdx]) - Number(ev.time[fromIdx]);
+  if (!Number.isFinite(gap)) return false;
+  return term.time.kind === 'within' ? gap <= term.time.secs : gap >= term.time.secs;
+}
+
+/**
+ * Match `terms` against one chain's rows (already ordered), starting at `start`.
+ *
+ * Recursive with backtracking over repetition counts. Returns the index AFTER the last
+ * matched event, or -1.
+ */
+function matchFrom(terms, ti, rows, pos, ev, prevEnd) {
+  if (ti >= terms.length) return pos;
+  const term = terms[ti];
+
+  // Where this term may begin.
+  const starts = [];
+  if (ti === 0) {
+    starts.push(pos);
+  } else if (term.op === '>') {
+    starts.push(pos);
+  } else {
+    for (let k = pos; k < rows.length; k += 1) starts.push(k);
+  }
+
+  for (const s of starts) {
+    if (s >= rows.length) break;
+    if (ti > 0 && !timeOk(term, ev, rows[prevEnd], rows[s])) {
+      // For `>>` a later start may still satisfy `after`, but never `within`.
+      if (term.time?.kind === 'within') break;
+      continue;
+    }
+    // Greedy: take as many repetitions as possible, then give them back one at a time.
+    let run = 0;
+    while (run < term.max && s + run < rows.length && termMatches(term, rows[s + run], ev)) run += 1;
+    for (let take = run; take >= term.min; take -= 1) {
+      if (take === 0) continue;
+      const end = s + take - 1;
+      const got = matchFrom(terms, ti + 1, rows, end + 1, ev, end);
+      if (got >= 0) return got;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Find every non-overlapping occurrence of a pattern.
+ *
+ * @param {object} pattern from {@link parsePattern}
+ * @param {object} data `{event: string[], chain: ?any[], time: ?number[], attrs: {}}`
+ * @returns {{matches: Array<object>, perChain: Map, anchors: number, chains: number}}
+ */
+export function matchPattern(pattern, data) {
+  const { terms, anchor } = pattern;
+  const n = data.event.length;
+  const ev = { event: data.event, time: data.time || null, attrs: data.attrs || {} };
+
+  // Group rows by chain, keeping their given order. One chain when none is supplied.
+  const byChain = new Map();
+  for (let i = 0; i < n; i += 1) {
+    if (data.event[i] == null || data.event[i] === '') continue;
+    const key = data.chain ? String(data.chain[i]) : '';
+    if (!byChain.has(key)) byChain.set(key, []);
+    byChain.get(key).push(i);
+  }
+
+  const matches = [];
+  const perChain = new Map();
+  let anchors = 0;
+
+  for (const [key, rows] of byChain) {
+    let occ = 0;
+    let pos = 0;
+    while (pos < rows.length) {
+      const end = matchFrom(terms, 0, rows, pos, ev, -1);
+      if (end < 0) { pos += 1; continue; }
+      const first = rows[pos];
+      const last = rows[end - 1];
+      matches.push({
+        chain: key,
+        from: first,
+        to: last,
+        events: rows.slice(pos, end),
+        startTime: ev.time ? Number(ev.time[first]) : null,
+        endTime: ev.time ? Number(ev.time[last]) : null,
+        span: ev.time ? Number(ev.time[last]) - Number(ev.time[first]) : null,
+      });
+      occ += 1;
+      pos = end; // non-overlapping
+    }
+    // Opportunities: every event matching the anchor term on its own.
+    let opp = 0;
+    if (anchor >= 0) {
+      const a = terms[anchor];
+      for (const i of rows) if (termMatches(a, i, ev)) opp += 1;
+      anchors += opp;
+    }
+    perChain.set(key, { occurrences: occ, opportunities: anchor >= 0 ? opp : null, events: rows.length });
+  }
+
+  return { matches, perChain, anchors: anchor >= 0 ? anchors : null, chains: byChain.size };
+}
+
+/**
+ * Sorted spans, and the empirical interval covering `p` of them.
+ *
+ * Deliberately NOT called a tolerance interval. A tolerance interval carries a
+ * confidence that the stated proportion is covered in the population, and that needs
+ * an order-statistic calculation with a minimum sample size — below it, no interval
+ * exists at the requested level and saying so is the honest answer. This is the plain
+ * empirical quantile pair, labelled as such, and the analysis says what it is.
+ */
+export function spanCoverage(spans, p = 0.9) {
+  const xs = spans.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!xs.length) return null;
+  const lo = (1 - p) / 2;
+  const at = (q) => xs[Math.min(xs.length - 1, Math.max(0, Math.round(q * (xs.length - 1))))];
+  return { n: xs.length, lower: at(lo), upper: at(1 - lo), median: at(0.5), min: xs[0], max: xs[xs.length - 1] };
 }

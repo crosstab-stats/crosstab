@@ -56,3 +56,81 @@ Use **Compare across** to break the numbers down by team, half or season — the
 ### What it is not
 
 A measure of quality. High entropy is unpredictable, not good: a side doing random things is maximally unpredictable and usually losing. It is informative *against a baseline* — this side versus that one, this half versus the other — and meaningless as an absolute.
+
+--- id: sequence-pattern
+**Time Series ▸ Find a timed pattern…** answers *did this specific sequence of events
+happen, how often, and how long did it take?*
+
+It is for data where behaviour is coded **in order against a clock** — one row per
+event. That shape turns up in more places than it first appears:
+
+- **ethology** — an approach, then a display, then a retreat within 30 seconds
+- **clinical pathways** — triage, then imaging, then admission within four hours
+- **conversation and interaction analysis** — a question, two turns, then a repair
+- **classroom observation** — off-task, a redirect, back on task inside a minute
+- **sport** — two to five opposition passes, a duel, then a shot within eight seconds
+- **support logs and clickstreams** — search, search again, abandon
+
+## Writing a pattern
+
+`pass[team=opp]{2,5} > duel@[actor in A,B,C] >> (shot|corner) within 8s`
+
+- `pass` — an event whose value is "pass". Spaces are fine, so `shot on goal` is one term.
+- `(shot|corner)` — either one.
+- `*` — any event.
+- `{2,5}` — repeated 2 to 5 times. Also `{3}` for exactly three, and `{2,}` for two or more.
+- `[team=opp]` — only when another column says so. Also `[col!=v]` and `[col in a,b,c]`.
+- `>` — the **very next** event.
+- `>>` — **anywhere later** in the same chain.
+- `within 8s` — limits the gap across the link just before it. Also `after 15s`, and minutes.
+- `@` — marks the **opportunity**, which is explained below.
+
+`>` and `>>` are borrowed from CSS: child versus descendant.
+
+## The `@`, which is what makes the answer readable
+
+A count on its own is hard to interpret. "Thirty-one occurrences" of a duel leading to
+a shot tells you nothing until you know how many duels there were.
+
+Put `@` on the term that represents the *opportunity* — the duel, the triage, the
+prompt. Every event matching that term on its own counts as a chance; the full pattern
+matching counts as a success. The result then reads **"31 of 94 opportunities (33%)"**
+with a confidence interval, which is an answer to a question.
+
+## Set the chain variable
+
+Without it, every row is treated as following the one above — so a pattern can run from
+the end of one match, case or session into the start of the next, and those occurrences
+are invented. They are also not random: they are systematically "what ends a sequence"
+followed by "what starts one".
+
+## What comes out
+
+Three things, plus a dataset:
+
+- **the share**, if you used `@`, with a Wilson confidence interval
+- **how long the pattern took**, and the range containing the middle 90% of occurrences
+- **a table by chain** — occurrences and opportunities per match, case or session
+- **a new dataset**, one row per chain
+
+That last one matters. *"Does the pattern hold up across matches?"* is then an ordinary
+analysis: run a **count mixed model** on it with chain as the random effect to ask
+whether the rate is stable, or a **meta-analysis** to report the heterogeneity.
+
+## Two honest limits
+
+**The 90% range is empirical, not a tolerance interval.** It says 90% of the
+occurrences *you observed* fell inside it. It carries no confidence about occurrences
+you have not seen, and with few matches it moves a great deal.
+
+**Narrowing a time limit until the pattern stops matching finds the same quantile the
+slow way.** If you then test a hypothesis at the limit you found by looking, the
+threshold was chosen from the data and any p-value at it is optimistic. Read the range
+off once instead.
+
+## When no occurrences come back
+
+That is a real result, not an error. But check the event spellings against your coding
+scheme first — terms are matched by name, and `shot` will not find `Shot on goal`.
+Values are compared case-insensitively and trimmed, so `Pass ` and `pass` are the same,
+but nothing guesses beyond that.
