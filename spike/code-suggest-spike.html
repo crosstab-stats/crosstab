@@ -174,8 +174,8 @@ function priorRanker(coded) {
   return () => order;
 }
 
-/** TF-IDF nearest neighbour over the coded passages. No model, no download. */
-function tfidfRanker(coded) {
+/** TF-IDF similarity of one passage to every coded exemplar. No model, no download. */
+function tfidfScorer(coded) {
   const df = new Map();
   const vecs = coded.map((r) => {
     const tf = new Map();
@@ -198,14 +198,11 @@ function tfidfRanker(coded) {
     return v;
   };
   const E = vecs.map(weigh);
-  const codes = coded.map((r) => r.code);
   return (text) => {
-    const q = weigh(new Map((() => {
-      const tf = new Map();
-      for (const t of toks(text)) tf.set(t, (tf.get(t) || 0) + 1);
-      return tf;
-    })()));
-    const scores = E.map((e) => {
+    const tf = new Map();
+    for (const t of toks(text)) tf.set(t, (tf.get(t) || 0) + 1);
+    const q = weigh(tf);
+    return E.map((e) => {
       let s = 0;
       // Iterate the SHORTER side: a 170-word AMI topic against a 9-word utterance is a
       // 20x difference, and walking the wrong one dominated the first run's time.
@@ -213,13 +210,55 @@ function tfidfRanker(coded) {
       for (const [t, w] of a) { const o = b.get(t); if (o) s += w * o; }
       return s;
     });
-    return rankByBest(scores, codes);
   };
 }
 
-/** Embedding nearest neighbour. Same ranking rule; only the vectors differ. */
-function embedRanker(codedVecs, codes) {
-  return (vec) => rankByBest(codedVecs.map((e) => dot(e, vec)), codes);
+/** Embedding similarity to every coded exemplar. */
+function embedScorer(codedVecs) {
+  return (vec) => codedVecs.map((e) => dot(e, vec));
+}
+
+/**
+ * Standardise one query's scores, so two similarity measures can be added.
+ *
+ * Both of these ARE cosines, so a weighted sum is not the category error that adding a
+ * cosine to a frequency count would be. But they do not share a RANGE: TF-IDF cosines
+ * over sparse vectors sit near zero with occasional spikes, while MiniLM cosines over
+ * dense normalised vectors cluster around 0.3-0.9. A raw sum is therefore an embedding
+ * ranking with a rounding error attached, and would have looked like "fusion makes no
+ * difference" for entirely the wrong reason.
+ *
+ * Per query rather than globally, which is the standard in hybrid retrieval: what
+ * matters is a passage's standing among the exemplars it is being compared against.
+ */
+function zScores(xs) {
+  const n = xs.length || 1;
+  const mu = xs.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mu) * (b - mu), 0) / n) || 1;
+  return xs.map((x) => (x - mu) / sd);
+}
+
+/**
+ * Lexical + semantic, added. The owner's question: *"did you test the two together?
+ * TF-IDF combined with MiniLM, perhaps with them combining to a sort of additive
+ * confidence?"*
+ *
+ * Combined at the EXEMPLAR level, before the per-code best is taken — the same exemplar
+ * scored two ways, rather than two finished code rankings merged. Merging the rankings
+ * would throw away the margin by which each exemplar won, which is the only thing that
+ * makes "additive confidence" mean anything.
+ *
+ * `alpha` weights the embedding. 0.5 is the untuned headline; the sweep reported
+ * alongside it is a CEILING, because choosing alpha by looking at these scores is
+ * choosing a hyperparameter on the evaluation set.
+ */
+function hybridRanker(tfScore, emScore, codes, alpha) {
+  return ({ text, vec }) => {
+    const a = zScores(emScore(vec));
+    const b = zScores(tfScore(text));
+    const mix = a.map((x, i) => alpha * x + (1 - alpha) * b[i]);
+    return rankByBest(mix, codes);
+  };
 }
 
 /**
@@ -314,6 +353,10 @@ async function embedAll(embed, texts, label) {
 // ---------------------------------------------------------------- the run
 
 const CODED_N = [25, 50, 100, 250, 500];
+// The embedding's weight in the lexical+semantic mix. 0.5 is the untuned headline;
+// the others are a sweep, reported as a CEILING because picking one by reading these
+// numbers is tuning on the evaluation set.
+const ALPHAS = [0.3, 0.5, 0.7];
 const KS = [1, 3, 5];
 
 async function run() {
@@ -376,18 +419,30 @@ async function run() {
         const codedIdx = poolIdx.slice(0, N);
         const coded = codedIdx.map((i) => rows[i]);
 
+        const codeList = coded.map((r) => r.code);
+        const tfScore = tfidfScorer(coded);
         const methods = {
           prior: { rank: priorRanker(coded), input: () => null },
-          tfidf: { rank: tfidfRanker(coded), input: (i) => rows[i].text },
+          tfidf: { rank: (t) => rankByBest(tfScore(t), codeList), input: (i) => rows[i].text },
         };
         const priorRank = methods.prior.rank;
         for (const k of modelKeys) {
-          const er = embedRanker(codedIdx.map((i) => vecsByModel[k].get(i)), coded.map((r) => r.code));
+          const emScore = embedScorer(codedIdx.map((i) => vecsByModel[k].get(i)));
+          const er = (v) => rankByBest(emScore(v), codeList);
           methods[k] = { rank: er, input: (i) => vecsByModel[k].get(i) };
           methods[`${k}+prior`] = {
             rank: fuse(er, priorRank),
             input: (i) => ({ a: vecsByModel[k].get(i), b: null }),
           };
+          // Lexical + semantic. 0.5 is the untuned headline; ALPHAS is the sweep, and
+          // the sweep is a ceiling rather than a result — see hybridRanker.
+          for (const alpha of ALPHAS) {
+            const label = alpha === 0.5 ? `${k}+tfidf` : `${k}+tfidf a=${alpha}`;
+            methods[label] = {
+              rank: hybridRanker(tfScore, emScore, codeList, alpha),
+              input: (i) => ({ text: rows[i].text, vec: vecsByModel[k].get(i) }),
+            };
+          }
         }
         methods['tfidf+prior'] = {
           rank: fuse(methods.tfidf.rank, priorRank),
@@ -420,7 +475,9 @@ async function run() {
 function mean(xs) { return xs.reduce((a, b) => a + b, 0) / xs.length; }
 
 function renderTable(corpusName, C, nRows, acc, times, modelKeys) {
-  const names = ['prior', 'tfidf', 'tfidf+prior', ...modelKeys.flatMap((k) => [k, `${k}+prior`])];
+  const names = ['prior', 'tfidf', 'tfidf+prior',
+    ...modelKeys.flatMap((k) => [k, `${k}+prior`, `${k}+tfidf`,
+      ...ALPHAS.filter((a) => a !== 0.5).map((a) => `${k}+tfidf a=${a}`)])];
   const h = document.createElement('div');
   h.innerHTML = `<h2 style="font-size:16px;margin:18px 0 4px">${corpusName}</h2>
     <p style="margin:0 0 6px;color:#555;font-size:13px">${nRows} passages, ${C} codes.

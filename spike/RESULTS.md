@@ -1657,7 +1657,86 @@ thread and froze the tab for minutes — unpollable, unmeasurable.
   "I wouldn't say it was a bad experience" scores one negative.
 - Phone and iPad. Desktop only.
 
-### Verdict against the pre-registered rule
+### Follow-up: lexical AND semantic together (2026-12-29)
+
+Owner: *"did you test the two together? TF-IDF combined with MiniLM, perhaps with them
+combining to a sort of additive confidence?"* — no, the first run fused each with the
+PRIOR but never with each other, which left the obvious hybrid untested.
+
+Combined at the **exemplar** level, before the per-code best is taken: the same exemplar
+scored two ways, rather than two finished code rankings merged. Merging rankings throws
+away the margin by which each exemplar won, which is the only thing that makes "additive
+confidence" mean anything.
+
+Both are cosines, so adding them is not the category error that adding a cosine to a
+frequency count would be — but they do not share a *range*. TF-IDF cosines over sparse
+vectors sit near zero with occasional spikes; MiniLM cosines over dense normalised
+vectors cluster around 0.3–0.9. A raw sum is an embedding ranking with a rounding error
+attached. Each query's scores are standardised before mixing.
+
+**AMI topics — the hybrid is the best method from 50 coded passages on**
+
+| coded | tfidf@5 | mini@5 | **mini+tfidf@5** | vs best single | mini+tfidf@1 | vs best single |
+|---|---|---|---|---|---|---|
+| 25 | 44.8% | **54.2%** | 51.9% | **−2.3** | 18.2% | −2.2 |
+| 50 | 56.9% | 61.4% | **62.3%** | +0.9 | **27.7%** | +1.8 |
+| 100 | 64.6% | 68.2% | **70.7%** | +2.5 | **32.9%** | **+4.8** |
+| 250 | 73.7% | 76.8% | **78.7%** | +1.9 | **35.1%** | +2.4 |
+| 500 | 78.3% | 80.2% | **83.4%** | +3.2 | **38.0%** | +1.1 |
+
+So there is a crossover, and it is the interesting part: **at 25 coded passages the
+hybrid is WORSE than the embedder alone.** With 25 exemplars the TF-IDF half has almost
+no document frequency to work with and contributes noise; by 50 it is contributing
+signal, and from 100 the combination beats either half on every measure including
+macro@5 (57.7% against 53.6%/53.1%).
+
+The best single number in the whole study is here: **83.4% recall@5 at 500 coded
+passages**, with macro@5 of 76.6% — the right code is in a five-chip row five times in
+six, and that holds for rare codes nearly as well as common ones.
+
+**The short-text corpora: the hybrid wins among content methods and still loses to the prior**
+
+| corpus | coded | prior@1 | tfidf@1 | mini@1 | **mini+tfidf@1** | mini+tfidf@5 |
+|---|---|---|---|---|---|---|
+| dialogue acts | 500 | **51.6%** | 37.3% | 42.9% | 41.4% | 90.6% |
+| GoEmotions | 500 | **34.8%** | 27.2% | 25.2% | 28.7% | 66.0% |
+
+On GoEmotions the hybrid is the best of the three content methods at every k (@5 66.0%
+against 64.6%/64.2%, macro@5 47.9% against 46.4%/46.6%) — but "suggest your commonest
+codes and ignore the text" still wins @1. On dialogue acts the hybrid matches MiniLM and
+neither beats the prior. **Fusion does not rescue the two cases the first run ruled out.**
+
+**The alpha sweep, reported as a ceiling.** α is the embedding's weight; 0.5 was fixed in
+advance as the headline. Reading the sweep to choose one would be tuning on the
+evaluation set, so this is what was available, not what is claimed:
+
+| | α=0.3 | α=0.5 | α=0.7 |
+|---|---|---|---|
+| topics, 500, micro@5 | 82.0% | 83.4% | **83.7%** |
+| GoEmotions, 500, macro@5 | 46.8% | 47.9% | **50.3%** |
+| dialogue acts, 500, macro@5 | 56.3% | 57.9% | **61.6%** |
+
+Leaning toward the embedding (0.7) is consistently best or tied and 0.3 is consistently
+worst, so the untuned 0.5 was a fair pick and a tuned system would gain a little more.
+
+**Cost of the hybrid.** 1.46 ms per suggestion at 500 coded 172-word passages, against
+0.22 ms for the embedding alone — the TF-IDF half dominates, because it is a sparse dot
+product against every exemplar while the embedding is a 384-float dot product. Still
+imperceptible, and it buys both halves.
+
+### Revised verdict
+
+The first run's rule — *is the embedder comfortably above TF-IDF?* — turns out to have
+been the wrong question, because the answer is **use both**:
+
+- **Long, content-bearing passages (thematic coding).** Hybrid from 50 coded passages
+  on; embedding alone below that, where TF-IDF has too little document frequency to
+  help. 83% recall@5 at 500 coded.
+- **Short passages, function codes.** Neither, at @1. The prior wins and a better search
+  box is the honest answer.
+- **Never auto-apply.** The best @1 in the study is 38.0%.
+
+### Verdict against the pre-registered rule (superseded by the hybrid, above)
 
 **Mostly no, with one real exception.** For short passages and for function codes the
 embedder does not beat TF-IDF, and a better search box is the honest answer. For
