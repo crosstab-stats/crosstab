@@ -109,6 +109,46 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
       `household_size`, `zip_code`, `district` (CA-03 × 27, CA-06 × 18, CA-07 × 15).
       Also deterministic, so the quoted values hold.
 
+- [ ] **Make the synthetic datasets some tests need** *(the demo data cannot show these)*
+      Seven entries below test a property that the 30-case demo cannot exhibit — an
+      endogenous regressor, a unit root, overdispersion. They used to hand you an
+      equation and no way to run it. The equations now live in
+      **`scripts/validation/testing-fixtures.R`**.
+      Recipe: **Transform ▸ Run R script…** → pick that file.
+      Expect: an **Import a result as a dataset** dialog listing seven frames —
+      `counts` (500×3), `endog` (500×4), `hetero` (500×4), `jointf` (200×5),
+      `polyint` (500×4), `probitdat` (400×2), `series` (500×4). Import whichever the
+      test asks for; you can come back to this dialog by re-running the file, and one
+      run serves the whole session.
+      ⚠️ **It is a file PICKER, not a text box.** There is nowhere to type a script;
+      save one and pick it. (The R Console tab *is* a place to type, but it is
+      deliberately ephemeral and cannot hand a frame back as a dataset.)
+      ⚠️ **A frame called `data` is never offered.** That name is reserved for the
+      active dataset, which the runner binds for you, and the import list filters it
+      out. Name your frame anything else.
+      ⚠️ The file is **seeded**, so the figures quoted against `endog` below are exact.
+      Figures quoted against the other six frames predate it and came from an unseeded
+      draw — with the fixture your numbers will be stable but different, and in those
+      entries it is the **pattern** that is the test (significant before and not after;
+      one F large and one not), not the digits.
+
+- [ ] **Get the sample audio, if you are testing §36** *(transcription, media coding)*
+      Several entries say "pick an audio file" and leave you to find one. The repo has
+      two, with licences and checksums recorded, but `sample-data/` is gitignored so a
+      fresh clone does not carry them.
+      Recipe: `node scripts/fetch-sample-audio.mjs` (add `--all` for both, `--list` to
+      see what is on offer). They land in `sample-data/audio/` beside a `PROVENANCE.md`
+      naming the source and licence of each.
+      Expect: **ami-ES2002a** — 21 min, four speakers, and the one with GROUND TRUTH, so
+      it is the only fixture that can answer "was the transcript right" rather than just
+      "did it finish"; its reference transcript comes from
+      `scripts/extract-ami-reference.mjs`. And **army-VNIT541-reid-interview** — a
+      40-minute two-person oral history, public domain, which is what the real job looks
+      like.
+      ⚠️ Do not substitute synthetic noise for speech. Whisper returns four characters on
+      noise whatever the token cap, so a sweep run on it measures the encoder and nothing
+      else — that mistake is why these fixtures exist.
+
 - [ ] **Have desktop R ready as the tie-breaker**
       Recipe: `C:\Program Files\R\R-4.6.0\bin\Rscript.exe`. To regenerate every number
       quoted in this document:
@@ -566,15 +606,21 @@ Everything goes through one searchable picker: **File ▸ Import data…** and
 
 - [ ] **Compare models…** — `Edit ▸ Compare models…`
       Recipe: run two models that should DISAGREE, so the table has something to show.
-      Generate an endogenous regressor — `educ = 8 + 1.1z + 1.5u`,
-      `wage = 5 + 2·educ + 0.1·exper + 3u + e` — then run Linear regression and
-      Econometrics ▸ Instrumental variables with `z` as the instrument.
+      **Data: import the `endog` frame — see "Make the synthetic datasets some tests
+      need" in §0.** It plants an endogenous regressor (`educ = 8 + 1.1z + 1.5u`,
+      `wage = 5 + 2·educ + 0.1·exper + 3u + e`), so `educ` is correlated with the error
+      and `z` shifts `educ` without touching `wage`.
+      Then **Regression ▸ Linear** with `wage` on `educ, exper`, and **Econometrics ▸
+      Instrumental variables** with `wage` on endogenous `educ`, instrument `z`,
+      control `exper`. Then `Edit ▸ Compare models…`.
       Expect: columns headed OLS and TSLS, coefficients aligned by term with the standard
       error stacked underneath, the constant **last**, `N` then the fit statistics below,
-      and a note naming the star thresholds in force. Verified 2026-12-17: `educ` 2.932
-      (OLS) against 2.135 (TSLS) where the true coefficient is **2.0** — OLS biased upward
-      as it must be with cov(educ, u) > 0. Two columns that agree to three decimals mean
-      the same model has been put in the table twice.
+      and a note naming the star thresholds in force. Verified 2026-12-29 on the seeded
+      `endog` frame: `educ` **3.400** (OLS) against **2.011** (TSLS) where the true
+      coefficient is **2.0** — OLS biased upward as it must be with cov(educ, u) > 0,
+      and TSLS recovering the planted value almost exactly. `exper` 0.112 both ways
+      (true 0.1). Two columns that agree to three decimals mean the same model has been
+      put in the table twice.
       ⚠️ **Run one of the models with a plot ticked.** A chart block also carries a `model`
       key — its chart model — so a picker that filters on the key alone offers every
       scatter plot as a candidate. The dialog must list exactly the coefficient tables
@@ -718,11 +764,16 @@ Everything goes through one searchable picker: **File ▸ Import data…** and
       Syntax: `WEIGHT BY w.` and `WEIGHT OFF.` to clear it.
 
 - [ ] **Run R script…**
-      Recipe: **Transform ▸ Run R script…** → type `summary(data)` → Run. Then run
-      `data.frame(x = 1:5, y = (1:5)^2)`.
-      Expect: the summary prints (the active dataset is bound as `data`); a plot-producing
-      script shows its plot; the returned data frame can be **imported as a new dataset**
-      — the reverse bridge. Check the new dataset has 5 rows.
+      Recipe: save a file containing `summary(data)` and
+      `squares <- data.frame(x = 1:5, y = (1:5)^2)`, then **Transform ▸ Run R script…**
+      and pick it.
+      Expect: the summary prints (the active dataset is bound as `data`); a
+      plot-producing script shows its plot; `squares` is offered in an **Import a result
+      as a dataset** dialog — the reverse bridge. Check the new dataset has 5 rows.
+      ⚠️ **There is no text box.** The menu item opens a file picker and nothing else;
+      an earlier version of this entry said "type `summary(data)`", which cannot be
+      done. To type R interactively, use the **R Console** tab — but that is ephemeral
+      and cannot hand a frame back as a dataset, which is the whole point of this item.
 
 ---
 
@@ -1466,8 +1517,9 @@ referenced*. "Loaded" and "active" are not states.
       variables already in `ivs`, and both ADD to the model rather than replacing the
       linear term.
       ⚠️ **Test these by recovering planted parameters, not by eyeballing a formula.**
-      Generate `wage = 5 + 1.2·educ + 0.5·exper − 0.012·exper² + 0.8·educ·female − 6·female`
-      and run with `squared = exper`, `interact = educ, female`. Verified 2026-12-17:
+      **Data: import the `polyint` frame (§0).** It plants
+      `wage = 5 + 1.2·educ + 0.5·exper − 0.012·exper² + 0.8·educ·female − 6·female`.
+      Run with `squared = exper`, `interact = educ, female`. Verified 2026-12-17:
       educ 1.235, exper 0.534, exper² −0.013, female −5.697, educ × female 0.772 — each
       within noise of its true value. Terms must render as `exper²` and `educ × female`,
       not as `I(exper^2)` and `educ:exper`.
@@ -1506,8 +1558,9 @@ referenced*. "Loaded" and "active" are not states.
       headings must read "for B", the Model Summary caption must say probit, and the
       odds-ratio plot must retitle itself as a coefficient plot on a linear axis.
       ⚠️ **The negative control for the link is the coefficients themselves**, because a
-      `link` that never reaches `glm` produces a perfectly plausible table. Generate an
-      outcome through `pnorm` and fit it both ways: probit coefficients must come out
+      `link` that never reaches `glm` produces a perfectly plausible table.
+      **Data: import the `probitdat` frame (§0).** Its `passed` was generated
+      through `pnorm`, so fit it both ways: probit coefficients must come out
       roughly **1.6–1.8× smaller** than logit on the same data. Verified 2026-12-17 on
       400 simulated rows — `educ` 0.257 under probit against 0.438 under logit (ratio
       1.70), with probit recovering the planted 0.25 and the intercept −3.987 against a
@@ -1568,8 +1621,9 @@ referenced*. "Loaded" and "active" are not states.
       **Overdispersion Test (Cameron–Trivedi)** table — Pearson dispersion, the dispersion
       estimate, z, and a one-sided p.
       ⚠️ Test it against BOTH an equidispersed and an overdispersed sample, since a broken
-      test that always (or never) rejects passes either one alone. Generate
-      `rpois(n, mu)` and `MASS::rnegbin(n, mu, theta = 0.7)` from the same `mu`.
+      test that always (or never) rejects passes either one alone.
+      **Data: import the `counts` frame (§0).** It carries `y_pois` and
+      `y_nb` drawn from the same `mu`, so run the test on each in turn.
       Verified 2026-12-17: z = 0.315 (p = .376, dispersion 1.021) on the Poisson sample
       against z = 6.421 (p < .001, dispersion 6.537) on the negative-binomial one, with
       the closing note switching from "does not reject" to naming Negative binomial.
@@ -2278,9 +2332,10 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       Syntax: `ACF VARIABLES=age /MXAUTO 10 /PARTIAL.`
 
 - [ ] **Stationarity tests (ADF, KPSS)…** — same menu.
-      Recipe: three generated series, because one proves nothing — `rw = cumsum(rnorm(n))`
-      (a unit root really is there), `wn = rnorm(n)` (stationary), and
-      `trendy = 0.08*(1:n) + rnorm(n)` (trend-stationary: no unit root, but it trends).
+      Recipe: three series, because one proves nothing.
+      **Data: import the `series` frame (§0).** It holds `rw` (a unit root really
+      is there), `wn` (stationary) and `trendy` (trend-stationary: no unit root, but it
+      trends). Run the test on each.
       Expect: an ADF table of τ (and the φ joint statistics for the drift/trend forms)
       with 1/5/10% **critical values** and an "At 5%" verdict — not a p-value, which
       ur.df does not produce — plus a KPSS table with the **opposite null** stated.
@@ -2420,9 +2475,10 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       the package and the three tests this wraps.
 
 - [ ] **Weighted least squares (WLS)…** — same menu.
-      Recipe: build heteroskedasticity in the exact shape FGLS models, plus a
-      homoskedastic twin — `het = 2 + 0.6x + rnorm(n)·exp(0.25x)` and
-      `hom = 2 + 0.6x + 3·rnorm(n)`, with `vproxy = 1/exp(0.5x)` as an explicit weight.
+      Recipe: heteroskedasticity in the exact shape FGLS models, plus a homoskedastic
+      twin. **Data: import the `hetero` frame (§0).** It holds `het`
+      (`2 + 0.6x + rnorm·exp(0.25x)`), `hom` (`2 + 0.6x + 3·rnorm`) and `vproxy`
+      (`1/exp(0.5x)`) as an explicit weight.
       Expect on **het** with no weight variable: Breusch–Pagan **significant before and
       not after**, a "It worked" note, and the WLS standard error on x **smaller** than
       the OLS one in the same row. Verified 2026-12-17 at BP 67.234 (p < .001) → 0.150
@@ -2472,9 +2528,10 @@ title, axis titles, legend, palette, size, and that the edits survive save and r
       `estat dwatson`, `estat bgodfrey`).
 
 - [ ] **Joint hypothesis test (F)…** — same menu.
-      Recipe: build 200 rows where two predictors matter and two are pure noise —
-      `wage = 5 + 3·educ + 0.1·exper + e`, plus `noise1`, `noise2` from `rnorm`. Full
-      model `ivs = educ, exper, noise1, noise2`.
+      Recipe: 200 rows where two predictors matter and two are pure noise.
+      **Data: import the `jointf` frame (§0).** It is
+      `wage = 5 + 3·educ + 0.1·exper + e` plus `noise1`, `noise2`. Full model
+      `ivs = educ, exper, noise1, noise2`.
       Expect: testing **noise1, noise2** jointly gives a non-significant F; testing
       **educ, exper** jointly gives a large one. Verified 2026-12-17 at F = 0.917
       (p = .401) against F = 58.124 (p < .001), df `2, 195` both times.
@@ -2994,7 +3051,8 @@ All under **File ▸ Import data…**, each producing **one row per file**.
       image displays in the coding view.
 
 - [ ] **Audio files** (MP3, WAV, M4A, …)
-      Recipe: same picker → "Audio files…" → pick an audio file.
+      Recipe: same picker → "Audio files…" → pick an audio file. **There are two in
+      `sample-data/audio/` once you have run the fetch script — see §0.**
       Expect: one row; the audio **plays** in the coding view with a working scrub bar.
 
 - [ ] **Video files** (MP4, WebM, MOV, …)
