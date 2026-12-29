@@ -255,6 +255,19 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
       back off restores the width you set. A sidebar still stuck at its desktop width
       inside the tab means the width reached it as an inline style.
 
+- [ ] **Resizing a data-grid column** — the same three gestures, in the grid
+      Recipe: open a dataset with a few thousand rows (a small one will not show the
+      cost). On the **Data** tab, drag a column header's right edge a long way — 300px
+      or more, in one stroke. Then double-click that edge. Then click a header and
+      press **Alt+→** a few times.
+      Expect: the column follows the pointer for the **whole** drag, not the first
+      pixel or two, and the horizontal scrollbar grows with it. Double-click fits the
+      column to the widest value on screen. Alt+→ steps 16px (64 with Shift).
+      ⚠️ This is the exact regression to watch: it used to re-render the header on
+      every pointermove, which destroyed the grip mid-gesture — a 300px drag moved the
+      column 30px. A drag that stalls early means the live-resize path has gone back
+      through a render.
+
 ## 3. Settings — including the "two places must agree" cases
 
 The screen is **Edit ▸ Settings…**. Each row either edits in place, routes you to the

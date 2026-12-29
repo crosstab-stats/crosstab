@@ -15,6 +15,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { columnGeometry, clampWidth, DEFAULT_COL_W, MIN_COL_W, MAX_COL_W } =
   await import('../core/column-geometry.js');
@@ -119,4 +120,69 @@ test('a plain object works as well as a Map, and an unknown name is just a defau
   const g = columnGeometry(NAMES, { b: 200, zzz: 999 });
   assert.equal(g.width(1), 200);
   assert.equal(g.total, 120 * 4 + 200, 'the name that is not a column contributes nothing');
+});
+
+// =============================================================================
+// The drag itself, as far as a test without a layout engine can reach it.
+//
+// These are source guards, and they are here because the bug they describe survived
+// shipping: the column resize only ever worked for ONE pointermove. `#render` does
+// `thead.replaceChildren(...)`, the grip is a child of the `<th>` it rebuilds, so the
+// first move destroyed the element holding the pointer capture. Measured in Chrome on a
+// 4,407-row dataset: a 300px drag moved the column 30px and the grip saw exactly one
+// move event. Reported as "it's not letting me adjust them by more than a pixel or two".
+//
+// Nothing under `node --test` can catch that — there is no layout, no pointer capture
+// and no `thead` — so what is guarded instead is the SHAPE that made it possible: a
+// pointermove that re-renders. The browser check is in docs/TESTING.md.
+// =============================================================================
+
+const SRC = readFileSync('core/data-views.js', 'utf8');
+/** A doc comment explaining a call is not the call. */
+const stripComments = (src) =>
+  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+
+/** The drag handler, sliced between two stable anchors in the same file. */
+function dragHandlerSource() {
+  const code = stripComments(SRC);
+  const from = code.indexOf('#resizeHandle(name) {');
+  const to = code.indexOf('#liveWidth(name, px, names) {');
+  assert.ok(from >= 0, '#resizeHandle should still exist');
+  assert.ok(to > from, '#liveWidth should follow it');
+  return code.slice(from, to);
+}
+
+test('a pointermove resizes IN PLACE — it must never re-render the header', () => {
+  const handler = dragHandlerSource();
+  assert.match(handler, /const move = \(ev\) => \{[\s\S]*?this\.#liveWidth\(/,
+    'the move handler goes through #liveWidth');
+  assert.ok(!/const move = \(ev\) => this\.#setWidth\(/.test(handler),
+    'the move handler must not call #setWidth — that is the version that re-rendered');
+  // #render appears once in here, in the pointerup path. More than one means a move
+  // path grew one back.
+  assert.equal((handler.match(/this\.#render\(/g) || []).length, 1,
+    'exactly one render in the whole gesture, on release');
+});
+
+test('the release render is skipped when nothing moved, so a double-click survives', () => {
+  // Two press-release pairs make a double-click. Rendering on the first release
+  // replaces the header asynchronously, after a DuckDB read, and the second press can
+  // land on a different element — so `dblclick` never fires and fit-to-width silently
+  // does nothing. Seen in Chrome the moment the release render was added.
+  const handler = dragHandlerSource();
+  assert.match(handler, /if \(moved\) void this\.#render\(true\)/);
+  assert.match(handler, /moved = true/, 'something has to set the flag');
+});
+
+test('#liveWidth keeps the scroll extent in step with the drag', () => {
+  // Widening a column without growing the table means the right-hand columns cannot be
+  // scrolled to: the extent is the table's width, not the sum of what is rendered.
+  const code = stripComments(SRC);
+  const body = code.slice(code.indexOf('#liveWidth(name, px, names) {'));
+  const end = body.indexOf('\n  }');
+  const live = body.slice(0, end);
+  assert.match(live, /columnGeometry\(names, this\.colWidths\)/);
+  assert.match(live, /this\.table\.style\.width = `\$\{GUT_W \+ geo\.total\}px`/);
+  assert.match(live, /sizeCell\(cell, w\)/, 'every rendered cell of the column follows');
+  assert.ok(!/#render\(/.test(live), '#liveWidth must not render — that is its whole point');
 });

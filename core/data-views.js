@@ -612,13 +612,29 @@ export class DataView {
       e.stopPropagation(); // not a header click, and certainly not a checkbox toggle
       const startX = e.clientX;
       const startW = this.#widthOf(name);
+      // The column set cannot change mid-drag, so take it once rather than re-deriving
+      // it (a filter + sort + float pass) on every pointermove.
+      const names = this.#visibleMetas().map((m) => m.name);
       grip.setPointerCapture(e.pointerId);
-      const move = (ev) => this.#setWidth(name, startW + (ev.clientX - startX));
+      let moved = false;
+      const move = (ev) => {
+        moved = true;
+        this.#liveWidth(name, startW + (ev.clientX - startX), names);
+      };
       const up = (ev) => {
         grip.releasePointerCapture?.(ev.pointerId);
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', up);
         grip.removeEventListener('pointercancel', up);
+        // Now, and only now, the full render: a drag can push columns on or off screen,
+        // which is the one thing #liveWidth deliberately does not keep up with.
+        //
+        // Only if something MOVED, and that is not an optimisation. A double-click is
+        // two press-release pairs on this element; rendering on the first release
+        // replaces the header (asynchronously, after a DuckDB read) and the second
+        // press can land on a different element, so the `dblclick` never fires and
+        // fit-to-width silently does nothing. Caught exactly that way in Chrome.
+        if (moved) void this.#render(true);
       };
       grip.addEventListener('pointermove', move);
       grip.addEventListener('pointerup', up);
@@ -631,6 +647,51 @@ export class DataView {
       this.#fitColumn(name);
     });
     return grip;
+  }
+
+  /**
+   * Resize one column IN PLACE, for a drag in progress.
+   *
+   * ## Why this is not just `#setWidth`
+   *
+   * `#setWidth` re-renders, and `#render` does `thead.replaceChildren(...)`. The grip the
+   * gesture started on is a child of the `<th>` it rebuilds, so the first pointermove
+   * destroyed the element holding the pointer capture and the drag ended there. Measured
+   * in Chrome on a 4,407-row dataset: a 300px drag moved the column **30px**, the grip
+   * saw exactly **one** pointermove, and the element it was captured to was out of the
+   * document by the time the second arrived. Reported as *"it's not letting me adjust
+   * them by more than a pixel or two"* — the column resize has never worked past its
+   * first frame, and no test could see it because there is no layout and no pointer
+   * capture under `node --test`.
+   *
+   * The second reason is cost: `#render(true)` passes `force`, which skips the row cache,
+   * so every pointermove also issued a fresh DuckDB read of the visible block.
+   *
+   * ## What it updates, and what it deliberately does not
+   *
+   * Every rendered cell of this column, and the table's total width so the horizontal
+   * scroll extent tracks the drag. **Not** the spacers: widening a visible column moves
+   * `geo.total` and `geo.offset(endCol)` by the same delta, so the right spacer is
+   * unchanged, and the left spacer depends only on columns before the window.
+   *
+   * It does not re-virtualise — a drag can push a column off the right edge, and that
+   * column keeps its stale cells until the pointer comes up. One render on release fixes
+   * it, which is cheap once rather than expensive sixty times a second.
+   *
+   * @param {string} name
+   * @param {number} px
+   * @param {string[]} names - the visible columns, taken once when the drag began
+   */
+  #liveWidth(name, px, names) {
+    const w = clampWidth(px, COL_W);
+    if (this.#widthOf(name) === w) return;
+    this.colWidths.set(name, w);
+    for (const cell of this.table.querySelectorAll(`[data-col="${CSS.escape(name)}"]`)) {
+      sizeCell(cell, w);
+    }
+    const geo = columnGeometry(names, this.colWidths);
+    this.geo = geo;
+    this.table.style.width = `${GUT_W + geo.total}px`;
   }
 
   /** Set a column's width and redraw. Clamped, so a column can never be lost. */
