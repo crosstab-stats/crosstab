@@ -358,12 +358,39 @@ export class Launcher {
 
     const indicator = overlay.querySelector('.ctl__indicator');
 
+    // Nothing in the footer can work yet: the picker does not exist, and the click
+    // listeners are attached at the bottom of this function — after the await below.
+    // So the buttons used to sit there looking live and swallow clicks for as long as
+    // cataloguing took, which on 67 plugins is long enough to read as a hang. Owner:
+    // "it doesn't respond to clicks during that time and it can take long enough to
+    // catalog 67 plugins now that the delay can be confusing."
+    //
+    // Disabled rather than hidden, and pointed at the progress line so the reason is
+    // one tab-stop away rather than something you have to spot in another column. The
+    // indicator is `role="status" aria-live="polite"`, so the count is announced as it
+    // climbs instead of being a silent wait for a screen reader.
+    const footerBtns = [...overlay.querySelectorAll('.ctl__footer button')];
+    for (const b of footerBtns) {
+      b.disabled = true;
+      b.setAttribute('aria-describedby', 'ctl-progress');
+    }
+
     // Prime the catalog (probe any uncataloged manifests), showing progress —
     // this is the "loading screen builds the plugin list as they load" bit.
     indicator.textContent = 'Cataloguing plugins…';
-    await this.#plugins.primeCatalog((done, total) => {
-      indicator.textContent = `Cataloguing plugins… ${done}/${total}`;
-    });
+    try {
+      await this.#plugins.primeCatalog((done, total) => {
+        indicator.textContent = `Cataloguing plugins… ${done}/${total}`;
+      });
+    } finally {
+      // `finally`, not after: a catalogue that throws must not leave the launcher with a
+      // dead Start button and no way out. A partial catalogue is still startable — the
+      // picker renders what was found — and that is a better answer than a frozen screen.
+      for (const b of footerBtns) {
+        b.disabled = false;
+        b.removeAttribute('aria-describedby');
+      }
+    }
     indicator.textContent = 'Ready';
 
     const list = this.#plugins.list();
@@ -1063,7 +1090,7 @@ function SHELL_HTML(reopen) {
           <div class="ctl__projects"></div>
         </aside>
         <section class="ctl__center">
-          <span class="ctl__indicator">Loading…</span>
+          <span class="ctl__indicator" id="ctl-progress" role="status" aria-live="polite">Loading…</span>
           <div class="ctl__picker"></div>
         </section>
         <aside class="ctl__about">
@@ -1223,8 +1250,19 @@ function injectStyles() {
     .ctl__cancel:hover { background: #eef2f6; }
     .ctl__start { font: inherit; font-size: 15px; font-weight: 600; padding: 10px 28px; border: 0;
       border-radius: 8px; background: var(--accent, #2572a5); color: #fff; cursor: pointer; }
-    .ctl__start:hover { background: #1f6391; }
-    .ctl__start:disabled { opacity: .6; cursor: default; }
+    .ctl__start:not(:disabled):hover { background: #1f6391; }
+    /* Dimmed with COLOUR, not opacity — the project rule, and here is what it costs to
+       ignore it: at opacity .6 the white label over the accent fill composited to
+       1.78:1 against its own button. Unreadable, during the one window where the reader
+       is staring at this button wondering why nothing is happening. A disabled control
+       is exempt from the contrast rules; the primary action of the loading screen should
+       not take the exemption. #3a444e on #c7d0d8 measures 6.35:1, and the grey reads as
+       "not yet" at a glance beside the live accent blue.
+       The :not(:disabled) on the hover rule above rather than trusting source order: a
+       disabled button still MATCHES :hover, it just cannot be clicked.
+       (No backticks in here. This sheet IS a template literal, and the first draft of
+       this very comment quoted two property names and took the boot down with it.) */
+    .ctl__start:disabled { background: #c7d0d8; color: #3a444e; cursor: default; }
     .ctl__howto-body p { margin: 0 0 10px; line-height: 1.5; }
     .ctl__card--landing { width: min(560px, 96vw); }
     .ctl__landingbody { padding: 28px 30px 30px; display: flex; flex-direction: column; align-items: center;

@@ -131,6 +131,21 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
       Pages site *one* self-reload at first visit is expected (the service worker
       claiming cross-origin isolation); a *repeating* loop is the red flag.
 
+- [ ] **The footer while the catalogue builds**
+      Recipe: hard-reload and watch the bottom-right of the launcher while the middle
+      column reads *Cataloguing plugins… n/67*. If it goes by too fast to see, open the
+      console and slow it down:
+      `const p = window.crosstab.plugins, o = p.primeCatalog.bind(p); p.primeCatalog = async f => { for (let i=1;i<=30;i++){ f?.(Math.round(i*67/30),67); await new Promise(r=>setTimeout(r,400)); } return o(f); };`
+      then click the **CrossTab** wordmark to reopen the launcher.
+      Expect: **Start CrossTab** (or *Apply changes*) is **greyed and unclickable** for
+      exactly that window, then becomes the accent blue when the count finishes. The
+      grey must stay grey on hover, and the label must still be readable — it is dimmed
+      with colour, not opacity, and measures 6.35:1. *← Back to project* is greyed with
+      it: its click listener is attached at the same moment, so it was equally dead
+      before.
+      The reason this matters: nothing in the footer is wired up until cataloguing
+      finishes, so a live-looking button there swallows clicks and reads as a hang.
+
 - [ ] **The launcher's plugin list**
       Recipe: on the launcher screen, read the plugin list; tick a few; pin a discipline
       from the discipline selector.
