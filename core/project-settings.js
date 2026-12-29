@@ -57,12 +57,15 @@ const NONE = '';
  * only one of them should exist (see the guard-vs-missing-state rule).
  *
  * @param {{active: object|null}} datasets the dataset manager
+ * @param {{ui?: {selectVariables: Function}}} [deps] the host's dialogs, for a descriptor
+ *   whose control is a real picker. Passed in rather than imported: this module must not
+ *   depend on the UI layer, and the caller already holds it.
  * @returns {Array<ProjectSetting>}
  */
-export function projectSettings(datasets) {
+export function projectSettings(datasets, { ui = null } = {}) {
   const ds = datasets?.active ?? null;
   if (!ds) return [];
-  return [weightSetting(ds)].filter(Boolean);
+  return [weightSetting(ds, ui)].filter(Boolean);
 }
 
 /**
@@ -70,11 +73,17 @@ export function projectSettings(datasets) {
  * @property {string} id
  * @property {string} label
  * @property {string} hint
- * @property {'select'} control
- * @property {Array<[string, string]>} options
+ * @property {'picker'} control     the only kind there is; see settings-screen.js on why
+ *   an unrendered second kind is worse than none
  * @property {string} value          currently stored value (`''` for none)
+ * @property {string} valueLabel     the value as the row should read it
+ * @property {string} pickLabel      the button's text
+ * @property {() => Promise<boolean>} pick  open the real control; resolves to whether
+ *   anything changed. It performs the write itself, by calling the same method a menu
+ *   would — which is what makes the change an op rather than a preference.
  * @property {string} scope          what the change applies to, for the row's subtitle
- * @property {(v: string) => Promise<void>} set
+ * @property {boolean} stale         in force but no longer offered
+ * @property {string} staleNote      why, in this setting's own words
  */
 
 /**
@@ -87,31 +96,78 @@ export function projectSettings(datasets) {
  * point: two definitions of "can this be a weight" is how a screen comes to offer a
  * variable the picker refuses.
  */
-function weightSetting(ds) {
+function weightSetting(ds, ui) {
   const meta = typeof ds.getVariableMeta === 'function' ? ds.getVariableMeta() : [];
   const eligible = (Array.isArray(meta) ? meta : []).filter((m) => m && isQuantitative(m));
   const current = ds.weightVar ?? NONE;
+  const hit = eligible.find((m) => m.name === current);
   return {
     id: 'project.weight',
     label: 'Frequency weight',
     hint: 'Pre-filled into every analysis that takes a weight; you can still untick it for '
       + 'one run. Changing it here is recorded in History like any other step.',
     scope: `the dataset “${ds.name || 'this dataset'}”`,
-    control: 'select',
-    // "No weight" FIRST and always present: turning a weight off is the answer people
-    // reach for most often after turning one on, and it must not require finding an empty
-    // row at the bottom of 900 variables.
-    options: [[NONE, 'No weight'], ...eligible.map((m) => [m.name, labelFor(m)])],
+    // The real variable picker, not a <select>: see pickWeight. The screen renders the
+    // value and a button; the picker owns searching, labels and the None row.
+    control: 'picker',
     value: current,
+    // What the row reads when nothing is open. "No weight" rather than an empty cell,
+    // because off is an answer and a blank looks like a question nobody got to.
+    valueLabel: current ? labelFor(hit || { name: current }) : 'No weight',
+    pickLabel: current ? 'Change…' : 'Choose…',
+    pick: () => pickWeight({ ds, ui }),
     // A weight that is set but no longer eligible (its measure changed, say) would
-    // otherwise vanish from its own control. Keep it, marked, so the state is visible and
-    // can be cleared.
-    stale: !!current && !eligible.some((m) => m.name === current),
+    // otherwise be shown as an ordinary value, with nothing to say why the picker no
+    // longer offers it.
+    stale: !!current && !hit,
     // What to say about it, because the screen renders project settings without knowing
     // what any of them are.
     staleNote: 'no longer a usable weight',
-    set: (v) => ds.setWeight(v === NONE ? null : v),
   };
+}
+
+/**
+ * Open the frequency-weight picker and apply what comes back.
+ *
+ * The ONE definition of that picker. Transform ▸ Weight cases… called it inline and the
+ * Settings screen grew a `<select>` beside it; on the GSS that select is a 900-row
+ * dropdown with no search, which is the thing the picker exists to avoid. Owner: *"for
+ * data sets with many variables (gss) this is a big list. Can that be a standard variable
+ * picker dialog instead?"* Two surfaces, one picker, so the eligibility rule and the
+ * wording cannot drift apart.
+ *
+ * `types: ['numeric']` is the eligibility rule, and it is the picker's rather than a
+ * second one written here — that role admits a variable the file calls Scale even when
+ * the importer typed it `factor` (#188, the GSS weight that was unselectable as a
+ * weight).
+ *
+ * Three outcomes, which is why `optional` matters: a variable, *None* (the picker's own
+ * first row, because a radio cannot be un-chosen), or Cancel. The last two are different
+ * answers — "weight by nothing" and "leave it alone" — and collapsing them would make
+ * Cancel the only way out of a weight you had just set.
+ *
+ * @param {{ds: object, ui: {selectVariables: Function}}} deps
+ * @returns {Promise<boolean>} whether the weight was changed
+ */
+export async function pickWeight({ ds, ui }) {
+  if (!ds || !ui?.selectVariables) return false;
+  const current = ds.weightVar ?? null;
+  const picked = await ui.selectVariables({
+    title: 'Weight cases',
+    hint: current
+      ? `Currently weighting by ${current}. Choose a different variable, or cancel to leave it as it is.`
+      : 'Choose the frequency weight. Every analysis that takes a weight will open with it already selected; you can still untick it for one run.',
+    multiple: false,
+    types: ['numeric'],
+    optional: true,
+    preselect: current ? [current] : undefined,
+    okLabel: 'Weight by this',
+  });
+  if (picked === null) return false; // cancel — leave it alone
+  const next = picked[0] ?? null;
+  if ((next ?? null) === current) return false;
+  await ds.setWeight(next);
+  return true;
 }
 
 /** `name` plus its label when it has one, which is how every other variable list reads. */

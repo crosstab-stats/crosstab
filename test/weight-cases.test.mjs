@@ -30,6 +30,9 @@ import { readFile } from 'node:fs/promises';
 const STORE = await readFile(new URL('../core/data-store.js', import.meta.url), 'utf8');
 const ACTIONS = await readFile(new URL('../core/plugin-actions.js', import.meta.url), 'utf8');
 const APP = await readFile(new URL('../core/app.js', import.meta.url), 'utf8');
+const SETTINGS = await readFile(new URL('../core/project-settings.js', import.meta.url), 'utf8');
+/** Comments are not code: this file's own prose names the <select> it replaced. */
+const SETTINGS_CODE = SETTINGS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 test('the weight is an OP, so it is part of the project rather than a mood', () => {
   // A field would not survive a reopen, would not merge between peers, and could not be
@@ -84,10 +87,29 @@ test('an active weight is on screen whenever it is on', () => {
 test('cancelling the Weight cases dialog is not the same as clearing the weight', () => {
   // Two different answers, and an optional picker is what distinguishes them: `null` is
   // "leave it alone", an empty selection is "weight by nothing".
+  //
+  // Asserted against `pickWeight` rather than the menu command, because the dialog now
+  // has two doorways — Transform ▸ Weight cases… and the Settings row — and exactly one
+  // definition. The Settings row used to be a <select>, which on the GSS was a
+  // 900-option dropdown with no search.
+  assert.match(SETTINGS, /export async function pickWeight/);
+  assert.match(SETTINGS, /if \(picked === null\) return false;/);
+  assert.match(SETTINGS, /await ds\.setWeight\(next\)/);
+  assert.match(SETTINGS, /optional: true/);
+  // Both doorways go through it, and neither opens a picker of its own.
+  assert.match(APP, /await pickWeight\(\{ ds, ui \}\)/);
   const cmd = APP.slice(APP.indexOf("id: 'core:weight-cases'"), APP.indexOf("id: 'core:run-r-script'"));
-  assert.match(cmd, /if \(picked === null\) return;/);
-  assert.match(cmd, /ds\.setWeight\(picked\[0\] \?\? null\)/);
-  assert.match(cmd, /optional: true/);
+  assert.ok(!/selectVariables/.test(cmd), 'the menu must not configure a second picker');
   // And it names the missing step rather than opening an empty dialog.
   assert.match(cmd, /open or start a project first/);
+});
+
+test('the Settings row opens that same picker, not a list of its own', () => {
+  // The whole reason this moved: a <select> cannot be searched, so on a 900-variable
+  // file the row was unusable. Owner: "Can that be a standard variable picker dialog
+  // instead?"
+  assert.match(SETTINGS, /control: 'picker'/);
+  assert.match(SETTINGS, /pick: \(\) => pickWeight\(\{ ds, ui \}\)/);
+  assert.ok(!/options: \[\[NONE/.test(SETTINGS_CODE),
+    'the parallel option list is gone, not merely unused');
 });

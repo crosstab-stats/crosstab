@@ -320,12 +320,18 @@ real control, or reports a secret's state without printing it.
       again. Reload the page and confirm the choice was remembered.
 
 - [ ] **Frequency weight — a project setting that writes an op** *(#207)*
-      Recipe: **Edit ▸ Settings…** → Frequency weight → pick a variable → close.
-      Then **Edit ▸ History…**.
-      Expect: a **weight step appears in the history**, because a weight is a property of
-      the dataset and not a device preference. **Edit ▸ Undo** reverses it. Open
-      **Transform ▸ Weight cases…** and it shows the same variable. Change it *there*
-      and the Settings row follows.
+      Recipe: **Edit ▸ Settings…** → Frequency weight → **Choose…** → pick a variable →
+      close. Then **Edit ▸ History…**.
+      Expect: the row opens the **real variable picker**, not a dropdown — searchable,
+      with labels and a **None** row at the top. A **weight step appears in the
+      history**, because a weight is a property of the dataset and not a device
+      preference. **Edit ▸ Undo** reverses it. Open **Transform ▸ Weight cases…** and it
+      shows the same variable, already ticked. Change it *there* and the Settings row
+      follows.
+      Worth doing on a wide file (the GSS, or any few-hundred-variable import): the
+      dropdown this replaced had no search, which made the row unusable at that size.
+      Check the row's own text too — it reads the weight back with its label, or
+      **No weight**, and the button says *Choose…* or *Change…* to match.
 
 - [ ] **The scope hint** *(#206)*
       Recipe: read the Settings screen top to bottom.

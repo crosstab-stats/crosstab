@@ -63,9 +63,26 @@ function fakeDataset(over = {}) {
       { name: 'sex', type: 'factor' },
       { name: 'age', type: 'numeric' },
     ],
-    setWeight: async (n) => { calls.push(n); },
+    // Records AND applies. A double that only recorded would be less capable than the
+    // real `DataStore#setWeight`, and `pickWeight` reads `weightVar` back to decide
+    // whether anything changed — so a recording-only stub would make every second call
+    // look like a no-op that the real store would have performed.
+    setWeight: async function setWeight(n) { calls.push(n); this.weightVar = n; },
     ...over,
   };
+}
+
+/**
+ * A `ui.selectVariables` stand-in that records what it was asked for.
+ *
+ * Deliberately no more capable than the real one: it returns `null` for cancel and an
+ * ARRAY otherwise, which is the contract `core/ui-service.js` actually has. A double that
+ * answered a bare string would prove the caller builds a request and nothing about
+ * whether anyone honours it.
+ */
+function fakeUi({ answer = null } = {}) {
+  const ui = { opts: null, selectVariables: async (o) => { ui.opts = o; return answer; } };
+  return ui;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -93,15 +110,52 @@ test('the row names the DATASET it applies to', () => {
 // Eligibility — the picker's rule, not a second one
 // ---------------------------------------------------------------------------------------
 
-test('only quantitative variables are offered, and "No weight" comes first', () => {
-  const [w] = projectSettings({ active: fakeDataset() });
-  const names = w.options.map(([v]) => v);
-  assert.equal(names[0], '', 'turning a weight off must not mean hunting for a blank row');
-  assert.deepEqual(names.slice(1), ['wtssall', 'age']);
-  // A nominal code and a factor are refused: offering race as a weight is the failure
-  // #188's widening was careful to avoid.
-  assert.ok(!names.includes('race'));
-  assert.ok(!names.includes('sex'));
+test('the control is the real variable picker, not a list rebuilt here', () => {
+  // It was a <select> of every eligible variable, which on the GSS is a nine-hundred
+  // row dropdown with no search — the exact thing `ui.selectVariables` exists to avoid.
+  // Owner: "for data sets with many variables (gss) this is a big list. Can that be a
+  // standard variable picker dialog instead?"
+  const ds = fakeDataset();
+  const [w] = projectSettings({ active: ds }, { ui: fakeUi() });
+  assert.equal(w.control, 'picker');
+  assert.equal(typeof w.pick, 'function');
+  assert.ok(!w.options, 'no parallel option list to drift from the picker');
+});
+
+test('the picker is opened with the weight rules, and off is reachable from inside it', () => {
+  const ds = fakeDataset({ weightVar: 'wtssall' });
+  const ui = fakeUi({ answer: [] }); // the picker's own "None" row
+  const [w] = projectSettings({ active: ds }, { ui });
+  return w.pick().then((changed) => {
+    assert.equal(ui.opts.multiple, false);
+    assert.deepEqual(ui.opts.types, ['numeric'], 'the picker owns eligibility');
+    assert.equal(ui.opts.optional, true, 'so there is a None row to turn the weight off');
+    assert.deepEqual(ui.opts.preselect, ['wtssall'], 'opens on what is in force');
+    assert.equal(changed, true);
+    assert.deepEqual(ds.calls, [null], 'None means weight by nothing');
+  });
+});
+
+test('cancelling writes nothing, and re-picking the same variable writes nothing either', () => {
+  const cancelled = fakeDataset({ weightVar: 'wtssall' });
+  const same = fakeDataset({ weightVar: 'wtssall' });
+  const [a] = projectSettings({ active: cancelled }, { ui: fakeUi({ answer: null }) });
+  const [b] = projectSettings({ active: same }, { ui: fakeUi({ answer: ['wtssall'] }) });
+  return Promise.all([a.pick(), b.pick()]).then(([ca, cb]) => {
+    assert.equal(ca, false);
+    assert.deepEqual(cancelled.calls, [], 'cancel leaves it alone');
+    assert.equal(cb, false);
+    assert.deepEqual(same.calls, [], 'pressing OK on the same weight is not a change');
+  });
+});
+
+test('the row reads the weight back with its label, and says so when there is none', () => {
+  const none = projectSettings({ active: fakeDataset() }, { ui: fakeUi() })[0];
+  assert.equal(none.valueLabel, 'No weight', 'off is an answer, not a blank');
+  const set = projectSettings({ active: fakeDataset({ weightVar: 'wtssall' }) }, { ui: fakeUi() })[0];
+  assert.equal(set.valueLabel, 'wtssall — Post-strat weight');
+  const bare = projectSettings({ active: fakeDataset({ weightVar: 'age' }) }, { ui: fakeUi() })[0];
+  assert.equal(bare.valueLabel, 'age', 'no label, no dash');
 });
 
 test('eligibility comes from the shared predicate, not a local copy', () => {
@@ -112,25 +166,22 @@ test('eligibility comes from the shared predicate, not a local copy', () => {
   assert.ok(!/measurementLevel === 'scale'/.test(MODULE), 'the rule is not re-derived here');
 });
 
-test('a label is shown beside the name, as in every other variable list', () => {
-  const [w] = projectSettings({ active: fakeDataset() });
-  assert.deepEqual(w.options.find(([v]) => v === 'wtssall'), ['wtssall', 'wtssall — Post-strat weight']);
-  assert.deepEqual(w.options.find(([v]) => v === 'age'), ['age', 'age'], 'no label, no dash');
-});
-
 // ---------------------------------------------------------------------------------------
 // Writing — the same path the menu uses
 // ---------------------------------------------------------------------------------------
 
 test('a change calls the dataset\'s own setWeight, which is what makes it an op', () => {
+  // The heart of #207: the screen is a second DOORWAY, not a second path. Whatever the
+  // control looks like, the write is the dataset's own method, so the op, the History
+  // row, the undo entry and the merge happen because they always did.
   const ds = fakeDataset();
-  const [w] = projectSettings({ active: ds });
-  return Promise.resolve()
-    .then(() => w.set('wtssall'))
-    .then(() => w.set(''))
+  const on = projectSettings({ active: ds }, { ui: fakeUi({ answer: ['wtssall'] }) })[0];
+  const off = projectSettings({ active: ds }, { ui: fakeUi({ answer: [] }) })[0];
+  return on.pick()
+    .then(() => off.pick())
     .then(() => {
-      // '' is "no weight" and must arrive as null — the stored ABSENCE, which is a real
-      // answer and distinct from a missing one.
+      // An empty pick is "no weight" and must arrive as null — the stored ABSENCE,
+      // which is a real answer and distinct from a missing one.
       assert.deepEqual(ds.calls, ['wtssall', null]);
     });
 });
@@ -178,16 +229,17 @@ test('the project group is LAST and visibly a different scope', () => {
     'and so does the read-only install scope');
 });
 
-test('a refused write puts the control back and says why', () => {
-  // setWeight throws on an unknown variable. Leaving the select showing a value the
-  // project never accepted would be the screen lying about what is in force.
-  const at = SCREEN.indexOf('sel.addEventListener(\'change\', async () => {');
-  const body = SCREEN.slice(at, SCREEN.indexOf('control.append(sel, err)', at));
+test('a refused write is explained, and a successful one is re-read not assumed', () => {
+  // setWeight throws on an unknown variable. A row still claiming a value the project
+  // never accepted would be the screen lying about what is in force. There is nothing
+  // to revert any more -- the value shown is read back from the descriptor either way,
+  // which is the stronger version of the same property.
+  const at = SCREEN.indexOf("btn.addEventListener('click', async () => {");
+  assert.ok(at > 0, 'the project row should still be a button that opens the real control');
+  const body = SCREEN.slice(at, SCREEN.indexOf('control.append(btn, err)', at));
   assert.match(body, /catch/);
-  assert.match(body, /sel\.value = String\(p\.value \?\? ''\)/, 'reverted');
-  assert.match(body, /err\.textContent = e\?\.message/, 'and explained');
-  // And a SUCCESSFUL write re-reads rather than trusting what was sent.
-  assert.match(body, /await p\.set\(chosen\);[\s\S]*render\(\);/);
+  assert.match(body, /err\.textContent = e\?\.message/, 'explained');
+  assert.match(body, /await p\.pick\(\);[\s\S]*render\(\);/, 're-read after a write');
 });
 
 test('an empty project shows a sentence, not an empty section', () => {

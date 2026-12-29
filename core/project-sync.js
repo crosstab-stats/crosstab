@@ -672,7 +672,7 @@ export class ProjectSync {
         // The project's own settings (#207). A provider, read each time the screen
         // renders, so the rows describe what is open NOW rather than what was open when
         // the menu was built — and so a change can re-read the value it just wrote.
-        projectSettings: () => projectSettings(this.#datasets),
+        projectSettings: () => projectSettings(this.#datasets, { ui: this.#ui }),
         // What this copy of the app IS: build, deployment, whether the fast R path is
         // available. Read-only, and supplied through the app for the same reason the
         // openers are — the diagnostics need the loader and the plugin manager, which

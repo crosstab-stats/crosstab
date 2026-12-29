@@ -319,39 +319,37 @@ export function showSettings({ openers = {}, projectSettings = null, environment
       wrap.append(head);
 
       const control = el('div', { class: 'ct-settings__control' });
-      const sel = el('select', { class: 'ct-field' });
-      for (const [value, label] of p.options || []) {
-        const opt = new Option(label, String(value));
-        if (String(p.value ?? '') === String(value)) opt.selected = true;
-        sel.append(opt);
-      }
-      // A stored value that is no longer eligible would otherwise disappear from its own
-      // control, leaving a weight in force that the screen denies exists.
-      if (p.stale) {
-        // The WORDING comes from the descriptor: this file renders project settings
-        // without knowing what any of them are, and "no longer a usable weight" was
-        // domain knowledge leaking into a generic screen. A test caught it.
-        const opt = new Option(`${p.value} (${p.staleNote || 'no longer available'})`, String(p.value));
-        opt.selected = true;
-        sel.append(opt);
-      }
       const err = el('span', { class: 'ct-settings__hint' });
-      sel.addEventListener('change', async () => {
-        const chosen = sel.value;
+
+      // A descriptor's real control is a dialog: the screen shows what is in force and
+      // a button, and does not learn what the dialog is for. The same routing a device
+      // setting gets from `editedAt`, for the same reason — the one project setting
+      // there is used to carry a <select> of every eligible variable, which on the GSS
+      // was a nine-hundred-row dropdown with no search.
+      //
+      // One control kind, and it has a user. A `select` branch nobody rendered would be
+      // a surface that looks like it works and has never run (#211); whoever adds a
+      // project setting that wants one can write ten lines then.
+      const shown = p.stale
+        ? `${p.valueLabel ?? p.value} (${p.staleNote || 'no longer available'})`
+        : (p.valueLabel ?? String(p.value ?? ''));
+      control.append(el('span', { class: 'ct-settings__value', text: shown }));
+      const btn = el('button', { text: p.pickLabel || 'Change…', class: 'ct-btn' });
+      btn.type = 'button';
+      btn.addEventListener('click', async () => {
         try {
-          await p.set(chosen);
+          await p.pick();
           err.textContent = '';
-          // Re-read rather than trust: the op may have been coerced or refused, and the
-          // control must show what is actually in force.
+          // Re-read rather than trust what the dialog returned: the op may have been
+          // coerced or refused, and the row must show what is actually in force.
           render();
         } catch (e) {
-          // Put the control back and say why, rather than leaving it displaying a value
-          // the project never accepted.
-          sel.value = String(p.value ?? '');
+          // Say why, rather than leaving the row claiming a value the project never
+          // accepted. Nothing to revert — the value shown is re-read, never assumed.
           err.textContent = e?.message || 'That could not be set.';
         }
       });
-      control.append(sel, err);
+      control.append(btn, err);
       wrap.append(control);
       return wrap;
     };

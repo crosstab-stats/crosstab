@@ -65,6 +65,7 @@ import {
 import { mountSidebarResizer } from './sidebar-resize.js';
 import { ProjectStore } from './project-store.js';
 import { ProjectSync, PROJECT_CHANGED } from './project-sync.js';
+import { pickWeight } from './project-settings.js';
 import { renderProjectList } from './project-list.js';
 import {
   createTranscribeService,
@@ -1412,23 +1413,10 @@ export async function boot(mounts) {
         results.api.appendError('Weight cases: open or start a project first — there is no data to weight.');
         return;
       }
-      const current = ds.weightVar;
-      const picked = await ui.selectVariables({
-        title: 'Weight cases',
-        hint: current
-          ? `Currently weighting by ${current}. Choose a different variable, or cancel to leave it as it is.`
-          : 'Choose the frequency weight. Every analysis that takes a weight will open with it already selected; you can still untick it for one run.',
-        multiple: false,
-        types: ['numeric'],
-        optional: true,
-        preselect: current ? [current] : undefined,
-        okLabel: 'Weight by this',
-      });
-      // `null` is cancel — leave it alone. An EMPTY selection is "weight by nothing",
-      // which is how the weight gets turned off; those are different answers and the
-      // optional picker is what distinguishes them.
-      if (picked === null) return;
-      await ds.setWeight(picked[0] ?? null);
+      // The picker's configuration lives with the descriptor that the Settings screen
+      // renders (core/project-settings.js), so the two doorways cannot drift — the
+      // Settings row opens THIS dialog rather than a <select> of its own.
+      await pickWeight({ ds, ui });
     },
   });
 
