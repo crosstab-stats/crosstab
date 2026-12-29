@@ -66,6 +66,7 @@ import { mountSidebarResizer } from './sidebar-resize.js';
 import { ProjectStore } from './project-store.js';
 import { ProjectSync, PROJECT_CHANGED } from './project-sync.js';
 import { pickWeight } from './project-settings.js';
+import { announceWorkOffline, isWorkOffline, offlineNow } from './work-offline.js';
 import { renderProjectList } from './project-list.js';
 import {
   createTranscribeService,
@@ -573,6 +574,12 @@ export async function boot(mounts) {
   // The viewport only supplies a DEFAULT — see core/screen-mode.js for why that is not a
   // media query and why an explicit choice is never overridden.
   const screen = initScreenMode();
+  // Tell the service worker whether the network is refused (#239). Fire-and-forget and
+  // early: the worker persists its own copy, so this is not what makes the switch
+  // survive a restart -- it is what keeps the worker honest if the setting changed while
+  // no worker was running, or the cache was cleared under it. Awaiting it would put a
+  // `serviceWorker.ready` on the boot path for a message nothing downstream waits on.
+  void announceWorkOffline();
 
   // --- core services ---------------------------------------------------------
   const bus = new EventBus();
@@ -2734,6 +2741,14 @@ export async function boot(mounts) {
 
     // Join the current project's room, broadcasting this user's identity beacon.
     const startLive = async () => {
+      // The one thing Work offline (#239) cannot refuse in the service worker: a
+      // WebSocket does not pass through a fetch handler, and neither does WebRTC. So
+      // the rendezvous is stopped here, where it is started. Thrown rather than
+      // returned false, because false already means "not saved yet" and saying that
+      // to someone who turned the network off would send them to fix the wrong thing.
+      if (isWorkOffline()) {
+        throw new Error('Work offline is on. Turn it off in Edit ▸ Settings to collaborate.');
+      }
       const room = await projects.activeRoom();
       debug('live', 'startLive', { hasRoom: !!room, collabReady: projects.collabReady });
       if (!room) return false; // not saved yet → no room
@@ -2753,7 +2768,7 @@ export async function boot(mounts) {
     // offline just skips it silently (the broker is unreachable anyway).
     let autoStarting = false;
     const maybeAutoLive = async () => {
-      if (!getIdentity().autoLive || presence.live || autoStarting || !projects.collabReady || !navigator.onLine) return;
+      if (!getIdentity().autoLive || presence.live || autoStarting || !projects.collabReady || offlineNow()) return;
       autoStarting = true;
       try { await startLive(); } catch { /* offline / broker unreachable — stay silent */ } finally { autoStarting = false; render(); }
     };
@@ -2861,7 +2876,7 @@ export async function boot(mounts) {
   // not move under a class mid-term. sw.js's page-side registration refuses the reload
   // and the polling for the same reason; this is the third place that would otherwise
   // reach for a newer worker.
-  if (navigator.onLine && !pinnedLabel()) {
+  if (!offlineNow() && !pinnedLabel()) {
     navigator.serviceWorker?.getRegistration?.().then((reg) => reg?.update?.()).catch(() => {});
   }
 
@@ -2951,7 +2966,7 @@ function wireConnectivityIndicator(statusEl, offline) {
     // the opt-in pre-cache or just from normal use). Offline without it = the app
     // still runs, but R analyses needing uncached packages won't.
     const offlineCapable = enabled || runtimeCached;
-    if (navigator.onLine) {
+    if (!offlineNow()) {
       el.hidden = !offlineCapable;
       el.textContent = offlineCapable ? '✓ Offline-ready' : '';
       el.style.color = '#646e77';

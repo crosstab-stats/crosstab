@@ -2722,6 +2722,56 @@ missing line is worse, but it is to be read as "look here", never as "this is op
 
 ## Completed
 
+- [x] **#239 — "Work offline": refuse a network you have. SHIPPED 2026-12-28.** Came out
+      of the Connection row on the Settings screen reading "Online" under a sentence
+      written for being offline. Fixing the wording raised the real question (owner):
+      *"didn't we just make some changes so there is an explicit 'stay offline no matter
+      what' mode we can be running in? or is it just implied when being served from a
+      local host?"*
+
+      Neither. Everything that existed — the service worker's automatic shell cache,
+      **Make available offline**, the air-gapped vendored build — answers whether
+      CrossTab *can* run without a connection. Nothing refused one it had, and
+      `core/assets.js`'s `resolveMode()` never looks at the host, so a vendored build
+      served from `localhost` is still CDN mode unless something says otherwise.
+
+      **Enforced in `sw.js`, not advised.** Every `fetch` from a controlled page passes
+      through the worker's fetch handler — same-origin and cross-origin alike — so one
+      branch covers the runtimes, the R packages, the package index, update checks,
+      Dropbox and WebDAV, remote plugin sources and the transcription models, including
+      the callers nobody remembers to list. The refusal *throws where the network would
+      have been*, so every offline path the worker already had (cache fallback,
+      navigation fallback to the shell, the app's own handling of a failed request)
+      applies unchanged rather than being reimplemented alongside.
+
+      Owner's call on the scope: *"full enforcement. zero network activity, but with a
+      little 'smarts' so if it's being served by localhost that is considered 'not
+      network' and continues working."* So **loopback is exempt** — `localhost`,
+      `*.localhost`, `127.0.0.0/8`, `::1`, RFC 6761 only. Not `.test` (reserved but not
+      promised loopback) and not private IPv4: a packet to `192.168.1.5` is a packet,
+      and a switch promising zero network activity must not quietly mean "zero except
+      the bits I decided were fine". The rule exists twice (a classic worker script
+      cannot import a module) and `test/work-offline.test.mjs` slices `sw.js`'s copy out
+      and runs both against the same cases.
+
+      **The one honest gap**, named in the UI rather than papered over: a WebSocket does
+      not pass through a service worker, and neither does WebRTC, so live collaboration
+      could not be refused there. It is refused in `startLive` instead. And if no
+      service worker is controlling the page, nothing is enforcing anything — the
+      Connection row says *"Working offline — NOT in force"* rather than claiming a
+      guarantee.
+
+      Verified in Chrome with a negative control: the same cross-origin fetch returns
+      200 with the switch off, is REFUSED with it on, and returns 200 again when it is
+      turned back off; a same-origin localhost request succeeds throughout; the marker
+      appears in and disappears from `crosstab-offline-v4`; Go live reports the reason.
+
+      Fell out of it: `affectsEnvironment` on a setting spec. The "This install" rows are
+      read once per opening (they cost a build-stamp read), so the Connection row sat at
+      "Online" under the switch that had just turned it off — the same contradiction the
+      whole item started from. Declared by the owning module, like `apply` and
+      `editedAt`; every other setting pays nothing.
+
 - [x] **#238 — multi-file plugins could never load. FIXED 2026-12-28.** Filed as an
       asset-API gap; the real defect was worse and simpler.
 

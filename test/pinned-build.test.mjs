@@ -72,7 +72,9 @@ test('sw.js stops polling for a newer worker', () => {
 
 test('app.js does not refresh the registration on boot', () => {
   const code = codeOf('core/app.js');
-  assert.match(code, /if \(navigator\.onLine && !pinnedLabel\(\)\) \{/,
+  // `offlineNow()` rather than `navigator.onLine` since #239 — the pin is the part
+  // under test, and it has to survive whichever way "is there a network" is asked.
+  assert.match(code, /if \(!offlineNow\(\) && !pinnedLabel\(\)\) \{/,
     'the third route to a newer worker');
 });
 

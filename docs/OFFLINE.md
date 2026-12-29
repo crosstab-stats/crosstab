@@ -13,7 +13,9 @@ internet at all**.
 The idea: vendor every asset to same-origin files once (on a connected machine),
 then copy the whole app to the air-gapped machine and tell it to load locally.
 
-> This air-gapped build is one of three ways CrossTab works without a connection.
+> This air-gapped build is one of three ways CrossTab works without a connection,
+> and there is now a fourth control that does the opposite — **Work offline** refuses
+> a network you have.
 > See **[The offline model](#the-offline-model)** below for how they fit together.
 
 ## The offline model
@@ -34,13 +36,14 @@ air-gapped build:
   cache only when you turn on **Make available offline** (launcher ▸ Offline). That
   download is what lets you *run analyses* offline.
 
-How the three mechanisms map onto this model:
+How the mechanisms map onto this model:
 
 | Mechanism | Tier | When |
 | --- | --- | --- |
 | Auto shell cache (precache-on-install + cache-on-use) | 1 | always, every mode |
 | "Make available offline" toggle (runtimes + R packages) | 2 | opt-in, CDN build |
 | Air-gapped vendored build (this guide) | both | the runtimes are vendored *same-origin*, so **Tier 1 caches them automatically too** — and a local server serves everything regardless |
+| **Work offline** switch (Settings ▸ Privacy) | neither — it *refuses* the network rather than caching for it | opt-in, any build; see [Work offline](#work-offline--refusing-a-network-you-have) |
 
 So on the air-gapped build you don't need the toggle: the runtimes live under
 `./vendor/` (same-origin), the local server always serves them, and the Tier-1
@@ -278,6 +281,51 @@ Open DevTools ▸ Network with "offline" forced (or literally unplug the network
 and confirm a full session — load data, run an R analysis that needs a package,
 draw a plot — issues **zero cross-origin requests**. The console logs
 `[assets] self-hosted (offline) mode …` when local mode is active.
+
+## Work offline — refusing a network you have
+
+Everything above is about whether CrossTab **can** run without a connection.
+**Edit ▸ Settings ▸ Privacy ▸ Work offline** is the opposite question: the network
+is there and you would rather it were not.
+
+It is enforced, not advised. Every `fetch` from a controlled page goes through
+`sw.js`'s fetch handler — same-origin and cross-origin alike — so one branch
+there refuses the runtimes, the R packages, the package index, update checks,
+Dropbox and WebDAV, remote plugin sources and the transcription model downloads
+in one go. Anything already cached keeps working; anything else fails the way it
+would with the cable out, and the app's existing offline handling takes over
+unchanged.
+
+Three reasons to reach for it:
+
+- a **metered or roaming connection**, where a surprise R-package pull costs money;
+- a session with **sensitive data**, where "nothing left the device" should be a
+  fact rather than a reading of the source;
+- **verifying an air-gapped deployment** really is air-gapped — one click instead
+  of DevTools ▸ Network ▸ Offline and a steady hand.
+
+Two things it deliberately does not do, both said out loud in the UI:
+
+- **Loopback is allowed.** `localhost`, `*.localhost`, `127.0.0.0/8` and `::1`
+  never leave the machine, so they go through. That is what keeps a locally
+  served air-gapped build working with the switch on — its app files and its
+  vendored runtimes are exactly these requests. Note the limit: a build served
+  from a **LAN address** (`192.168.…`) is not loopback, so with the switch on it
+  runs from the Tier-1 cache like any other install, and anything not yet cached
+  fails. That is correct — a packet to another machine is a packet — but it is
+  worth knowing before you flip it on a lab server.
+- **Live collaboration is refused outright.** A WebSocket does not pass through a
+  service worker and neither does WebRTC, so the rendezvous is stopped on the
+  page side instead (`core/app.js`, `startLive`). The switch says so rather than
+  implying a guarantee the worker cannot make.
+
+If the page has no controlling service worker — a first visit before the worker
+claims it, or a browser without one — nothing is intercepting anything, and the
+Connection row says **"Working offline — NOT in force"** instead of pretending.
+
+A gotcha worth knowing while developing: with the switch on, same-origin files
+are served cache-first and never revalidated, so **your code edits will not
+arrive**. That is what offline means. Turn it off, or clear the cache.
 
 ## What's not covered yet
 

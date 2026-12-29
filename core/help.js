@@ -41,6 +41,7 @@ export { DEFAULT_REPO as REPO } from './deploy-config.js';
 import { el } from './plugin-stdlib.js';
 import { showVersions } from './versions.js';
 import { VERSIONS } from './assets.js';
+import { enforceable, isWorkOffline } from './work-offline.js';
 
 /** Ceiling for the assembled URL. Under the ~8 KB most browsers and proxies allow, with
  * room for the origin and the query scaffolding. */
@@ -192,18 +193,7 @@ export async function environmentRows({ offline = null, onOpenLauncher = null, w
     // browser believes there is no network interface at all; it says nothing about
     // whether anything out there answers, so a captive portal or a dead uplink both read
     // as "Online" here. Naming the source is cheaper than being quietly wrong.
-    {
-      label: 'Connection',
-      value: diag.online === 'true' ? 'Online' : 'No network',
-      hint: diag.online === 'true'
-        ? 'The browser reports a network. CrossTab uses it only to fetch its own '
-          + 'runtimes and R packages — your data stays on this device either way. It is '
-          + 'not a reachability test: a connection that answers nothing still reads as '
-          + 'online here.'
-        : 'CrossTab serves itself and any cached R packages from this device, so what '
-          + 'you have already used still works. An analysis needing a package you have '
-          + 'not run before will have to wait for a connection.',
-    },
+    connectionRow(diag.online === 'true'),
   ];
 
   // Offline readiness: a STATUS here, and the control stays in the launcher.
@@ -241,6 +231,42 @@ export async function environmentRows({ offline = null, onOpenLauncher = null, w
   }
 
   return rows;
+}
+
+/**
+ * The Connection row: what the network is doing, and why.
+ *
+ * Three states, not two. The switch (#239) is the one the user chose, so it is named
+ * first and never hidden behind "Online" — a row that read Online while every request
+ * was being refused would be the same class of lie the hint used to tell.
+ */
+function connectionRow(online) {
+  if (isWorkOffline()) {
+    return {
+      label: 'Connection',
+      value: enforceable() ? 'Working offline (you turned this on)' : 'Working offline — NOT in force',
+      hint: enforceable()
+        ? 'Every request that would leave this machine is refused, so what is already '
+          + 'cached keeps working and nothing else is fetched. localhost still works — it '
+          + 'never leaves the machine. Live collaboration is refused too. Turn it off '
+          + 'under Privacy above.'
+        : 'The switch is on but nothing is enforcing it: this page has no service worker '
+          + 'controlling it, which is what refuses the requests. Reload, and if it still '
+          + 'says this, treat the network as live.',
+    };
+  }
+  return {
+    label: 'Connection',
+    value: online ? 'Online' : 'No network',
+    hint: online
+      ? 'The browser reports a network. CrossTab uses it only to fetch its own runtimes '
+        + 'and R packages — your data stays on this device either way. It is not a '
+        + 'reachability test: a connection that answers nothing still reads as online '
+        + 'here. To refuse it deliberately, see Work offline under Privacy above.'
+      : 'CrossTab serves itself and any cached R packages from this device, so what you '
+        + 'have already used still works. An analysis needing a package you have not run '
+        + 'before will have to wait for a connection.',
+  };
 }
 
 /**

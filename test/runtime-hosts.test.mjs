@@ -220,12 +220,22 @@ test('the fetch handler exempts the index from the cache-first tier', () => {
   // known indent, and spelling that as a pattern means escaping a newline inside a
   // literal — which this file got wrong once already and which CLAUDE.md lists as a
   // recurring trap. Indexing is duller and cannot be mis-escaped.
-  const start = src.indexOf('if (isGet && !sameOrigin && (offlineEnabled || isRuntimeAsset(r.url)))');
+  const start = src.indexOf('if (isGet && !sameOrigin && (offlineEnabled || workOffline || isRuntimeAsset(r.url)))');
   assert.ok(start > 0, 'the cross-origin cache-first tier is still recognisable');
   const tier = [src.slice(start, src.indexOf('\n  }', start) + 4)];
-  assert.match(tier[0], /if \(!isPackageIndex\(r\.url\)\)/,
+  assert.match(tier[0], /if \(!isPackageIndex\(r\.url\) \|\| blockedByWorkOffline\(r\.url\)\)/,
     'the index must be exempt from cache-first, or R packages can never update');
   assert.match(tier[0], /caches\.match\(r\)/, 'and everything else must still be cache-first');
+});
+
+test('...but Work offline takes the index from the cache rather than failing the request', () => {
+  // The index exemption exists so R packages can be UPDATED (#231). With the network
+  // refused there is nothing to update from, and a doomed request fails an R install
+  // that a stale index would have completed. The exemption yields to the switch.
+  const src = readFileSync('sw.js', 'utf8');
+  const start = src.indexOf('if (isGet && !sameOrigin && (offlineEnabled || workOffline || isRuntimeAsset(r.url)))');
+  const tier = src.slice(start, src.indexOf('\n  }', start) + 4);
+  assert.match(tier, /\|\| blockedByWorkOffline\(r\.url\)/);
 });
 
 // =============================================================================

@@ -367,8 +367,8 @@ export function showSettings({ openers = {}, projectSettings = null, environment
 
       // Writing then re-rendering, rather than trusting the control: a `coerce` may adjust
       // what was typed, and a rejected value must not be left on screen looking stored.
-      const write = (value) => { setSetting(spec.id, value); render(); };
-      const reset = () => { clearSetting(spec.id); render(); };
+      const write = (value) => { setSetting(spec.id, value); afterWrite(spec); };
+      const reset = () => { clearSetting(spec.id); afterWrite(spec); };
 
       if (kind === 'route') {
         control.append(el('span', { class: 'ct-settings__value', text: describeValue(spec) }));
@@ -464,6 +464,41 @@ export function showSettings({ openers = {}, projectSettings = null, environment
       wrap.append(control);
       return wrap;
     };
+
+    /**
+     * Re-read the install facts, because one of them is about to be wrong.
+     *
+     * The "This install" rows are fetched ONCE per opening — they cost a build-stamp
+     * read and a cache scan, and nothing a person changes in here normally affects
+     * them. "Work offline" does: it is a setting whose whole subject is the Connection
+     * row three sections down, and leaving that row saying "Online" under a switch that
+     * had just refused the network would be the same contradiction the switch was added
+     * next to fixing.
+     *
+     * Declared by the owning module (`affectsEnvironment`) rather than detected here,
+     * for the reason `apply` and `editedAt` are: only it knows. Every other setting pays
+     * nothing.
+     */
+    function refreshEnvironment() {
+      if (!environment) return;
+      envRows = null; // back to "Checking…" rather than a stale line
+      envError = false;
+      render();
+      (async () => {
+        try {
+          envRows = (await environment()) || [];
+        } catch {
+          envError = true;
+        }
+        if (dialog.open) render();
+      })();
+    }
+
+    /** After a write: redraw, and re-read the install facts if this setting moved one. */
+    function afterWrite(spec) {
+      if (spec?.affectsEnvironment) refreshEnvironment();
+      else render();
+    }
 
     render();
 

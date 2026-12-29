@@ -333,6 +333,23 @@ real control, or reports a secret's state without printing it.
       Check the row's own text too — it reads the weight back with its label, or
       **No weight**, and the button says *Choose…* or *Change…* to match.
 
+- [ ] **Work offline — enforced, not advised** *(#239)*
+      Recipe: **Edit ▸ Settings… ▸ Privacy ▸ Work offline → Work offline**. Then, in
+      DevTools' console: `fetch('https://repo.r-wasm.org/bin/emscripten/contrib/4.5/PACKAGES?x='+Math.random())`.
+      Then click **Go live**. Then set it back to *Use the network* and repeat the fetch.
+      Expect: the cross-origin fetch **rejects** while it is on and succeeds while it is
+      off. Going live reports *"Work offline is on. Turn it off in Edit ▸ Settings to
+      collaborate."* — a WebSocket cannot be intercepted by a service worker, so that
+      one is refused on the page side. The **Connection** row at the bottom of the same
+      screen changes to *Working offline (you turned this on)* as soon as you flip it,
+      without reopening the dialog.
+      Also: a same-origin request on a **localhost** server still succeeds with the
+      switch on — loopback never leaves the machine, and blocking it would break a
+      locally served air-gapped build.
+      ⚠️ While it is on, same-origin files are served cache-first and never
+      revalidated, so **code edits will not arrive**. That is what offline means; it is
+      not a caching bug.
+
 - [ ] **The scope hint** *(#206)*
       Recipe: read the Settings screen top to bottom.
       Expect: it distinguishes device settings from project settings, so the Frequency

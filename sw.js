@@ -70,6 +70,38 @@ function isMarker(url) {
 // Tier-1 caching (the app shell) is automatic — the OPT-IN marker now only gates
 // tier-2 (the big cross-origin runtimes + R packages).
 let offlineEnabled = false;
+// "Work offline" (#239) — the user asked this device to stop talking to anyone else.
+// Distinct from OFFLINE_MARKER in every way that matters: that one says "cache more so I
+// CAN work without a network", this one says "refuse the network I have".
+const WORK_OFFLINE_MARKER = `${MARKER_PREFIX}work_offline__`;
+let workOffline = false;
+
+/**
+ * A destination that cannot leave this machine, and is therefore not "the network".
+ *
+ * Mirrors `isLoopback` in `core/work-offline.js` — the worker is a classic script and
+ * cannot import it, so the rule exists twice and `test/work-offline.test.mjs` holds the
+ * two copies to the same cases. RFC 6761 only: `localhost`, anything under `.localhost`,
+ * `127.0.0.0/8` and `::1`. Not `.test`, not private IPv4 — a packet to 192.168.1.5 is
+ * still a packet, and a switch promising zero network activity must not quietly mean
+ * "zero except the bits I decided were fine".
+ */
+function isLoopback(url) {
+  let h;
+  try {
+    h = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === '::1' || h === '[::1]') return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+/** Must this request be refused? True only while Work offline is on and it would leave. */
+function blockedByWorkOffline(url) {
+  return workOffline && !isLoopback(url);
+}
 // markers:end
 // The minimal critical shell precached on install, so the app can boot offline even
 // from a cold install (the rest of the same-origin module graph fills cache-on-use
@@ -352,6 +384,10 @@ function restoreSettings() {
     try {
       const c = await caches.open(CACHE);
       offlineEnabled = offlineEnabled || !!(await c.match(OFFLINE_MARKER));
+      // NOT `||`: the page re-announces this every launch, but a worker respawned
+      // mid-session must restore the stored answer exactly — including `false`, which
+      // an or-with-current would be unable to distinguish from "not set".
+      workOffline = !!(await c.match(WORK_OFFLINE_MARKER));
       standalone = standalone || !!(await c.match(STANDALONE_MARKER));
       if (!extraRuntimeHosts.length) {
         const saved = await c.match(HOSTS_MARKER);
@@ -606,6 +642,29 @@ if (typeof window === 'undefined') {
           }
         })(),
       );
+    } else if (d.type === 'work-offline') {
+      // "Work offline" (#239), announced by the page on every launch and whenever the
+      // setting changes. Persisted for the same reason as `standalone`: a worker is
+      // killed and respawned freely, and a switch that forgot itself mid-session would
+      // be a promise with a timer on it.
+      ev.waitUntil(
+        (async () => {
+          // Before assigning: `restoreSettings` is memoised but may not have RUN yet, and
+          // if it runs after this it would overwrite the page's answer with the stored
+          // one. Awaiting it here puts the two in a defined order.
+          await restoreSettings();
+          workOffline = !!d.value;
+          try {
+            const c = await caches.open(CACHE);
+            if (workOffline) await c.put(WORK_OFFLINE_MARKER, new Response('1'));
+            else await c.delete(WORK_OFFLINE_MARKER);
+            reply({ ok: true, workOffline });
+          } catch (e) {
+            // In force for this worker's lifetime even if it could not be written down.
+            reply({ ok: false, workOffline, error: String(e) });
+          }
+        })(),
+      );
     } else if (d.type === 'offline-enable') {
       offlineEnabled = true;
       ev.waitUntil(
@@ -834,12 +893,15 @@ async function handleFetch(r) {
   // known runtime hosts cache automatically (cached as used); opting in additionally
   // pre-fetches unused packages. Either way a cache hit avoids a multi-MB
   // re-download and lets the app run offline.
-  if (isGet && !sameOrigin && (offlineEnabled || isRuntimeAsset(r.url))) {
+  if (isGet && !sameOrigin && (offlineEnabled || workOffline || isRuntimeAsset(r.url))) {
     // …except the package index, which is the only mutable one. Serving it from cache
     // is what made R packages un-updatable; see isPackageIndex. Falls through to the
     // network path below, which already falls back to the cache when that fails — so
     // an offline or air-gapped run still resolves exactly as before.
-    if (!isPackageIndex(r.url)) {
+    // …except the package index — unless the network is off, in which case a stale
+    // index beats no index: the alternative is a doomed request and an R install that
+    // fails where a cached answer would have worked.
+    if (!isPackageIndex(r.url) || blockedByWorkOffline(r.url)) {
       const hit = await caches.match(r);
       if (hit) return hit;
     }
@@ -852,7 +914,7 @@ async function handleFetch(r) {
   // turning a launch into tens of seconds. An online tab falls through to
   // network-first below, staying fresh. A *navigation* (e.g. `/?launch=…`) maps to
   // the cached index document — its query would otherwise miss the cache key.
-  if (isGet && sameOrigin && (standalone || !self.navigator.onLine)) {
+  if (isGet && sameOrigin && (standalone || workOffline || !self.navigator.onLine)) {
     // A standalone doc is matched ignoring its query: the OAuth callback arrives as
     // `oauth-callback.html?code=…`, and keying on that would miss the cache every time
     // while filling it with one entry per sign-in.
@@ -869,6 +931,10 @@ async function handleFetch(r) {
       // new build while the code actually executing is still the old one. The launcher
       // duly said "Fully updated" on a device running the previous deploy, which is
       // precisely the claim `update-state.js` exists to prevent.
+      // Work offline means work offline: a background revalidate is still a request,
+      // and an "update available" notice sourced from one would be the switch leaking
+      // in the most confusing possible way.
+      if (blockedByWorkOffline(r.url)) return hit;
       const served = isBuildStamp(r.url) ? Date.parse(hit.headers.get('last-modified')) : NaN;
       networkAndCache(r, isGet, sameOrigin)
         .then((fresh) => {
@@ -885,7 +951,14 @@ async function handleFetch(r) {
   }
 
   // Network (with COEP rewrite + cache-on-use); fall back to cache when offline.
+  //
+  // Work offline enters here rather than as a branch of its own, and that is the whole
+  // design: throwing where the network would have been reuses every offline path the
+  // worker already had — the cache fallback below, the navigation fallback to the shell,
+  // and the app's own handling of a failed request. A parallel "offline mode" route
+  // would have been a second set of behaviours to keep in step with the real one.
   try {
+    if (blockedByWorkOffline(r.url)) throw new Error('work offline: request refused');
     return await networkAndCache(r, isGet, sameOrigin);
   } catch (err) {
     const hit = await caches.match(r);

@@ -32,6 +32,7 @@ import { deployConfig } from './deploy-config.js';
 import { onShellUpdate, pinnedLabel, readShell, updateSummary } from './update-state.js';
 import { el } from './plugin-stdlib.js';
 import { defineSetting } from './settings.js';
+import { isWorkOffline, offlineNow } from './work-offline.js';
 
 /** Curated-core analysis plugins, pre-selected on a fresh "Start blank". */
 const CORE_IDS = new Set([
@@ -1016,7 +1017,7 @@ async function checkForUpdates(btn, elBuild) {
     btn.textContent = msg;
     setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 2600);
   };
-  if (!navigator.onLine) { restore('Offline — connect to check'); return; }
+  if (offlineNow()) { restore(isWorkOffline() ? 'Working offline — not checking' : 'Offline — connect to check'); return; }
   try {
     const reg = await navigator.serviceWorker?.getRegistration?.();
     await reg?.update?.().catch(() => {});

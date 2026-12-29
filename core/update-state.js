@@ -50,6 +50,7 @@
  */
 import { deployConfig } from './deploy-config.js';
 import { latestBuildTime, runningBuildStamp, stampMs } from './build-stamp.js';
+import { offlineNow } from './work-offline.js';
 
 /**
  * The `Last-Modified` of the app code sitting in the offline cache *right now*.
@@ -121,7 +122,11 @@ export function onShellUpdate(fn) {
  * @returns {Promise<{online: boolean, running: ?number, cached: ?number, latest: ?number}>}
  */
 export async function readShell() {
-  const online = !!navigator.onLine;
+  // Work offline (#239) reads as offline here, and that is the honest answer rather than
+  // a convenience: an update check IS a network request, the worker would refuse it, and
+  // reporting "up to date" from a check that never happened is the exact claim this
+  // module exists to prevent.
+  const online = !offlineNow();
   const running = stampMs(await runningBuildStamp().catch(() => null));
   const cached = stampMs(await cachedBuildTime());
   const latest = online ? stampMs(await latestBuildTime()) : null;
