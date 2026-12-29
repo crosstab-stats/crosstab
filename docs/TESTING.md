@@ -268,6 +268,13 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
       column 30px. A drag that stalls early means the live-resize path has gone back
       through a render.
 
+- [ ] **Settings at a narrow width** — **Edit ▸ Settings…**
+      Recipe: make the window about **500px** wide (below 500 Chrome refuses, so use
+      DevTools ▸ device toolbar if you need narrower) and open Settings. Scroll the list.
+      Expect: each row stacks — description, then its control **immediately below**.
+      No blank gap between them. Measured at 500px: a row is about 102px tall, not 284.
+      No horizontal scrolling at 320px either.
+
 ## 3. Settings — including the "two places must agree" cases
 
 The screen is **Edit ▸ Settings…**. Each row either edits in place, routes you to the

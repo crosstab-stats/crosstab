@@ -247,3 +247,54 @@ test('the views subscribe, and correct their own controls too', () => {
   assert.match(views, /this\.orderSelect\.value = order/);
   assert.match(views, /this\.displaySelect\.value = display/);
 });
+
+// =============================================================================
+// The one layout rule worth a test: the axis flip.
+//
+// A settings row is `display: flex` and the label carries `flex: 1 1 220px`, which means
+// "at least 220px WIDE" only while the main axis is horizontal. The narrow-screen rule
+// turns it vertical, and the same declaration then reserved 220px of HEIGHT -- a ~180px
+// blank gap under every description, with the control stranded below it. Reported from a
+// ~500px window: "it's reserving a huge amount of space for the description which isn't
+// being used and is just blank."
+//
+// Measured in a 500px same-origin iframe carrying the real stylesheet: label boxes
+// 220/220/220/220 before, 38/55/38/38 after; rows 284 -> 102. At 521px, above the
+// breakpoint, every number is unchanged.
+// =============================================================================
+
+const INDEX = readFileSync('index.html', 'utf8');
+
+/** The `@media` block that stacks a settings row, with its braces balanced. */
+function stackingBlock() {
+  const start = INDEX.indexOf('@media (max-width: 520px)');
+  assert.ok(start >= 0, 'the stacking breakpoint should still exist');
+  let depth = 0;
+  for (let i = INDEX.indexOf('{', start); i < INDEX.length; i++) {
+    if (INDEX[i] === '{') depth += 1;
+    else if (INDEX[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return INDEX.slice(start, i + 1);
+    }
+  }
+  throw new Error('unbalanced braces after the stacking breakpoint');
+}
+
+test('the row that stacks also withdraws the label basis written for the other axis', () => {
+  const block = stackingBlock();
+  assert.match(block, /\.ct-settings__row\s*\{[^}]*flex-direction:\s*column/,
+    'this is the block that flips the axis');
+  // A length basis survives the flip as a height. Reset it, or every row opens a hole.
+  const label = block.match(/\.ct-settings__label\s*\{([^}]*)\}/);
+  assert.ok(label, '.ct-settings__label must be reset inside the stacking block');
+  assert.match(label[1], /flex:\s*(0 0 auto|none)/);
+});
+
+test('the base label rule still has a length basis — which is WHY the reset is needed', () => {
+  // If this ever becomes a bare `flex: 1` the reset above is harmless, but the pairing
+  // is what the test is about: whoever changes one should see the other.
+  const base = INDEX.match(/\n\s*\.ct-settings__label\s*\{([^}]*)\}/);
+  assert.ok(base, '.ct-settings__label should still be declared');
+  assert.match(base[1], /flex:\s*1 1 \d+px/,
+    'the base rule carries a px basis, so the stacked rule must undo it');
+});

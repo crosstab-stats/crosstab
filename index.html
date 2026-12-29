@@ -934,6 +934,13 @@
       /* Stacks on a narrow screen rather than squeezing the control (1.4.10 reflow). */
       @media (max-width: 520px) {
         .ct-settings__row { flex-direction: column; align-items: stretch; }
+        /* `flex-basis` is along the MAIN axis, and the main axis just turned vertical:
+           the label's `1 1 220px` stopped meaning "at least 220px wide" and started
+           meaning "220px TALL", so every row opened a ~190px hole between a two-line
+           description and its control. Reported as "it's reserving a huge amount of
+           space for the description which isn't being used and is just blank."
+           A basis written for one axis has to be withdrawn when the axis flips. */
+        .ct-settings__label { flex: 0 0 auto; }
       }
       .ct-dialog__form { padding: 20px; }
       .ct-dialog__title { margin: 0 0 4px; font-size: 18px; }
