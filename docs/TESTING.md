@@ -3006,6 +3006,22 @@ All under **File ▸ Import data…**, each producing **one row per file**.
       Expect: it may not be offered — that is an OS limitation, worth noting rather than
       filing.
 
+- [ ] **Find similar passages** *(#240)*
+      Recipe: in **Coding**, pick a documents column, select a paragraph, press
+      **⌕ Find similar**. First run downloads a 22 MB model, so give it a moment; the
+      line beside the button counts passages as it reads them.
+      Expect: a result list showing the passage you searched for at the top, then the
+      matches with a similarity bar. Clicking one **jumps to that document with the
+      passage already selected**, so the next click applies a code.
+      Then the control that matters: select a paragraph with no counterpart anywhere in
+      the documents.
+      Expect: *"Nothing else in these documents reads like that passage."* — not a list
+      of the least-bad matches. A feature that always returns five things is not
+      searching, and the threshold that produces this is the one to distrust first.
+      Worth trying a paraphrase that shares no words with its match (*"rang … engaged
+      for forty minutes"* vs *"phone … constantly busy"*): that is the case plain text
+      search cannot do, and the reason the model is there at all.
+
 ### 36.2 Transcription (on-device)
 
 - [ ] **Transcribe an interview**

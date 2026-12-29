@@ -54,6 +54,10 @@ const ORT_VERSION = '1.31.0-dev.20260914-8d85527a0';
 // The ONE model the offline cache pre-fetches, and so the one to vendor by default.
 // `small` is 238 MB against base's 73 — vendor it explicitly if you need it.
 const WHISPER_REPOS = ['onnx-community/whisper-base'];
+// The sentence embedder behind find-similar and code suggestion (#240). 22 MB quantised,
+// and chosen by measurement rather than size -- see core/embed-worker.js. Keep in sync
+// with that file's MODEL and with core/assets.js `embedModelPath`.
+const EMBED_REPO = 'Xenova/all-MiniLM-L6-v2';
 const HF = 'https://huggingface.co';
 const WEBR_REPO = 'https://repo.r-wasm.org';
 
@@ -426,6 +430,31 @@ async function vendorTranscription() {
       mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, await fetchBuffer(`${HF}/${repo}/resolve/main/${f}`));
       log(`${repo} → vendor/whisper/${repo}/${f}`);
+    }
+  }
+
+  // 4. the embedder (#240). Its own directory because `embedModelPath` is its own
+  // setting: an air-gapped deploy that wants coding suggestions but not transcription,
+  // or the reverse, should not be made to carry both.
+  //
+  // `model_quantized.onnx` specifically, not any file matching /quantized/: this repo
+  // ships eight variants (int8, uint8, q4, q4f16, bnb4, fp16 …) and `dtype: 'q8'` asks
+  // for exactly one of them. A looser filter would mirror 60 MB of unused weights and
+  // still leave open which one the worker got.
+  {
+    const meta = JSON.parse(await fetchText(`${HF}/api/models/${EMBED_REPO}`));
+    const files = (meta.siblings || []).map((x) => x.rfilename).filter(Boolean);
+    const wanted = files.filter((f) => (
+      (f.endsWith('.json') && !f.includes('/')) || f === 'onnx/model_quantized.onnx'
+    ));
+    if (!wanted.includes('onnx/model_quantized.onnx')) {
+      throw new Error(`${EMBED_REPO}: no onnx/model_quantized.onnx — the repo layout changed`);
+    }
+    for (const f of wanted) {
+      const out = join(VENDOR, 'embed', ...EMBED_REPO.split('/'), ...f.split('/'));
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, await fetchBuffer(`${HF}/${EMBED_REPO}/resolve/main/${f}`));
+      log(`${EMBED_REPO} → vendor/embed/${EMBED_REPO}/${f}`);
     }
   }
 }

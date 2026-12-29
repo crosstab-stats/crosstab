@@ -66,6 +66,7 @@ import { mountSidebarResizer } from './sidebar-resize.js';
 import { ProjectStore } from './project-store.js';
 import { ProjectSync, PROJECT_CHANGED } from './project-sync.js';
 import { pickWeight } from './project-settings.js';
+import { createEmbedService } from './embed.js';
 import { announceWorkOffline, isWorkOffline, offlineNow } from './work-offline.js';
 import { renderProjectList } from './project-list.js';
 import {
@@ -794,6 +795,12 @@ export async function boot(mounts) {
   // The progress dialog is host-rendered for the same reason `webr.installPackages` is: a
   // callback cannot survive the broker's structured clone. It is not politeness — a first
   // run fetches 39–238 MB and then works for minutes, and silence there reads as a hang.
+  // The similarity index (#240) behind find-similar and code suggestion. Core owns it
+  // for the same reason it owns transcription: a sandbox frame cannot create a Worker
+  // and cannot fetch 22 MB of weights through `connect-src 'none'`. No progress dialog
+  // here -- a plugin indexing its own documents owns its own UI and polls `status`.
+  services.embed = createEmbedService();
+
   services.transcribe = createTranscribeService({
     showProgress: ({ title, hint, onCancel }) => {
       const dlg = el('dialog', { class: 'ct-dialog ct-transcribe' });

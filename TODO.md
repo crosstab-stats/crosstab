@@ -18,9 +18,11 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
-- [ ] **#240 — semantic retrieval and code suggestion for qualitative coding.** Designed
+- [~] **#240 — semantic retrieval and code suggestion for qualitative coding.** Designed
       2026-12-29 on the back of the measurements in `spike/RESULTS.md`
-      (`code-suggest-spike.html`); nothing built yet. Two surfaces over ONE index.
+      (`code-suggest-spike.html`). Two surfaces over ONE index. **The index and surface 1
+      (find similar) are BUILT and browser-verified; surface 2 (suggested codes) is
+      designed and not started.**
 
       **What the spike settled**, so none of this is guesswork:
 
@@ -38,17 +40,40 @@ bottom; they are the project's memory and are not summarised away.
 
       ### Build order — the index first
 
-      1. **A host embedding service**, shaped like `app.transcribe`
+      1. ~~**A host embedding service**~~ — DONE (`core/embed.js`, `core/embed-worker.js`,
+         `app.embed` through the broker). Shaped like `app.transcribe`
          (`core/transcribe.js` + a worker pool): a plugin cannot load a model itself
          (the sandbox is `connect-src 'none'`, and an analysis still cannot reach its
          own `manifest.assets` — the open half of [[#238]]). ONNX **must** be proxied to
          a worker; the spike's first run put it on the main thread and froze the tab for
          minutes.
-      2. **The index.** Vectors keyed by a content hash of the passage, so unchanged
-         text never re-embeds. Derived data: regenerable, and therefore NOT in the op
-         log.
-      3. **Find similar** (surface 1) — the one that proves the index, because being
-         wrong is visible.
+      2. ~~**The index.**~~ DONE (`EmbedIndex`). Vectors cached by the passage's own
+         TEXT rather than a hash — in memory the text is already unique, and a hash
+         would add a collision class for nothing. Derived data: regenerable, and
+         therefore not in the op log, and **not persisted across sessions** — that
+         brings invalidation, a storage budget and an at-rest-encryption interaction,
+         none of which the feature needs to be useful. Re-indexing after one edit
+         re-embeds one paragraph, which is what makes rebuilding-on-every-search cheap.
+      3. ~~**Find similar** (surface 1)~~ DONE. A button above the transcript; results
+         in the pane retrieve-by-code already uses; clicking a hit jumps to it **with
+         the passage selected**, so the next gesture is applying a code.
+
+         The candidate windows are PARAGRAPHS of every text document, fragments under
+         eight words dropped — settled as the open question below said it had to be:
+         a search over existing codings can only return work already done.
+
+         Verified in Chrome on three short interviews written so a right answer is
+         distinguishable from a wrong one. The query *"I rang the surgery … the line was
+         engaged for forty minutes"* returned exactly one hit, *"You have to phone at
+         exactly eight o clock and keep redialling because it is constantly busy"* —
+         which shares almost no vocabulary with it, so TF-IDF would likely have missed
+         it. Negative control: the car-park paragraph, which has no paraphrase anywhere,
+         returned *"Nothing else in these documents reads like that passage."*
+
+         **`minScore: 0.35` is a judgement call, not a measurement.** Unrelated passages
+         sat at 0.1–0.2 on the spike corpora, so it is in the right region, but the
+         threshold itself has never been tuned against a real coded project. It is the
+         first thing to revisit with one.
       4. **Suggested codes** (surface 2) — nearly free once 1–3 exist: the same
          nearest-neighbour search restricted to coded exemplars.
 
@@ -111,9 +136,8 @@ bottom; they are the project's memory and are not summarised away.
 
       ### Open
 
-      - **Five slots is ~130px, and the codebook pane is `max-height: 34vh` in
-        small-screen mode** — about 45% of the budget on a phone. Three slots there is
-        the likely answer; owner's call.
+      - ~~Five slots against a `34vh` pane on small screens.~~ SETTLED: **three slots in
+        small-screen mode, five in the full layout.** Owner's call, 2026-12-29.
       - The candidate-window scheme for surface 1 (above).
       - Index invalidation on import, edit and merge; and what a collaborator's peer does
         with an index it did not build.

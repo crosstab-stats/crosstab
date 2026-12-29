@@ -340,6 +340,13 @@
             // host-rendered — a callback cannot cross this postMessage boundary.
             transcribe: makeNamespace('transcribe', ['run', 'options', 'enqueue',
               'status', 'result', 'cancel', 'pause', 'resume', 'forget']),
+            // The similarity index (#240). `index(key, [{id, text}])` embeds passages,
+            // `similar(key, text, {limit, exclude, minScore})` returns `[{id, score}]`.
+            // Core owns the worker and the weights -- an opaque-origin frame can create
+            // neither -- and keeps the vectors, so nothing large crosses this bridge.
+            // `status(key)` is pollable plain data, because indexing a long transcript
+            // takes minutes and a progress callback cannot survive the clone.
+            embed: makeNamespace('embed', ['available', 'index', 'status', 'similar', 'forget']),
             // Cross-plugin discovery + invocation (#147): list active plugins and
             // their analysis functions, run another plugin's analysis.
             plugins: Object.freeze({

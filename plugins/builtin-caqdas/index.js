@@ -415,6 +415,17 @@ html[data-screen="small"], html[data-screen="small"] body { height: auto; }
 .caqdas__details { display: flex; flex-direction: column; gap: 6px; margin: 0 6px 8px; }
 .caqdas__details .caqdas__grpinp { font: inherit; font-size: 12px; padding: 5px 8px; border: 1px solid var(--ct-line); border-radius: 6px; }
 .caqdas__details .caqdas__memo { font: inherit; font-size: 12px; padding: 6px 8px; border: 1px solid var(--ct-line); border-radius: 6px; resize: vertical; }
+/* find similar (#240) */
+.caqdas__simrow { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.caqdas__simnote { font-size: 12px; color: var(--ct-muted); min-height: 1em; }
+/* The passage that was searched FOR, kept on screen above its results: without it the
+   list is twenty paragraphs with nothing to compare them to. */
+.caqdas__simq { font-size: 12px; color: var(--ct-text); background: var(--ct-panel);
+  border-left: 3px solid var(--ct-accent); border-radius: 0 6px 6px 0; padding: 7px 10px; margin: 0 0 10px; }
+/* Similarity as a BAR. A percentage next to a passage reads as "62% likely to be
+   relevant"; a cosine is not a probability and should not borrow the look of one. */
+.caqdas__simgauge { flex: 0 0 48px; height: 4px; border-radius: 2px; background: var(--ct-line); overflow: hidden; }
+.caqdas__simgauge > span { display: block; height: 100%; background: var(--ct-accent); }
 .caqdas__retrhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .caqdas__retrhead h3 { margin: 0; }
 .caqdas__retr { border: 1px solid var(--ct-line-soft); border-radius: 6px; padding: 8px 10px; margin: 8px 0; cursor: pointer; }
@@ -1021,6 +1032,7 @@ export const workspace = {
       activeCueRow = -1;
       releaseTranscriptMedia();
       if (retrieveCodeId) { renderRetrieve(); return; }
+      if (similarHits) { renderSimilar(); return; }
       const doc = docs.find((d) => d.rid === activeRid);
       if (!doc) { const e = el('div', { class: 'caqdas__empty' }); e.textContent = 'Select a document.'; textPane.append(e); return; }
       if (doc.kind === 'media') { void renderMedia(doc); return; }
@@ -1029,6 +1041,7 @@ export const workspace = {
       // WITHOUT one still renders its gutters: the times are information even when
       // nothing can be seeked, and a reader asking "when was this said" is answered.
       if (doc.timing?.media?.length) void attachTranscriptPlayer(doc);
+      textPane.append(similarBar());
       transcript = el('div', { class: 'caqdas__transcript' });
       textPane.append(transcript);
       // Only codings whose anchor still LANDS are drawn. An orphan has no position, and
@@ -1230,6 +1243,199 @@ export const workspace = {
       cueRows[activeCueRow]?.classList.remove('is-now');
       cueRows[i]?.classList.add('is-now');
       activeCueRow = i;
+    }
+
+    // --- find similar (#240) -------------------------------------------------
+    //
+    // "I coded this passage; show me the other places that look like it." The search is
+    // over PARAGRAPHS of every text document, not over existing codings: the useful
+    // answer is the text you have NOT got to yet, and a search restricted to what is
+    // already coded can only return work you have already done.
+    //
+    // Core owns the model and the vectors (`app.embed`) because a sandbox frame can
+    // create no Worker and fetch nothing through `connect-src 'none'`. This side owns
+    // what a passage IS, which is the part core must not decide.
+
+    /** The host-side index this workspace owns. One per workspace, not per document:
+     *  "like this one" means like anything in the project, not in this file. */
+    const INDEX_KEY = 'caqdas-passages';
+
+    /** Results of the last search, or null while the transcript is showing. */
+    let similarHits = null;
+    /** One line under the button: progress, a refusal, or an error. */
+    let similarNote = '';
+
+    /**
+     * Every text document split into candidate passages.
+     *
+     * Paragraphs. Fragments under eight words are dropped — "Okay", a speaker label, a
+     * stray timestamp — because they match everything weakly and would fill the list
+     * with noise while costing an embedding each.
+     *
+     * Offsets ride in the id, so the host index never has to understand them and the
+     * plugin can still scroll to a hit and select it.
+     */
+    function candidatePassages() {
+      const out = [];
+      for (const d of docs) {
+        if (d.kind !== 'text') continue;
+        const full = String(d.text || '');
+        if (!full.trim()) continue;
+        const parts = [];
+        const re = /\n\s*\n/g;
+        let at = 0;
+        let m;
+        while ((m = re.exec(full))) { parts.push([at, m.index]); at = m.index + m[0].length; }
+        parts.push([at, full.length]);
+        for (const [a, b] of parts) {
+          const text = full.slice(a, b).trim();
+          if (text.split(/\s+/).filter(Boolean).length < 8) continue;
+          out.push({ id: `${d.rid}:${a}:${b}`, text });
+        }
+      }
+      return out;
+    }
+
+    /** `rid:start:end` back to something the pane can jump to. The rid is taken from the
+     *  FRONT rather than split on ':' — a dataset row id may contain one. */
+    function parseHitId(id) {
+      const s = String(id);
+      const i = s.lastIndexOf(':');
+      const j = s.lastIndexOf(':', i - 1);
+      return { rid: s.slice(0, j), start: Number(s.slice(j + 1, i)), end: Number(s.slice(i + 1)) };
+    }
+
+    /**
+     * Index, then rank against the selection.
+     *
+     * The index is rebuilt on every search rather than tracked as fresh/stale here, and
+     * that is cheap by construction: the host caches vectors by passage TEXT, so a
+     * rebuild after one edit re-embeds one paragraph. A staleness flag on this side
+     * would be a second answer to a question the host already answers correctly.
+     */
+    async function findSimilar() {
+      const doc = docs.find((d) => d.rid === activeRid);
+      const span = currentSpan() ?? (lastSpan?.rid === activeRid ? lastSpan : null);
+      if (!doc || doc.kind !== 'text' || !span) {
+        similarNote = 'Select a passage first.';
+        renderText();
+        return;
+      }
+      const query = String(doc.text || '').slice(span.lo, span.hi).trim();
+      if (query.split(/\s+/).filter(Boolean).length < 4) {
+        similarNote = 'Select a longer passage — a few words is not enough to match on.';
+        renderText();
+        return;
+      }
+
+      const items = candidatePassages();
+      similarNote = `Reading ${items.length} passages…`;
+      renderText();
+
+      // Poll the host while it indexes. A long project is minutes of embedding, and a
+      // progress callback cannot cross the broker — the same wall transcription hit, and
+      // the reason `app.embed.status` returns plain data.
+      let polling = true;
+      void (async () => {
+        while (polling) {
+          await new Promise((r) => setTimeout(r, 400));
+          if (!polling) break;
+          try {
+            const s = await app.embed.status(INDEX_KEY);
+            if (s?.indexing && s.total) {
+              similarNote = `Reading passage ${s.done} of ${s.total}…`;
+              renderSimilarBar();
+            }
+          } catch { /* between states; the next tick reads it */ }
+        }
+      })();
+
+      try {
+        await app.embed.index(INDEX_KEY, items);
+        similarNote = 'Searching…';
+        renderSimilarBar();
+        // Exclude the passage the reader is looking at: otherwise the best match for
+        // "find things like this" is always this.
+        const here = items.find((i) => i.text === query);
+        const hits = await app.embed.similar(INDEX_KEY, query, {
+          limit: 20,
+          exclude: here ? [here.id] : [],
+          // Below this the model is not recognising anything, it is ordering noise.
+          minScore: 0.35,
+        });
+        similarHits = { query, hits };
+        similarNote = '';
+      } catch (err) {
+        similarHits = null;
+        similarNote = `Could not search: ${String(err?.message || err)}`;
+      } finally {
+        polling = false;
+        renderText();
+      }
+    }
+
+    /** Just the toolbar, repainted during a long index without rebuilding the document. */
+    function renderSimilarBar() {
+      const note = textPane.querySelector('.caqdas__simnote');
+      if (note) note.textContent = similarNote;
+    }
+
+    /** The control, above the transcript, where the selection is. */
+    function similarBar() {
+      const bar = el('div', { class: 'caqdas__simrow' });
+      const btn = el('button', { class: 'caqdas__btn' });
+      btn.textContent = '⌕ Find similar';
+      btn.title = 'Select a passage, then find others that read like it';
+      btn.addEventListener('click', () => void findSimilar());
+      bar.append(btn, el('span', { class: 'caqdas__simnote', text: similarNote }));
+      return bar;
+    }
+
+    /** The results, in the pane retrieve-by-code already uses. */
+    function renderSimilar() {
+      const head = el('div', { class: 'caqdas__retrhead' });
+      const back = el('button', { class: 'caqdas__btn' }); back.textContent = '← Back';
+      back.addEventListener('click', () => { similarHits = null; renderText(); });
+      const h = el('h3'); h.textContent = 'Passages like this one';
+      head.append(back, h); textPane.append(head);
+      textPane.append(el('div', {
+        class: 'caqdas__simq',
+        text: similarHits.query.length > 240 ? `${similarHits.query.slice(0, 240)}…` : similarHits.query,
+      }));
+
+      if (!similarHits.hits.length) {
+        // An empty result is a real answer and says so. Padding the list with the
+        // least-bad matches would spend the reader's trust on noise — the same reason
+        // `minScore` exists at all.
+        textPane.append(el('div', { class: 'caqdas__empty', text: 'Nothing else in these documents reads like that passage.' }));
+        return;
+      }
+      const byId = new Map(candidatePassages().map((i) => [i.id, i.text]));
+      for (const hit of similarHits.hits) {
+        const { rid, start, end } = parseHitId(hit.id);
+        const item = el('div', { class: 'caqdas__retr' });
+        const rl = el('div', { class: 'rl' });
+        rl.append(el('span', { text: docLabel(rid) }));
+        // The score as a bar, not a number: a percentage beside a passage reads as "this
+        // is 62% likely to be relevant", and a cosine is not that.
+        const gauge = el('span', { class: 'caqdas__simgauge' });
+        const fill = el('span');
+        fill.style.width = `${Math.round(Math.max(0, Math.min(1, hit.score)) * 100)}%`;
+        gauge.append(fill);
+        rl.append(gauge);
+        item.append(rl);
+        const text = byId.get(hit.id) || '';
+        item.append(el('div', { text: text.length > 400 ? `${text.slice(0, 400)}…` : text }));
+        item.addEventListener('click', () => {
+          activeRid = rid;
+          similarHits = null;
+          renderDocList();
+          renderText();
+          // Land ON the passage, selected, so the next gesture is applying a code to it.
+          if (transcript) setSelectionRange(transcript, start, end);
+        });
+        textPane.append(item);
+      }
     }
 
     // Retrieve-by-code: the transcript pane lists every segment carrying one code,

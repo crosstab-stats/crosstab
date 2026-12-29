@@ -90,6 +90,10 @@ const CDN = Object.freeze({
   // and nothing compared the two maps.
   ortWasmPaths: null,
   whisperModelPath: null,
+  // The sentence embedder (#240). Null in CDN mode for the same reason as Whisper above;
+  // named in BOTH maps so the two modes keep the same shape, which is the check that
+  // caught the air-gap gap in #201.
+  embedModelPath: null,
   // null ⇒ DuckDBManager uses duckdb.getJsDelivrBundles() (the jsDelivr URLs).
   duckdbBundles: null,
 });
@@ -120,6 +124,9 @@ const LOCAL = Object.freeze({
   // `onnx-community/whisper-base`) UNDER this path, so the vendored layout mirrors the
   // repo id and the same model id works in both modes.
   whisperModelPath: './vendor/whisper/',
+  // Same arrangement for the embedder: transformers.js resolves the repo id
+  // (`Xenova/all-MiniLM-L6-v2`) UNDER this path, so one model id works in both modes.
+  embedModelPath: './vendor/embed/',
   // Air-gap note: live P2P collaboration needs a reachable MQTT broker + peers, so
   // it's inherently non-offline; this mirror only keeps the import resolvable.
   trysteroUrl: './vendor/trystero/mqtt.mjs',
@@ -221,7 +228,7 @@ function absolutise(a) {
   };
   const out = { ...a };
   for (const k of ['webrUrl', 'duckdbUrl', 'arrowUrl', 'hyparquetWriterUrl', 'trysteroUrl',
-    'transformersUrl', 'whisperModelPath']) {
+    'transformersUrl', 'whisperModelPath', 'embedModelPath']) {
     if (out[k]) out[k] = abs(out[k]);
   }
   if (out.webrOptions) {

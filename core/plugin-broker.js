@@ -471,6 +471,18 @@ export class PluginBroker {
       this.#dispatch['transcribe.resume'] = () => services.transcribe.resume();
       this.#dispatch['transcribe.forget'] = (id) => services.transcribe.forget(id);
     }
+    // The similarity index (#240): embed passages here, ask which are alike. Core owns
+    // the worker and the weights because a sandbox can have neither -- the same wall
+    // transcription hit. The plugin decides what a passage IS and keeps the vectors on
+    // this side of the bridge: `index` sends text and `similar` returns `[{id, score}]`,
+    // so 384 floats per passage never cross a structured clone.
+    if (services.embed) {
+      this.#dispatch['embed.available'] = () => services.embed.available();
+      this.#dispatch['embed.index'] = (key, items) => services.embed.index(key, items);
+      this.#dispatch['embed.status'] = (key) => services.embed.status(key);
+      this.#dispatch['embed.similar'] = (key, text, opts) => services.embed.similar(key, text, opts);
+      this.#dispatch['embed.forget'] = (key) => services.embed.forget(key);
+    }
     // Owner-scoped read of a workspace blob the plugin declares (#139, #146).
     if (services.stateRead) {
       this.#dispatch['state.read'] = (wsId, slotId) => services.stateRead(wsId, slotId);
