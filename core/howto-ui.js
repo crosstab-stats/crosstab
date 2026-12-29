@@ -193,7 +193,7 @@ function renderIndex(content, library, dialog) {
     }
     for (const [category, topics] of groupTopics(shown)) {
       list.append(el('h3', { text: category, class: 'howto__group' }));
-      for (const t of topics) list.append(indexRow(t, library, dialog));
+      for (const t of topics) list.append(indexRow(t, library, dialog, state.query));
     }
   };
 
@@ -201,12 +201,43 @@ function renderIndex(content, library, dialog) {
   draw();
 }
 
-/** One row: the title, its attribution, and nothing about where it came from in the sort. */
-function indexRow(topic, library, dialog) {
+/**
+ * The topic's question that the query actually matched, or null.
+ *
+ * Only worth showing when the TITLE did not already answer the query: a row whose title
+ * matched needs no explanation, and captioning every result turns a useful signal into
+ * wallpaper. Same AND rule `filterTopics` uses, so a row can never claim a question the
+ * search did not in fact match on.
+ */
+function matchedQuestion(topic, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q || !topic.questions?.length) return null;
+  const terms = q.split(/\s+/);
+  const title = `${topic.title} ${topic.category}`.toLowerCase();
+  if (terms.every((t) => title.includes(t))) return null;
+  return topic.questions.find((x) => {
+    const hay = x.toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  }) ?? null;
+}
+
+/**
+ * One row: the title, its attribution, and nothing about where it came from in the sort.
+ *
+ * Plus, when the query matched one of the topic's QUESTIONS rather than its title, the
+ * question itself (#241). That is the precise answer to "is this the page I want?", and
+ * it arrives before the click rather than after — which is why the questions do not
+ * also need to sit at the top of the card. Same move the plugin picker makes with
+ * `ctp__hit` (#183): name the thing that answered the search, next to the thing that
+ * acts on it.
+ */
+function indexRow(topic, library, dialog, query = '') {
   const row = el('button', { class: 'howto__row' });
   row.type = 'button';
   const main = el('span', { class: 'howto__rowmain' });
   main.append(el('span', { text: topic.title, class: 'howto__rowtitle' }));
+  const hit = matchedQuestion(topic, query);
+  if (hit) main.append(el('span', { text: hit, class: 'howto__rowq' }));
   // Attribution, so you know whose documentation you are about to read. NOT a sort key:
   // ordering by origin is the privilege this system exists to avoid.
   if (topic.pluginName) main.append(el('span', { text: `from ${topic.pluginName}`, class: 'howto__rowfrom' }));
@@ -281,6 +312,13 @@ function renderTopic(content, library, dialog, topicId, topic) {
       note.append(ul);
       bodyHost.append(note);
     }
+    // What this page claims to cover (#241), at the FOOT rather than under the title.
+    // The card already carries up to two blocks before any prose — the unmet-needs
+    // affordance and, on an entry page, "Adds N items to the menus" — so a third
+    // preamble would push the answer itself a long way down on every visit, to serve
+    // only the reader who arrived unsure. That reader is better served in the search
+    // row, where the question that MATCHED is named before the click.
+    if (topic.questions?.length) bodyHost.append(questionsBlock(topic));
     if (topic.seeAlso?.length) bodyHost.append(seeAlsoBlock(topic, library, dialog));
   })();
 }
@@ -319,6 +357,30 @@ function needsBlock(unmet, library, dialog) {
 }
 
 /** Related topics, including other plugins' — where the equality becomes visible. */
+/**
+ * "Common questions this addresses" — a coverage claim, so it reads as a summary and
+ * sits with See also as one closing zone: what this page covers, then where to go if it
+ * is not what you wanted.
+ *
+ * NOT links. The heading says THIS page answers them, and sending the reader elsewhere
+ * would contradict it. (A routing topic whose body is links, like `task-choose-a-test`,
+ * is the exception the honesty test's seeAlso allowance exists for — but even there the
+ * questions themselves stay inert, because the body's own links are the route.)
+ *
+ * Absent means absent: no section when a topic declares none. Deliberately the opposite
+ * of the suggested-codes block in CAQDAS, which reserves its height — that one is a
+ * control surface the eye returns to, where a moving target is the bug. A help card is
+ * static prose read top to bottom, so there is no muscle memory to protect.
+ */
+function questionsBlock(topic) {
+  const box = el('div', { class: 'howto__questions' });
+  box.append(el('h3', { text: 'Common questions this addresses', class: 'howto__group' }));
+  const ul = el('ul', { class: 'howto__qlist' });
+  for (const q of topic.questions) ul.append(el('li', { text: q }));
+  box.append(ul);
+  return box;
+}
+
 function seeAlsoBlock(topic, library, dialog) {
   const live = topic.seeAlso.map((id) => library.topicById(id)).filter(Boolean);
   if (!live.length) return el('div');

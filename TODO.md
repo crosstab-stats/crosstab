@@ -18,8 +18,19 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
-- [ ] **#241 — `questions` on a how-to topic: the manifest language extension.** Designed
-      2026-12-29, nothing built. Owner: *"We discussed adding a 'common questions'
+- [~] **#241 — `questions` on a how-to topic: the manifest language extension.**
+      Designed and **BUILT** 2026-12-29 — the field, the matcher, the card section and
+      the search-result hit, with 31 questions across 12 topics as the first batch.
+      Remaining: author the other ~80 topics, and harvest real questions.
+
+      **Measured after the build** (192 topics indexed): each authored question finds its
+      own topic **0 -> 28** of the 28 the measurement script reaches, and in all 28 it is
+      the TOP result. Dilution, which the design flagged as the risk: **11 of 12**
+      ordinary keyword queries return exactly what they returned before. The one that
+      grew is `histogram` 1->2, and the extra hit is *How do I describe one variable?* --
+      correct, since its body routes to the histogram page. So the AND-matcher's
+      add-only-ever-add risk is real but has not bitten at this scale; re-measure when
+      the other 80 are authored. Owner: *"We discussed adding a 'common questions'
       section to the help cards and each function could include those in the manifest. I
       think that's worth doing even if we never do the 'ai guide'."*
 

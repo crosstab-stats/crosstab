@@ -61,6 +61,11 @@ export const manifest = {
       keywords: ['percent', 'percentage', 'row', 'column', 'total', 'proportion', 'base'],
       needs: ['builtin-crosstabs'],
       seeAlso: ['crosstabs-basics'],
+      questions: [
+        'Should I percent across the rows or down the columns?',
+        'Why do my percentages add up the wrong way?',
+        'What should my percentages be a percentage of?',
+      ],
     },
     {
       id: 'crosstabs-measures',

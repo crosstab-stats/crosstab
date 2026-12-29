@@ -1428,6 +1428,18 @@
       .howto__problemdetail { margin: 0; font-size: 13px; color: var(--ct-warn); }
       .howto__authornotes { margin: 16px 0 0; font-size: 12px; color: var(--ct-muted); }
       .howto__authornotes summary { cursor: pointer; }
+      /* "Common questions this addresses" (#241) — the closing zone with See also:
+         what this page covers, then where to go if it is not what you wanted. Shares
+         the rule-above-heading treatment so the two read as one block, not two. */
+      .howto__questions { margin-top: 18px; border-top: 1px solid var(--line, var(--ct-line)); padding-top: 8px; }
+      .howto__qlist { margin: 0 0 0 18px; padding: 0; }
+      .howto__qlist li { margin: 2px 0; line-height: 1.5; color: var(--ct-text); }
+      /* A question followed by See also would stack two rules; the second is redundant. */
+      .howto__questions + .howto__seealso { border-top: 0; padding-top: 0; margin-top: 14px; }
+      /* The question that answered a search, under the title in the results list. Same
+         move as the plugin picker's `.ctp__hit`: name what matched, next to the row
+         that acts on it. */
+      .howto__rowq { display: block; font-size: 12px; color: var(--accent, var(--ct-accent)); }
       .howto__seealso { margin-top: 18px; border-top: 1px solid var(--line, var(--ct-line)); padding-top: 8px; }
 
       /* --- small-screen arrangement (core/screen-mode.js) ---------------------

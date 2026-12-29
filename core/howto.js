@@ -63,6 +63,17 @@ export function normalizeTopic(raw, owner = {}) {
     title,
     category: typeof raw.category === 'string' && raw.category.trim() ? raw.category.trim() : 'Other',
     keywords: list(raw.keywords),
+    // Questions this page claims to answer (#241). In the INDEX rather than the sidecar
+    // because search happens before a topic is ever opened, and search is most of what
+    // these are for: `filterTopics` AND-matches every term of the query, so a reader
+    // typing a whole sentence matched nothing at all — "does education affect income"
+    // failed on `does` and `affect`, which are in nobody's keyword list.
+    //
+    // A question is a PROMISE the page answers it, on the same contract as a manifest
+    // keyword: a confident signpost to a dead end is worse than silence, because the
+    // reader blames themselves for not finding the answer. See
+    // `test/howto-questions.test.mjs`.
+    questions: list(raw.questions),
     // What must be ENABLED for this topic to be followable. Rendered as an inline
     // "Enable" rather than a warning: the owner's point was that discovering the plugin
     // you actually meant to use is the common case, not an error case.
@@ -263,7 +274,7 @@ export function filterTopics(topics, query) {
   if (!q) return listed;
   const terms = q.split(/\s+/);
   return listed.filter((t) => {
-    const hay = `${t.title} ${t.category} ${t.keywords.join(' ')} ${t.pluginName ?? ''}`.toLowerCase();
+    const hay = `${t.title} ${t.category} ${t.keywords.join(' ')} ${(t.questions ?? []).join(' ')} ${t.pluginName ?? ''}`.toLowerCase();
     return terms.every((term) => hay.includes(term));
   });
 }

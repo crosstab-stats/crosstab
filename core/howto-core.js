@@ -58,6 +58,11 @@ export const CORE_HOWTO = {
         'significance', 'hypothesis', 'nominal', 'ordinal', 'scale', 'measure', 'help'],
       seeAlso: ['task-compare-groups', 'task-two-categorical', 'task-two-numeric',
         'task-predict-an-outcome', 'plots-choosing'],
+      questions: [
+        'I have two variables — what can I ask of them?',
+        'My result is significant — does that mean the difference is big?',
+        'Why does the same data give different answers to different questions?',
+      ],
     },
     {
       id: 'task-prepare-data',
@@ -66,6 +71,11 @@ export const CORE_HOWTO = {
       keywords: ['prepare', 'clean', 'ready', 'labels', 'missing', 'types', 'first steps',
         'before analysis', 'tidy', 'setup'],
       seeAlso: ['import-data', 'variable-types', 'recode-a-variable', 'select-cases'],
+      questions: [
+        'What should I do before I run my first analysis?',
+        'Is my mean averaging the missing codes?',
+        'How do I get value labels instead of codes?',
+      ],
     },
     {
       id: 'task-describe-one-variable',
@@ -75,6 +85,10 @@ export const CORE_HOWTO = {
         'mode', 'frequency', 'distribution', 'spread', 'variance', 'range'],
       seeAlso: ['frequencies-basics', 'descriptives-basics', 'frequencies-statistics',
         'descriptives-explore', 'plots-histogram'],
+      questions: [
+        'Should I report the mean or the counts?',
+        'Is my mean hiding what the histogram would show?',
+      ],
     },
     {
       id: 'task-two-categorical',
@@ -84,6 +98,11 @@ export const CORE_HOWTO = {
         'two categorical', 'nominal', 'percentages', 'association', 'odds ratio'],
       seeAlso: ['crosstabs-basics', 'crosstabs-percentages', 'crosstabs-measures',
         'epi-measures', 'task-choose-a-test'],
+      questions: [
+        'How do I report the association between two categorical variables?',
+        'Chi-square came out significant — how strong is the relationship?',
+        'My expected counts are small — is chi-square still valid?',
+      ],
     },
     {
       id: 'task-compare-groups',
@@ -93,6 +112,11 @@ export const CORE_HOWTO = {
         'two groups', 'three groups', 'levene', 'equal variances'],
       seeAlso: ['compare-independent', 'compare-oneway', 'compare-paired',
         'assumptions-levene', 'task-choose-a-test'],
+      questions: [
+        'Did these groups differ on a number?',
+        'Is it the same people measured twice, or different people?',
+        'Which row of the t-test should I quote when the spreads differ?',
+      ],
     },
     {
       id: 'task-two-numeric',
@@ -102,6 +126,11 @@ export const CORE_HOWTO = {
         'pearson', 'spearman', 'r', 'association', 'linear'],
       seeAlso: ['correlation-bivariate', 'plots-scatter', 'correlation-partial',
         'regression-linear', 'task-choose-a-test'],
+      questions: [
+        'Do these two numbers move together?',
+        'They correlate — can I say one causes the other?',
+        'Could a third variable be explaining the whole relationship?',
+      ],
     },
     {
       id: 'task-predict-an-outcome',
@@ -111,6 +140,10 @@ export const CORE_HOWTO = {
         'control for', 'adjust', 'logistic', 'count', 'ordinal'],
       seeAlso: ['regression-linear', 'logistic-binary', 'logistic-categorical',
         'count-poisson', 'ordinal-ordinal'],
+      questions: [
+        'Which regression do I need when my outcome is yes or no?',
+        'My predictor is a category — what is each coefficient compared against?',
+      ],
     },
     {
       id: 'task-weighted-analysis',
@@ -154,6 +187,11 @@ export const CORE_HOWTO = {
       category: 'Getting started',
       keywords: ['variable', 'view', 'type', 'measure', 'nominal', 'ordinal', 'scale', 'label', 'value labels', 'missing', 'metadata'],
       seeAlso: ['recode-a-variable'],
+      questions: [
+        'An analysis refuses one of my variables — why?',
+        'How do I make the codes read as words in my output?',
+        'How do I tell CrossTab that -99 means no answer?',
+      ],
     },
     {
       id: 'compute-a-variable',
@@ -168,6 +206,10 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['recode', 'group', 'band', 'categorise', 'categorize', 'bucket', 'collapse', 'age groups'],
       seeAlso: ['compute-a-variable', 'variable-types'],
+      questions: [
+        'How do I group ages into bands?',
+        'How do I collapse a 7-point scale into three groups?',
+      ],
     },
     {
       id: 'select-cases',
@@ -175,6 +217,10 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['select', 'filter', 'subset', 'keep if', 'exclude', 'cases', 'rows'],
       seeAlso: ['compute-a-variable'],
+      questions: [
+        'How do I run an analysis on only some of my rows?',
+        'How do I drop a column rather than rows?',
+      ],
     },
     {
       id: 'weight-cases',
@@ -182,6 +228,10 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['weight', 'weighting', 'survey', 'design weight', 'frequency weight', 'wtssps'],
       seeAlso: ['select-cases'],
+      questions: [
+        'My data came with a weight column — what do I do with it?',
+        'Does CrossTab ever weight my results silently?',
+      ],
     },
     {
       id: 'compare-models',
