@@ -18,6 +18,118 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
+- [ ] **#241 — `questions` on a how-to topic: the manifest language extension.** Designed
+      2026-12-29, nothing built. Owner: *"We discussed adding a 'common questions'
+      section to the help cards and each function could include those in the manifest. I
+      think that's worth doing even if we never do the 'ai guide'."*
+
+      Agreed, and the "even if" has a measured reason rather than a hopeful one — see
+      **What it buys today** below.
+
+      ### The field
+
+      One optional array on a `howtoIndex` entry:
+
+      ```js
+      {
+        id: 'crosstabs-percentages',
+        title: 'Choose row, column or total percentages',
+        keywords: ['percent', 'row', 'column', 'total', 'proportion', 'base'],
+        questions: [
+          'Why do my percentages add up the wrong way?',
+          'Should I percent across the rows or down the columns?',
+          'How do I compare two groups when the groups are different sizes?',
+        ],
+      }
+      ```
+
+      **Not on `menu[]`, and not in the sidecar**, both for reasons that would bite later:
+
+      - A question is about **what you are trying to find out**, which is a task, and the
+        task is the topic. One topic already serves several menu items (`menu[].howto`
+        points at it), so hanging questions off the menu item would duplicate them per
+        entry point and let the copies drift.
+      - The sidecar is loaded **when a topic is opened**. Search happens before that, and
+        search is where most of the value is. The index is the always-resident half; this
+        belongs in it. That is the same split `howtoIndex` vs `howtoFile` already makes.
+
+      **One line of plumbing**, not a pass-through: `normalizeTopic` in `core/howto.js`
+      is an explicit allow-list that builds a new object from named fields, so an
+      unknown `questions` is silently dropped today. It needs `questions: list(raw.questions)`
+      beside `keywords`, and `filterTopics` needs it in the haystack.
+
+      ### What it buys today, without any AI
+
+      `filterTopics` builds its haystack from `title + category + keywords + pluginName`
+      and requires **every** term of the query to appear. So a reader who types a whole
+      question gets nothing: "does education affect income" fails because *does* and
+      *affect* are in nobody's keyword list. Questions put the connective words of real
+      queries into the index, which is exactly the gap.
+
+      The size of the prize was measured in the router spike (`spike/RESULTS.md`): adding
+      a per-item question list lifted top-1 from **42% to 76%** on authored questions.
+      With the honest caveat attached there — **32% on held-out questions**, i.e. the 76%
+      is a ceiling and authored questions overfit the author. Which is an argument for
+      *few, distinct* questions rather than many synonyms, and for harvesting real ones
+      later.
+
+      ### The rule: whose question is it?
+
+      The owner already named the hard part: *"two different fields may both use the same
+      tool for different questions. Which field do you include?"* The standing test
+      answers it:
+
+      > Derived from what CrossTab knows → tooling. Derived from what a discipline
+      > believes → curriculum.
+
+      A question's **shape** is ours — two groups, a number, a before and after. A
+      field's **constructs** are not:
+
+      | ✗ Curriculum | ✓ Tooling |
+      |---|---|
+      | "Do SES factors predict voter turnout?" | "Which of my predictors still matters once I control for the others?" |
+      | "Did the intervention improve adherence?" | "Did this group change more than that one between the two measurements?" |
+      | "Is the scale unidimensional?" | "Do these items hang together as one measure?" |
+
+      The constraint and the usefulness point the same way, which is how you know it is
+      the right rule rather than a tax: a question phrased for political science actively
+      **fails** a soccer coach, while one phrased as a data shape serves both. The reason
+      to write generically is not deference to faculty; it is that the generic phrasing
+      matches more readers.
+
+      Practical test for an author: **if removing the domain noun breaks the sentence,
+      the sentence was curriculum.**
+
+      ### A question is a promise
+
+      Same contract as a manifest keyword (`test/keyword-honesty.test.mjs`): listing
+      *"How do I know if my sample is big enough?"* on the t-test card commits that card
+      to answering it. A question the page does not answer is worse than no question —
+      it is a confident signpost to a dead end, and the reader blames themselves for not
+      finding the answer.
+
+      So it is testable, and should be tested the same way: a question's distinctive
+      words must appear in the topic's own body, or in a topic it links through
+      `seeAlso`. With an allowlist for the handful of legitimate exceptions, as the
+      keyword test already carries.
+
+      ### Open, and worth deciding before writing 92 of them
+
+      - **Does the haystack dilute?** `filterTopics` AND-matches, so adding text can only
+        ADD matches, never remove them — precision can fall. Bounded by keeping the list
+        short (cap at 5, enforced), but it wants measuring against the held-out
+        questions in `spike/real-questions-labels.json` before and after. If it does
+        dilute, the fix is to score rather than filter, which is a bigger change.
+      - **Rendered where on the card?** Proposal: a short list under the title, headed
+        something like *People come here asking* — recognition aid, not navigation, so
+        not links.
+      - **Adoption is incremental**: 92 topics, optional field, absent means none. Worth
+        doing the dozen most-searched first and seeing whether readers' queries start
+        landing, rather than authoring 300 questions on spec.
+      - **Harvest rather than invent, eventually.** The 32% held-out figure says authored
+        questions overfit. ~30 real questions from real users would be worth more than
+        another hundred written here.
+
 - [ ] **#231 — freshness: immutable stays cached, mutable goes to the network.** The
       stance agreed 2026-12-27: the hosted site should behave like a web app, latest on
       every load. It mostly does for a browser tab and does not at all for R packages.
