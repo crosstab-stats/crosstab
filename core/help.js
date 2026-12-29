@@ -183,10 +183,26 @@ export async function environmentRows({ offline = null, onOpenLauncher = null, w
       hint: 'Needs cross-origin isolation, which the service worker supplies. When it is '
         + 'missing everything still works, just more slowly on large jobs.',
     },
+    // The hint has to follow the VALUE. It used to read "Offline, CrossTab serves
+    // itself and any cached R packages from this device" under a row that said
+    // **Online** — a sentence about a state you are not in, which is how the owner read
+    // it ("it says online but then has descriptive text for offline").
+    //
+    // And the value says what it is measuring. `navigator.onLine` is false only when the
+    // browser believes there is no network interface at all; it says nothing about
+    // whether anything out there answers, so a captive portal or a dead uplink both read
+    // as "Online" here. Naming the source is cheaper than being quietly wrong.
     {
       label: 'Connection',
-      value: diag.online === 'true' ? 'Online' : 'Offline',
-      hint: 'Offline, CrossTab serves itself and any cached R packages from this device.',
+      value: diag.online === 'true' ? 'Online' : 'No network',
+      hint: diag.online === 'true'
+        ? 'The browser reports a network. CrossTab uses it only to fetch its own '
+          + 'runtimes and R packages — your data stays on this device either way. It is '
+          + 'not a reachability test: a connection that answers nothing still reads as '
+          + 'online here.'
+        : 'CrossTab serves itself and any cached R packages from this device, so what '
+          + 'you have already used still works. An analysis needing a package you have '
+          + 'not run before will have to wait for a connection.',
     },
   ];
 

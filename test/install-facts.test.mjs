@@ -101,9 +101,22 @@ test('the stock build says so rather than leaving a blank', async () => {
 
 test('offline is a fact, not an error', async () => {
   const rows = await withEnv({ online: false }, () => environmentRows());
-  assert.equal(byLabel(rows, 'Connection').value, 'Offline');
+  assert.equal(byLabel(rows, 'Connection').value, 'No network');
   assert.match(byLabel(rows, 'Connection').hint, /cached|device/i,
     'and says what still works');
+});
+
+test('the Connection hint describes the state the row is actually in', async () => {
+  // It used to carry one sentence for both, written for the offline case, so a row
+  // reading "Online" explained what happens when you are not. Reported that way:
+  // "it says online but then has descriptive text for offline".
+  const off = byLabel(await withEnv({ online: false }, () => environmentRows()), 'Connection');
+  const on = byLabel(await withEnv({ online: true }, () => environmentRows()), 'Connection');
+  assert.notEqual(on.hint, off.hint, 'two states, two sentences');
+  // The online hint must not be telling you what offline is like.
+  assert.ok(!/^CrossTab serves itself/.test(on.hint));
+  assert.match(on.hint, /not a reachability test|says nothing about/i,
+    'and it says what navigator.onLine actually measures');
 });
 
 test('every row carries a value and reads as a sentence', async () => {
