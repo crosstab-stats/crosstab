@@ -3022,6 +3022,21 @@ All under **File ▸ Import data…**, each producing **one row per file**.
       for forty minutes"* vs *"phone … constantly busy"*): that is the case plain text
       search cannot do, and the reason the model is there at all.
 
+- [ ] **Suggested codes** *(#240)* — and the one thing that must not happen
+      Recipe: in **Coding**, before you have coded much, read the top of the codebook
+      pane. Then code about 25 passages. Then select an uncoded passage.
+      Expect, in order: *"Suggestions start once you have coded about 25 passages."* →
+      *"Select a passage to see suggested codes."* → up to five suggested codes.
+      **Now the test that matters: note where the first code of the codebook sits on
+      screen, and watch it while you select and deselect passages. It must not move by
+      a pixel.** The block reserves its height in every state; a codebook that jumps as
+      suggestions arrive is the exact failure this design exists to prevent, and it
+      arrives just as your eye does.
+      Expect too: clicking a suggested code applies it to the selection and the counts
+      rise in both places; the suggested rows carry **no ✕** (a delete that takes every
+      segment with it has no business in a list of guesses); and in **small-screen
+      mode** the block reserves three slots rather than five.
+
 ### 36.2 Transcription (on-device)
 
 - [ ] **Transcribe an interview**

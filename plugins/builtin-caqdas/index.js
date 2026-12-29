@@ -415,6 +415,20 @@ html[data-screen="small"], html[data-screen="small"] body { height: auto; }
 .caqdas__details { display: flex; flex-direction: column; gap: 6px; margin: 0 6px 8px; }
 .caqdas__details .caqdas__grpinp { font: inherit; font-size: 12px; padding: 5px 8px; border: 1px solid var(--ct-line); border-radius: 6px; }
 .caqdas__details .caqdas__memo { font: inherit; font-size: 12px; padding: 6px 8px; border: 1px solid var(--ct-line); border-radius: 6px; resize: vertical; }
+/* suggested codes (#240). The block is always present AND always the same height:
+   a block that is one line when empty and five rows when full jumps the codebook down
+   exactly as the eye arrives at it, which is the movement a stable codebook exists to
+   avoid. The slots area is positioned, so the message can sit OVER the ghost rows --
+   then however that sentence wraps in a 240px rail, the height is still N rows.
+   (No backticks in this sheet: it is a template literal, and one in a comment ends the
+   string. That has already taken the app's boot down once today.) */
+.caqdas__suggslots { position: relative; }
+.caqdas__code--ghost { visibility: hidden; }
+.caqdas__suggmsg { position: absolute; inset: 0; display: flex; align-items: center;
+  font-size: 12px; color: var(--ct-muted); padding: 0 6px; line-height: 1.35; }
+/* A suggested row is a guess and reads as one: the same row, one step quieter, so it is
+   never mistaken for part of the codebook below it. */
+.caqdas__code--sugg { background: var(--ct-panel); }
 /* find similar (#240) */
 .caqdas__simrow { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 .caqdas__simnote { font-size: 12px; color: var(--ct-muted); min-height: 1em; }
@@ -2606,6 +2620,311 @@ export const workspace = {
       setTimeout(() => { btn.textContent = was; }, 1200);
     }
 
+    // --- suggested codes (#240, surface 2) -----------------------------------
+    //
+    // The codebook is NOT reordered to float the top matches up. It is grouped into
+    // themes, and that grouping is the researcher's own organisation of their codebook;
+    // dissolving it would spend their work, and a pane whose order changes on every
+    // selection spends the spatial memory ("the Trust codes are the second block") that
+    // is most of what makes a forty-code pane usable. So: a separate block above the
+    // themes, using the same row component and the same pointerdown handler, so apply,
+    // untag, paint and retrieve are unchanged. A code appearing twice is a feature —
+    // its canonical location never moves.
+    //
+    // The block is ALWAYS present and ALWAYS the same height. Owner: *"a
+    // disappearing/reappearing suggested codes block generates exactly that movement we
+    // are attempting to avoid."* Right — and so does a block that is one line when empty
+    // and five rows when full, which jumps the codebook down exactly as the eye arrives.
+    // Hence a fixed number of slots, filled with quiet placeholders, and a message
+    // positioned OVER them so its own wrapping cannot change the height either.
+
+    /** Exemplars live in their own index: codings, not document paragraphs. */
+    const CODE_INDEX_KEY = 'caqdas-codings';
+
+    /**
+     * How many suggestions, by layout.
+     *
+     * Five in the full layout. Three on a small screen, where the codebook pane is
+     * capped at 34vh and five rows would be most of it — the owner's call, and the
+     * reason the number is read from the layout rather than being a constant.
+     */
+    const suggestSlots = () => (document.documentElement.dataset.screen === 'small' ? 3 : 5);
+
+    /**
+     * Below this many codings, no suggestions at all.
+     *
+     * Measured: at 25 coded passages the hybrid is WORSE than the embedder alone and
+     * everything is weak below that (`spike/RESULTS.md`). The cost of ignoring it is not
+     * just a poor list — early rubbish teaches people that the block is noise, and they
+     * stop reading it before it becomes good.
+     */
+    const SUGGEST_MIN_CODINGS = 25;
+
+    /**
+     * Above this, lexical signal is worth mixing in; below it, it is noise.
+     *
+     * The measured crossover. With 25 exemplars TF-IDF has almost no document frequency
+     * to work with and drags the embedding down (51.9% vs 54.2% recall@5); by 50 it
+     * contributes, and from 100 the combination beats either half on every measure.
+     */
+    const HYBRID_FROM = 50;
+
+    /** The last computed suggestions: `[{codeId, score}]`, or null. */
+    let suggested = null;
+    let suggestSeq = 0;
+
+    /** Segment counts per code, for a row drawn outside renderCodes's own pass. */
+    function suggestCounts() {
+      const counts = {};
+      for (const sg of state.segments) counts[sg.codeId] = (counts[sg.codeId] || 0) + 1;
+      return counts;
+    }
+
+    /** Codings that can serve as exemplars: placed, with a quote worth embedding. */
+    function exemplars() {
+      return state.segments
+        .filter((s) => s.quote && String(s.quote).split(/\s+/).filter(Boolean).length >= 4)
+        .map((s) => ({ id: s.id, text: String(s.quote), codeId: s.codeId }));
+    }
+
+    /** Standardise one query's scores so two similarity measures can be added. Both are
+     *  cosines, but they do not share a RANGE — sparse TF-IDF sits near zero while dense
+     *  embedding cosines cluster at 0.3-0.9, so a raw sum is the embedding with a
+     *  rounding error attached. */
+    function zScores(xs) {
+      const n = xs.length || 1;
+      const mu = xs.reduce((a, b) => a + b, 0) / n;
+      const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mu) * (b - mu), 0) / n) || 1;
+      return xs.map((x) => (x - mu) / sd);
+    }
+
+    const sugToks = (s) => (String(s).toLowerCase().match(/[a-z']{2,}/g) || []);
+
+    /** TF-IDF cosine of `query` against each exemplar, in the same order. */
+    function tfidfScores(query, items) {
+      const df = new Map();
+      const tfs = items.map((it) => {
+        const tf = new Map();
+        for (const t of sugToks(it.text)) tf.set(t, (tf.get(t) || 0) + 1);
+        for (const t of tf.keys()) df.set(t, (df.get(t) || 0) + 1);
+        return tf;
+      });
+      const N = items.length;
+      const weigh = (tf) => {
+        const v = new Map();
+        let norm = 0;
+        for (const [t, f] of tf) {
+          const w = (1 + Math.log(f)) * (Math.log((N + 1) / ((df.get(t) || 0) + 1)) + 1);
+          v.set(t, w);
+          norm += w * w;
+        }
+        norm = Math.sqrt(norm) || 1;
+        for (const [t, w] of v) v.set(t, w / norm);
+        return v;
+      };
+      const E = tfs.map(weigh);
+      const qtf = new Map();
+      for (const t of sugToks(query)) qtf.set(t, (qtf.get(t) || 0) + 1);
+      const q = weigh(qtf);
+      return E.map((e) => {
+        let s = 0;
+        const [a, b] = q.size < e.size ? [q, e] : [e, q];
+        for (const [t, w] of a) { const o = b.get(t); if (o) s += w * o; }
+        return s;
+      });
+    }
+
+    /**
+     * Recompute the suggestions for the current selection.
+     *
+     * Sequenced: a selection moves faster than an embedding returns, and without the
+     * guard a slow earlier query would land after a fast later one and show suggestions
+     * for a passage the reader has already left.
+     */
+    async function refreshSuggestions() {
+      const mine = ++suggestSeq;
+      const doc = docs.find((d) => d.rid === activeRid);
+      const span = currentSpan();
+      const items = exemplars();
+      if (!doc || doc.kind !== 'text' || !span || items.length < SUGGEST_MIN_CODINGS) {
+        suggested = null;
+        paintSuggestions();
+        return;
+      }
+      const query = String(doc.text || '').slice(span.lo, span.hi).trim();
+      if (query.split(/\s+/).filter(Boolean).length < 4) {
+        suggested = null;
+        paintSuggestions();
+        return;
+      }
+      try {
+        await app.embed.index(CODE_INDEX_KEY, items.map((i) => ({ id: i.id, text: i.text })));
+        // EVERY exemplar's score, not the top few: the hybrid mixes per-exemplar before
+        // the per-code best is taken, and merging two finished rankings instead would
+        // throw away the margin each exemplar won by — which is the only thing that
+        // makes an additive score mean anything.
+        const all = await app.embed.similar(CODE_INDEX_KEY, query, { limit: items.length });
+        if (mine !== suggestSeq) return;
+        const byId = new Map(all.map((h) => [h.id, h.score]));
+        const em = items.map((i) => byId.get(i.id) ?? 0);
+        let score = em;
+        if (items.length >= HYBRID_FROM) {
+          const a = zScores(em);
+          const b = zScores(tfidfScores(query, items));
+          score = a.map((x, n) => 0.5 * x + 0.5 * b[n]);
+        }
+        // Best exemplar per code, not the average: a code covering three situations must
+        // not be punished for the two that do not match.
+        const best = new Map();
+        items.forEach((i, n) => {
+          if (!(best.get(i.codeId) >= score[n])) best.set(i.codeId, score[n]);
+        });
+        suggested = [...best.entries()]
+          .map(([codeId, s]) => ({ codeId, score: s }))
+          .filter((x) => codeById(x.codeId))
+          .sort((x, y) => y.score - x.score)
+          .slice(0, suggestSlots());
+      } catch {
+        // A failed suggestion is not an error the reader has to deal with — the codebook
+        // below still works, which is the whole point of the block being additive.
+        suggested = null;
+      }
+      if (mine === suggestSeq) paintSuggestions();
+    }
+
+    /** Redraw only the slots, leaving the codebook alone. */
+    function paintSuggestions() {
+      const slots = codePane.querySelector('.caqdas__suggslots');
+      if (slots) fillSuggestSlots(slots);
+    }
+
+    /** The fixed-height slot area: real rows, ghosts, and a message over the top. */
+    function fillSuggestSlots(slots) {
+      slots.textContent = '';
+      const n = suggestSlots();
+      const hits = suggested || [];
+      for (let i = 0; i < n; i++) {
+        const hit = hits[i];
+        if (hit) {
+          slots.append(codeRow(codeById(hit.codeId), {
+            armed: activeCodeId, counts: suggestCounts(), activeIsMedia: false, suggested: true,
+          }));
+        }
+        else {
+          // Shaped like a real row so its HEIGHT is a real row's, computed by the same
+          // CSS rather than by a number written down somewhere.
+          const ghost = el('div', { class: 'caqdas__code caqdas__code--ghost' });
+          ghost.append(el('span', { class: 'caqdas__sw' }), el('span', { class: 'nm', text: ' ' }));
+          slots.append(ghost);
+        }
+      }
+      if (hits.length) return;
+      // Absolutely positioned, so however the sentence wraps in a 240px rail it cannot
+      // change the block's height — which is the one thing this block must never do.
+      const msg = el('div', { class: 'caqdas__suggmsg' });
+      msg.textContent = exemplars().length < SUGGEST_MIN_CODINGS
+        ? `Suggestions start once you have coded about ${SUGGEST_MIN_CODINGS} passages.`
+        : 'Select a passage to see suggested codes.';
+      slots.append(msg);
+    }
+
+    /**
+     * One codebook row, used in BOTH places it appears.
+     *
+     * Extracted when the suggestion block arrived (#240): two row builders would be
+     * two definitions of the apply gesture, and the gesture is subtle enough —
+     * pointerdown rather than click so the selection survives, tap-to-toggle for
+     * untagging — that a drifting copy would be a silent behaviour difference between
+     * clicking a code in the suggestions and clicking the same code below.
+     *
+     * `ctx` carries what the caller already computed: {armed, counts, activeIsMedia,
+     * suggested}. Passed rather than recomputed because `counts` is a pass over every
+     * segment, and doing it per row is forty passes on a forty-code codebook.
+     */
+    function codeRow(code, ctx) {
+      const { armed, counts, activeIsMedia } = ctx;
+      const r = el('div', { class: 'caqdas__code' + (armed === code.id ? ' is-armed' : '') + (ctx.suggested ? ' caqdas__code--sugg' : '') });
+      r.title = 'Click to code the selected passage';
+      const sw = el('span', { class: 'caqdas__sw' }); sw.style.backgroundColor = code.color;
+      const nm = el('span', { class: 'nm' }); nm.textContent = code.name;
+      if (code.memo) nm.title = code.memo;
+      const ct = el('span', { class: 'ct' }); ct.textContent = counts[code.id] || 0;
+      const rb = el('button', { class: 'caqdas__iconbtn' }); rb.textContent = '🔍'; rb.title = 'Show every passage coded with this';
+      rb.addEventListener('click', (e) => { e.stopPropagation(); retrieveCodeId = code.id; renderText(); });
+      const mb = el('button', { class: 'caqdas__iconbtn' + (hasNotes(code) ? ' has' : '') }); mb.textContent = '✎'; mb.title = 'Notes + theme group (code details)';
+      mb.addEventListener('click', (e) => { e.stopPropagation(); memoOpen.has(code.id) ? memoOpen.delete(code.id) : memoOpen.add(code.id); renderCodes(); });
+      const pb = el('button', { class: 'pb' + (armed === code.id ? ' is-on' : '') });
+      pb.textContent = '🖌';
+      pb.title = 'Paint mode: arm this code so selecting passages auto-applies it';
+      pb.addEventListener('click', (e) => { e.stopPropagation(); setArmed(code.id); });
+      // Per-code region-layer visibility (image docs only): hide/show this code's
+      // boxes so overlapping codings can be isolated or compared.
+      let vb = null;
+      if (activeIsMedia) {
+        const hidden = hiddenCodes.has(code.id);
+        vb = el('button', { class: 'caqdas__iconbtn' + (hidden ? '' : ' has') });
+        vb.textContent = hidden ? '◌' : '👁';
+        vb.title = hidden ? 'Show this code’s regions' : 'Hide this code’s regions';
+        vb.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (hidden) hiddenCodes.delete(code.id); else hiddenCodes.add(code.id);
+          refreshMedia();
+          renderCodes();
+        });
+      }
+      const x = el('button', { class: 'x' }); x.textContent = '✕'; x.title = 'Delete code + its segments';
+      x.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (activeCodeId === code.id) activeCodeId = null;
+        dropCodes([code.id]);
+        save(); updatePaintUI(); renderAll();
+      });
+      // The workhorse gesture: apply this code to the current selection. mousedown
+      // + preventDefault keeps the text selection alive through the click (the
+      // selection would otherwise collapse when focus leaves the transcript).
+      // Skip when the press lands on a control inside the row.
+      // pointerdown (not mousedown) so the gesture also fires on iPad touch (#126).
+      r.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('button, input, textarea')) return;
+        e.preventDefault();
+        // Media doc: apply to the drawn region (the 2-D analogue of a text span).
+        const activeDoc = docs.find((d) => d.rid === activeRid);
+        if (activeDoc && activeDoc.kind === 'media') {
+          if (imageSel) void addRegionSegment(code.id, imageSel);
+          else if (videoSel) createTrack(code.id, videoSel);
+          else if (timeSel) void addTimeSegment(code.id, timeSel);
+          else flashHint(hint);
+          return;
+        }
+        const span = currentSpan();
+        if (!span) { flashHint(hint); return; }
+        // Tap-to-toggle: if the selection sits inside an existing coding of THIS
+        // code, the tap REMOVES it (untag); otherwise it applies/extends. Gives
+        // touch a remove gesture without a right-click, and a natural on/off rhythm.
+        const enclosing = state.segments.filter(
+          (s) => s.doc === activeRid && s.codeId === code.id && s.start <= span.lo && span.hi <= s.end,
+        );
+        if (enclosing.length) {
+          dropSegments((s) => enclosing.includes(s));
+          save(); renderText(); renderDocList(); renderCodes();
+          setSelectionRange(transcript, span.lo, span.hi); // keep selection for re-toggling
+        } else {
+          void addSegment(code.id, span);
+        }
+      });
+      r.append(sw, nm, ct);
+      // A SUGGESTED row is one gesture: apply. The management icons stay in the code's
+      // canonical place under its theme, because a suggestion list is no place to edit a
+      // memo (two editors for one value) and emphatically no place for a delete that
+      // takes every segment with it. Same look, same height, same apply handler.
+      if (!ctx.suggested) {
+        r.append(rb, mb, pb);
+        if (vb) r.append(vb);
+        r.append(x);
+      }
+      return r;
+    }
+
     function renderCodes() {
       codePane.textContent = '';
       const h = el('h3'); h.textContent = 'Codebook';
@@ -2627,6 +2946,15 @@ export const workspace = {
       // Per-code region-visibility toggles are only meaningful on an image doc.
       const activeDoc = docs.find((d) => d.rid === activeRid);
       const activeIsMedia = !!activeDoc && activeDoc.kind === 'media';
+      // Suggestions FIRST, above the themes. See the block's own notes for why this is
+      // not a reorder of the codebook and why it never changes height.
+      const sugHead = el('div', { class: 'caqdas__group' });
+      sugHead.textContent = 'Suggested for this passage';
+      codePane.append(sugHead);
+      const slots = el('div', { class: 'caqdas__suggslots' });
+      codePane.append(slots);
+      fillSuggestSlots(slots);
+
       // Group codes into themes by their `group`; ungrouped fall to the bottom.
       const groups = new Map();
       for (const code of codesInBook(state)) { const g = code.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(code); }
@@ -2639,79 +2967,7 @@ export const workspace = {
         if (g) { const gh = el('div', { class: 'caqdas__group' }); gh.textContent = g; codePane.append(gh); }
         else if (hasThemes) { const gh = el('div', { class: 'caqdas__group caqdas__group--none' }); gh.textContent = 'No theme'; codePane.append(gh); }
         for (const code of groups.get(g)) {
-          const r = el('div', { class: 'caqdas__code' + (armed === code.id ? ' is-armed' : '') });
-          r.title = 'Click to code the selected passage';
-          const sw = el('span', { class: 'caqdas__sw' }); sw.style.backgroundColor = code.color;
-          const nm = el('span', { class: 'nm' }); nm.textContent = code.name;
-          if (code.memo) nm.title = code.memo;
-          const ct = el('span', { class: 'ct' }); ct.textContent = counts[code.id] || 0;
-          const rb = el('button', { class: 'caqdas__iconbtn' }); rb.textContent = '🔍'; rb.title = 'Show every passage coded with this';
-          rb.addEventListener('click', (e) => { e.stopPropagation(); retrieveCodeId = code.id; renderText(); });
-          const mb = el('button', { class: 'caqdas__iconbtn' + (hasNotes(code) ? ' has' : '') }); mb.textContent = '✎'; mb.title = 'Notes + theme group (code details)';
-          mb.addEventListener('click', (e) => { e.stopPropagation(); memoOpen.has(code.id) ? memoOpen.delete(code.id) : memoOpen.add(code.id); renderCodes(); });
-          const pb = el('button', { class: 'pb' + (armed === code.id ? ' is-on' : '') });
-          pb.textContent = '🖌';
-          pb.title = 'Paint mode: arm this code so selecting passages auto-applies it';
-          pb.addEventListener('click', (e) => { e.stopPropagation(); setArmed(code.id); });
-          // Per-code region-layer visibility (image docs only): hide/show this code's
-          // boxes so overlapping codings can be isolated or compared.
-          let vb = null;
-          if (activeIsMedia) {
-            const hidden = hiddenCodes.has(code.id);
-            vb = el('button', { class: 'caqdas__iconbtn' + (hidden ? '' : ' has') });
-            vb.textContent = hidden ? '◌' : '👁';
-            vb.title = hidden ? 'Show this code’s regions' : 'Hide this code’s regions';
-            vb.addEventListener('click', (e) => {
-              e.stopPropagation();
-              if (hidden) hiddenCodes.delete(code.id); else hiddenCodes.add(code.id);
-              refreshMedia();
-              renderCodes();
-            });
-          }
-          const x = el('button', { class: 'x' }); x.textContent = '✕'; x.title = 'Delete code + its segments';
-          x.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (activeCodeId === code.id) activeCodeId = null;
-            dropCodes([code.id]);
-            save(); updatePaintUI(); renderAll();
-          });
-          // The workhorse gesture: apply this code to the current selection. mousedown
-          // + preventDefault keeps the text selection alive through the click (the
-          // selection would otherwise collapse when focus leaves the transcript).
-          // Skip when the press lands on a control inside the row.
-          // pointerdown (not mousedown) so the gesture also fires on iPad touch (#126).
-          r.addEventListener('pointerdown', (e) => {
-            if (e.button !== 0 || e.target.closest('button, input, textarea')) return;
-            e.preventDefault();
-            // Media doc: apply to the drawn region (the 2-D analogue of a text span).
-            const activeDoc = docs.find((d) => d.rid === activeRid);
-            if (activeDoc && activeDoc.kind === 'media') {
-              if (imageSel) void addRegionSegment(code.id, imageSel);
-              else if (videoSel) createTrack(code.id, videoSel);
-              else if (timeSel) void addTimeSegment(code.id, timeSel);
-              else flashHint(hint);
-              return;
-            }
-            const span = currentSpan();
-            if (!span) { flashHint(hint); return; }
-            // Tap-to-toggle: if the selection sits inside an existing coding of THIS
-            // code, the tap REMOVES it (untag); otherwise it applies/extends. Gives
-            // touch a remove gesture without a right-click, and a natural on/off rhythm.
-            const enclosing = state.segments.filter(
-              (s) => s.doc === activeRid && s.codeId === code.id && s.start <= span.lo && span.hi <= s.end,
-            );
-            if (enclosing.length) {
-              dropSegments((s) => enclosing.includes(s));
-              save(); renderText(); renderDocList(); renderCodes();
-              setSelectionRange(transcript, span.lo, span.hi); // keep selection for re-toggling
-            } else {
-              void addSegment(code.id, span);
-            }
-          });
-          r.append(sw, nm, ct, rb, mb, pb);
-          if (vb) r.append(vb);
-          r.append(x);
-          codePane.append(r);
+          codePane.append(codeRow(code, { armed, counts, activeIsMedia }));
           // ✎ details: theme group + analytic memo, both persisted on the code.
           if (memoOpen.has(code.id)) {
             const panel = el('div', { class: 'caqdas__details' });
@@ -2783,9 +3039,17 @@ export const workspace = {
      * Cleared when the document changes: a span means nothing in another transcript.
      */
     let lastSpan = null;
+    /** Debounce for the suggestion refresh. A drag fires selectionchange on every
+     *  character, and each refresh is an embedding of the selected text. */
+    let suggestTimer = null;
     document.addEventListener('selectionchange', () => {
       const span = currentSpan();
       if (span) lastSpan = { ...span, rid: activeRid };
+      // Suggestions follow the selection (#240). Debounced rather than throttled: what
+      // matters is the passage the reader SETTLED on, and every intermediate one is a
+      // query nobody asked for.
+      clearTimeout(suggestTimer);
+      suggestTimer = setTimeout(() => void refreshSuggestions(), 350);
     });
     /** The span to re-anchor to: what is selected now, else what was selected last. */
     const spanForReanchor = () => currentSpan() ?? (lastSpan?.rid === activeRid ? lastSpan : null);

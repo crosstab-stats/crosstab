@@ -18,131 +18,6 @@ bottom; they are the project's memory and are not summarised away.
 
 ### Now / near-term
 
-- [~] **#240 — semantic retrieval and code suggestion for qualitative coding.** Designed
-      2026-12-29 on the back of the measurements in `spike/RESULTS.md`
-      (`code-suggest-spike.html`). Two surfaces over ONE index. **The index and surface 1
-      (find similar) are BUILT and browser-verified; surface 2 (suggested codes) is
-      designed and not started.**
-
-      **What the spike settled**, so none of this is guesswork:
-
-      - A 22 MB MiniLM-L6 plus TF-IDF, combined at the exemplar level, reaches **83.4%
-        recall@5** on AMI topics at 500 coded passages (macro@5 76.6%). That codebook —
-        content themes over 172-word transcript stretches — is the closest public
-        analogue to thematic coding.
-      - **The hybrid loses to the embedder alone at 25 coded passages** (51.9% vs 54.2%)
-        and wins from 50 on. With 25 exemplars TF-IDF has no document frequency to work
-        with and contributes noise.
-      - **Best @1 anywhere in the study is 38%.** Suggest-and-click is the only honest
-        shape; nothing auto-applies.
-      - On short passages and FUNCTION codes neither method beats "suggest the codes you
-        use most" at @1. Those are search-box problems, not model problems.
-
-      ### Build order — the index first
-
-      1. ~~**A host embedding service**~~ — DONE (`core/embed.js`, `core/embed-worker.js`,
-         `app.embed` through the broker). Shaped like `app.transcribe`
-         (`core/transcribe.js` + a worker pool): a plugin cannot load a model itself
-         (the sandbox is `connect-src 'none'`, and an analysis still cannot reach its
-         own `manifest.assets` — the open half of [[#238]]). ONNX **must** be proxied to
-         a worker; the spike's first run put it on the main thread and froze the tab for
-         minutes.
-      2. ~~**The index.**~~ DONE (`EmbedIndex`). Vectors cached by the passage's own
-         TEXT rather than a hash — in memory the text is already unique, and a hash
-         would add a collision class for nothing. Derived data: regenerable, and
-         therefore not in the op log, and **not persisted across sessions** — that
-         brings invalidation, a storage budget and an at-rest-encryption interaction,
-         none of which the feature needs to be useful. Re-indexing after one edit
-         re-embeds one paragraph, which is what makes rebuilding-on-every-search cheap.
-      3. ~~**Find similar** (surface 1)~~ DONE. A button above the transcript; results
-         in the pane retrieve-by-code already uses; clicking a hit jumps to it **with
-         the passage selected**, so the next gesture is applying a code.
-
-         The candidate windows are PARAGRAPHS of every text document, fragments under
-         eight words dropped — settled as the open question below said it had to be:
-         a search over existing codings can only return work already done.
-
-         Verified in Chrome on three short interviews written so a right answer is
-         distinguishable from a wrong one. The query *"I rang the surgery … the line was
-         engaged for forty minutes"* returned exactly one hit, *"You have to phone at
-         exactly eight o clock and keep redialling because it is constantly busy"* —
-         which shares almost no vocabulary with it, so TF-IDF would likely have missed
-         it. Negative control: the car-park paragraph, which has no paraphrase anywhere,
-         returned *"Nothing else in these documents reads like that passage."*
-
-         **`minScore: 0.35` is a judgement call, not a measurement.** Unrelated passages
-         sat at 0.1–0.2 on the spike corpora, so it is in the right region, but the
-         threshold itself has never been tuned against a real coded project. It is the
-         first thing to revisit with one.
-      4. **Suggested codes** (surface 2) — nearly free once 1–3 exist: the same
-         nearest-neighbour search restricted to coded exemplars.
-
-      ### Surface 1 — "find passages like this one"
-
-      Select a passage, press **Find similar**; results land in the pane
-      `renderRetrieve()` already draws for retrieve-by-code.
-
-      **The open question is what it searches.** Retrieve-by-code lists `state.segments`
-      — passages already coded. The useful version finds the text you have NOT got to
-      yet, which needs candidate windows over every document: paragraphs for text, VTT
-      cues for transcripts. That decision sets the index size and is more work than the
-      button suggests.
-
-      ### Surface 2 — suggested codes
-
-      Owner's first proposal was to reorder the codebook so the top 5 float up. Rejected,
-      for two reasons found by reading `renderCodes()`:
-
-      - The codebook is **not a flat list**. Codes are grouped into themes (`code.group`)
-        with section headers and an italic "No theme" block. Floating the top 5 dissolves
-        that grouping, which is the researcher's own analytic organisation — their work,
-        not chrome.
-      - It makes the pane a **moving target**. Spatial memory ("the Trust codes are the
-        second block") is most of what makes a 40-code pane usable, and reordering spends
-        it on every selection.
-
-      So: a **separate block above the themes**, using the same row component and the
-      same `pointerdown` handler, so apply / untag / paint / 🔍 all work unchanged. A code
-      appearing twice is a feature — its canonical location never moves. A labelled block
-      is also more honest than a reorder: it says "these are guesses" instead of silently
-      restructuring someone's codebook.
-
-      **The block is always present, and always the same height.** Owner, refining it:
-      *"a disappearing/reappearing suggested codes block generates exactly that movement
-      we are attempting to avoid."* Right — and "always present" only buys stability if
-      the HEIGHT is stable too, or the codebook still jumps four rows the moment a
-      selection appears, exactly as the eye arrives. So render five slots in every state:
-      real rows where there is a suggestion, quiet placeholders where there is not. The
-      height then comes from the same `.caqdas__code` CSS as the real rows — no pixel
-      constant, no layout metric held twice.
-
-      | State | Content |
-      |---|---|
-      | fewer than ~25 codings | "Suggestions start once you've coded about 25 passages." |
-      | enough codings, no selection | "Select a passage to see suggested codes." |
-      | selection | up to 5 rows, padded to five |
-
-      Matches the honest-empty-state idiom already in `settings-screen.js` ("No dataset
-      is open, so there is nothing project-specific to set yet"): the rule is no DEAD
-      CONTROLS, and a sentence is not one.
-
-      Rules carried straight from the measurements:
-
-      - **No suggestions below ~25 codings.** Not only are they weak, they are expensive:
-        bad early suggestions teach people to ignore the block permanently.
-      - **Embedding alone under 50 coded, hybrid from 50** — the measured crossover.
-      - **No confidence percentages.** At 20–38% @1 a number beside a chip would claim
-        precision that is not there. Rank order says it honestly.
-
-      ### Open
-
-      - ~~Five slots against a `34vh` pane on small screens.~~ SETTLED: **three slots in
-        small-screen mode, five in the full layout.** Owner's call, 2026-12-29.
-      - The candidate-window scheme for surface 1 (above).
-      - Index invalidation on import, edit and merge; and what a collaborator's peer does
-        with an index it did not build.
-      - Phone and iPad: every number in the spike is desktop.
-
 - [ ] **#231 — freshness: immutable stays cached, mutable goes to the network.** The
       stance agreed 2026-12-27: the hosted site should behave like a web app, latest on
       every load. It mostly does for a browser tab and does not at all for R packages.
@@ -2846,6 +2721,140 @@ the entry. So the index decays in exactly the cases it exists for. It stays, bec
 missing line is worse, but it is to be read as "look here", never as "this is open".
 
 ## Completed
+
+- [x] **#240 — semantic retrieval and code suggestion for qualitative coding. SHIPPED
+      2026-12-29.** Designed
+      2026-12-29 on the back of the measurements in `spike/RESULTS.md`
+      (`code-suggest-spike.html`). Two surfaces over ONE index. **Both surfaces built and browser-verified.**
+
+      **What the spike settled**, so none of this is guesswork:
+
+      - A 22 MB MiniLM-L6 plus TF-IDF, combined at the exemplar level, reaches **83.4%
+        recall@5** on AMI topics at 500 coded passages (macro@5 76.6%). That codebook —
+        content themes over 172-word transcript stretches — is the closest public
+        analogue to thematic coding.
+      - **The hybrid loses to the embedder alone at 25 coded passages** (51.9% vs 54.2%)
+        and wins from 50 on. With 25 exemplars TF-IDF has no document frequency to work
+        with and contributes noise.
+      - **Best @1 anywhere in the study is 38%.** Suggest-and-click is the only honest
+        shape; nothing auto-applies.
+      - On short passages and FUNCTION codes neither method beats "suggest the codes you
+        use most" at @1. Those are search-box problems, not model problems.
+
+      ### Build order — the index first
+
+      1. ~~**A host embedding service**~~ — DONE (`core/embed.js`, `core/embed-worker.js`,
+         `app.embed` through the broker). Shaped like `app.transcribe`
+         (`core/transcribe.js` + a worker pool): a plugin cannot load a model itself
+         (the sandbox is `connect-src 'none'`, and an analysis still cannot reach its
+         own `manifest.assets` — the open half of [[#238]]). ONNX **must** be proxied to
+         a worker; the spike's first run put it on the main thread and froze the tab for
+         minutes.
+      2. ~~**The index.**~~ DONE (`EmbedIndex`). Vectors cached by the passage's own
+         TEXT rather than a hash — in memory the text is already unique, and a hash
+         would add a collision class for nothing. Derived data: regenerable, and
+         therefore not in the op log, and **not persisted across sessions** — that
+         brings invalidation, a storage budget and an at-rest-encryption interaction,
+         none of which the feature needs to be useful. Re-indexing after one edit
+         re-embeds one paragraph, which is what makes rebuilding-on-every-search cheap.
+      3. ~~**Find similar** (surface 1)~~ DONE. A button above the transcript; results
+         in the pane retrieve-by-code already uses; clicking a hit jumps to it **with
+         the passage selected**, so the next gesture is applying a code.
+
+         The candidate windows are PARAGRAPHS of every text document, fragments under
+         eight words dropped — settled as the open question below said it had to be:
+         a search over existing codings can only return work already done.
+
+         Verified in Chrome on three short interviews written so a right answer is
+         distinguishable from a wrong one. The query *"I rang the surgery … the line was
+         engaged for forty minutes"* returned exactly one hit, *"You have to phone at
+         exactly eight o clock and keep redialling because it is constantly busy"* —
+         which shares almost no vocabulary with it, so TF-IDF would likely have missed
+         it. Negative control: the car-park paragraph, which has no paraphrase anywhere,
+         returned *"Nothing else in these documents reads like that passage."*
+
+         **`minScore: 0.35` is a judgement call, not a measurement.** Unrelated passages
+         sat at 0.1–0.2 on the spike corpora, so it is in the right region, but the
+         threshold itself has never been tuned against a real coded project. It is the
+         first thing to revisit with one.
+      4. ~~**Suggested codes** (surface 2)~~ DONE. A block above the themes, same row
+         builder and same apply gesture; the codebook is not reordered. Thresholds as
+         measured: nothing below 25 codings, embedding alone under 50, hybrid from 50,
+         no confidence numbers. A suggested row deliberately drops the management icons
+         — a ✕ that removes a code and every segment carrying it is one misclick from
+         losing an afternoon, and a list of guesses is the wrong place for it.
+
+         Verified in Chrome on 26 real codings across three codes: the message moves
+         through its states correctly, "Opening hours do not suit anyone who works full
+         time" suggests **Access** first, clicking it applies and both counts rise, and
+         **the codebook rows do not move by a pixel** between the empty and populated
+         states (Access at y=449 in both).
+
+      ### Surface 1 — "find passages like this one"
+
+      Select a passage, press **Find similar**; results land in the pane
+      `renderRetrieve()` already draws for retrieve-by-code.
+
+      **The open question is what it searches.** Retrieve-by-code lists `state.segments`
+      — passages already coded. The useful version finds the text you have NOT got to
+      yet, which needs candidate windows over every document: paragraphs for text, VTT
+      cues for transcripts. That decision sets the index size and is more work than the
+      button suggests.
+
+      ### Surface 2 — suggested codes
+
+      Owner's first proposal was to reorder the codebook so the top 5 float up. Rejected,
+      for two reasons found by reading `renderCodes()`:
+
+      - The codebook is **not a flat list**. Codes are grouped into themes (`code.group`)
+        with section headers and an italic "No theme" block. Floating the top 5 dissolves
+        that grouping, which is the researcher's own analytic organisation — their work,
+        not chrome.
+      - It makes the pane a **moving target**. Spatial memory ("the Trust codes are the
+        second block") is most of what makes a 40-code pane usable, and reordering spends
+        it on every selection.
+
+      So: a **separate block above the themes**, using the same row component and the
+      same `pointerdown` handler, so apply / untag / paint / 🔍 all work unchanged. A code
+      appearing twice is a feature — its canonical location never moves. A labelled block
+      is also more honest than a reorder: it says "these are guesses" instead of silently
+      restructuring someone's codebook.
+
+      **The block is always present, and always the same height.** Owner, refining it:
+      *"a disappearing/reappearing suggested codes block generates exactly that movement
+      we are attempting to avoid."* Right — and "always present" only buys stability if
+      the HEIGHT is stable too, or the codebook still jumps four rows the moment a
+      selection appears, exactly as the eye arrives. So render five slots in every state:
+      real rows where there is a suggestion, quiet placeholders where there is not. The
+      height then comes from the same `.caqdas__code` CSS as the real rows — no pixel
+      constant, no layout metric held twice.
+
+      | State | Content |
+      |---|---|
+      | fewer than ~25 codings | "Suggestions start once you've coded about 25 passages." |
+      | enough codings, no selection | "Select a passage to see suggested codes." |
+      | selection | up to 5 rows, padded to five |
+
+      Matches the honest-empty-state idiom already in `settings-screen.js` ("No dataset
+      is open, so there is nothing project-specific to set yet"): the rule is no DEAD
+      CONTROLS, and a sentence is not one.
+
+      Rules carried straight from the measurements:
+
+      - **No suggestions below ~25 codings.** Not only are they weak, they are expensive:
+        bad early suggestions teach people to ignore the block permanently.
+      - **Embedding alone under 50 coded, hybrid from 50** — the measured crossover.
+      - **No confidence percentages.** At 20–38% @1 a number beside a chip would claim
+        precision that is not there. Rank order says it honestly.
+
+      ### Open
+
+      - ~~Five slots against a `34vh` pane on small screens.~~ SETTLED: **three slots in
+        small-screen mode, five in the full layout.** Owner's call, 2026-12-29.
+      - The candidate-window scheme for surface 1 (above).
+      - Index invalidation on import, edit and merge; and what a collaborator's peer does
+        with an index it did not build.
+      - Phone and iPad: every number in the spike is desktop.
 
 - [x] **#239 — "Work offline": refuse a network you have. SHIPPED 2026-12-28.** Came out
       of the Connection row on the Settings screen reading "Online" under a sentence
