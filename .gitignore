@@ -53,3 +53,4 @@ testing.html
 # wherever it was built, not carried in this repo's history.
 snapshot/
 spike/real-questions.tsv
+spike/coding-corpus.json

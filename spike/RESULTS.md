@@ -1552,3 +1552,115 @@ Everything else waits on that:
    index into the weights, where it cannot be inspected or edited by a plugin author.
 
 *Not yet run: any generative model; any phone or tablet; WebNN anywhere.*
+
+---
+
+## Code suggestion for qualitative coding (`code-suggest-spike.html`) — 2026-12-29
+
+Owner: *"would including a small LLM model be of any benefit to the qualitative coding
+process? would it be able to offer better coding beyond a simple lexigraphic sentiment
+analysis?"*
+
+**The decision rule, fixed before the run:** if a 22 MB embedder is not comfortably above
+TF-IDF nearest-neighbour, the honest answer is "build a better search box" — TF-IDF costs
+no download, no WASM and no battery.
+
+### The setup
+
+Three human-coded corpora of deliberately different shape, so no single flattering one
+can carry the conclusion (`scripts/fetch-coding-corpus.mjs`):
+
+| Codebook | Passages | Codes | Median words | What it is |
+|---|---|---|---|---|
+| **AMI topics** | 1,381 | 24 | 172 | content themes over real meeting transcript — the closest public analogue to thematic coding |
+| **AMI dialogue acts** | 6,000 | 15 | 9 | FUNCTION labels (Inform, Suggest, Elicit-Inform) |
+| **GoEmotions** | 6,000 | 28 | 12 | affect codes over short Reddit comments |
+
+Framing: *"you have coded N passages; how good is the suggestion for the next one?"* —
+not "k exemplars per code", which invents a balanced codebook nobody has. Prevalence is
+preserved end to end, so the **prior** baseline ("always suggest the codes you use most")
+is as strong here as in real life. 3 seeds, 300 held-out test passages, MiniLM-L6 q8 on
+WASM in a worker, desktop.
+
+### The headline: it depends on passage length, and on whether the code is about content
+
+**AMI topics — recall@5**
+
+| coded | prior | tfidf | **mini** | mini − tfidf |
+|---|---|---|---|---|
+| 25 | 42.9% | 44.8% | **54.2%** | **+9.4** |
+| 50 | 44.9% | 56.9% | **61.4%** | +4.5 |
+| 100 | 45.2% | 64.6% | **68.2%** | +3.6 |
+| 250 | 48.3% | 73.7% | **76.8%** | +3.1 |
+| 500 | 48.0% | 78.3% | **80.2%** | +1.9 |
+
+**The model's advantage is largest when you have coded least, and it shrinks as you code
+more.** That is the opposite of the obvious worry ("you would need hundreds of examples
+first"), and it is the single most useful thing this run found: help arrives exactly when
+help is wanted, and by the time you have coded 500 passages a 22 MB download is buying
+1.9 points.
+
+**GoEmotions and dialogue acts — the embedder does not earn its place.**
+
+| corpus | coded | prior@1 | tfidf@1 | mini@1 | tfidf@5 | mini@5 |
+|---|---|---|---|---|---|---|
+| dialogue acts | 500 | **51.6%** | 37.3% | 42.9% | 89.6% | 90.2% |
+| GoEmotions | 500 | **34.8%** | 27.2% | 25.2% | 64.6% | 64.2% |
+
+On 9–12 word passages TF-IDF matches or beats MiniLM, and on dialogue acts **nothing
+beats the prior at @1** — "always guess Inform" wins, because Inform really is 52% of the
+corpus. Function codes are not semantic: what an utterance *does* is not what it is
+*about*, and an embedder reads aboutness.
+
+### Three findings that would not have appeared without the controls
+
+**1. The prior is brutal, and a naive build would never have compared against it.** On
+GoEmotions "suggest your commonest codes, ignore the text" scores 34.8% @1 against
+MiniLM's 25.2%. Any demo of this feature that looked impressive was being carried by
+code prevalence.
+
+**2. Fusing prior + similarity trades macro for micro — it suppresses rare codes.** RRF
+lifted @1 on the two skewed corpora (GoEmotions 25.2% → 33.9%) and collapsed macro@1
+from 17.1% to 6.9%. It wins by proposing your frequent codes more often, which is
+precisely what a suggester must not do. Not shipped.
+
+**3. Nothing here is good enough to AUTO-code.** The best @1 anywhere is 36.9% (topics,
+500 coded). Suggest five chips and let the researcher click one — never apply a code on
+the model's say-so. At 68% recall@5 on 100 coded passages, the right code is in a
+five-chip row two times in three; that is a real saving against scrolling 24 codes, and
+it is a suggestion the human visibly accepts or ignores.
+
+### Cost
+
+| | |
+|---|---|
+| model | 22 MB, loads in 0.9 s |
+| embedding, 172-word passage | **154 ms** |
+| embedding, 9–12 word passage | **8 ms** |
+| suggestion, once indexed | 0.02–0.22 ms |
+
+So a 1,000-segment project of paragraph-length passages is ~2.5 minutes of one-off
+indexing in a worker, after which suggestions are free. ONNX **must** be proxied to a
+worker (`env.backends.onnx.wasm.proxy = true`): the first attempt ran it on the main
+thread and froze the tab for minutes — unpollable, unmeasurable.
+
+### What this does NOT answer
+
+- **Generative coding** — "read this interview and propose codes" — is untested and is a
+  different proposition. Being wrong there is invisible, which is the worst case.
+- **The split is random within each corpus**, so a test passage's own meeting can have
+  other segments in the coded pool. That is realistic (you code a document, then more of
+  it) and affects every method equally, but "code document 1, suggest for document 2" is
+  the harder question and was not run.
+- **Sentiment specifically.** A fine-tuned classifier versus the Bing unigram lexicon is
+  a separate, easier measurement — the lexicon has no negation handling at all, so
+  "I wouldn't say it was a bad experience" scores one negative.
+- Phone and iPad. Desktop only.
+
+### Verdict against the pre-registered rule
+
+**Mostly no, with one real exception.** For short passages and for function codes the
+embedder does not beat TF-IDF, and a better search box is the honest answer. For
+**long, content-bearing passages early in coding** — which is what CAQDAS thematic
+coding actually is — it is comfortably ahead, and 54% vs 45% recall@5 at 25 coded
+passages is the difference between a useful suggestion row and a distracting one.

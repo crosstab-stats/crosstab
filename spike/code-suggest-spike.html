@@ -1,0 +1,458 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Code suggestion — does an on-device embedder beat no model at all?</title>
+<!--
+  THE QUESTION
+  ============
+  A qualitative researcher has coded some passages. Can CrossTab suggest the code for
+  the next one, and is a small on-device embedding model better at it than plain
+  lexical matching with no model?
+
+  The decision rule, fixed before the run: if the embedder is not comfortably above
+  TF-IDF nearest-neighbour, the honest answer is "build a better search box", because
+  TF-IDF costs no download, no WASM, and no battery.
+
+  WHAT MAKES THIS MEASURABLE RATHER THAN A DEMO
+  ============================================
+  1. THREE codebooks of different shape (scripts/fetch-coding-corpus.mjs), so no single
+     flattering corpus can carry the conclusion. AMI topics are content themes over
+     meeting transcript — the closest public analogue to thematic coding. AMI dialogue
+     acts are FUNCTION labels, which an embedder should find hard. GoEmotions is 28
+     affect codes over short comments.
+
+  2. The realistic framing: "you have coded the first N passages; how good are the
+     suggestions for the next one?" NOT "k exemplars per code". The difference matters —
+     k-per-code invents a balanced codebook nobody has, and it hands the method a
+     complete set of exemplars for rare codes it would not yet have seen.
+
+  3. Prevalence is preserved end to end (the fixture is thinned by stride, not capped
+     per code), so the PRIOR baseline — "always suggest the codes you use most" — is as
+     strong here as it is in real life. On AMI dialogue acts that is 52% Inform. A
+     method that cannot beat it has not earned a download.
+
+  4. Both micro and macro recall. Micro is what a user feels. Macro is per-code average,
+     and it is the one that says whether anything was learnt or whether the frequent
+     codes are carrying the score.
+
+  5. Several seeds, because at N=25 the sample is small and one draw proves nothing.
+-->
+<body style="font:14px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;padding:20px;max-width:1100px">
+<h1 style="font-size:20px;margin:0 0 4px">Code suggestion spike</h1>
+<p style="margin:0 0 16px;color:#555">Does a small on-device embedder suggest better codes than
+TF-IDF with no model at all? Run <code>node scripts/fetch-coding-corpus.mjs</code> first.</p>
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+  <label>Device <select id="device"><option value="wasm">wasm</option><option value="webgpu">webgpu</option></select></label>
+  <label>Models
+    <select id="models">
+      <option value="mini">MiniLM-L6 only (22 MB — fastest)</option>
+      <option value="two">MiniLM-L6 + bge-small</option>
+    </select>
+  </label>
+  <label>Seeds <input id="seeds" type="number" value="3" min="1" max="10" style="width:4em"></label>
+  <label>Test passages <input id="ntest" type="number" value="300" min="50" max="2000" style="width:6em"></label>
+  <button id="run" style="padding:6px 16px;font:inherit">Run</button>
+  <button id="copy" style="padding:6px 16px;font:inherit">Copy report</button>
+</div>
+
+<pre id="caps" style="background:#f5f7f9;padding:10px;border-radius:6px;font-size:12px;white-space:pre-wrap"></pre>
+<pre id="log" style="background:#0f1720;color:#cfe3f5;padding:10px;border-radius:6px;font-size:12px;height:220px;overflow:auto"></pre>
+<div id="results"></div>
+
+<script type="module">
+const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1';
+const $ = (s) => document.querySelector(s);
+const REPORT = [];
+const log = (s) => { const el = $('#log'); el.textContent += s + '\n'; el.scrollTop = el.scrollHeight; REPORT.push(s); };
+const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
+
+$('#copy').addEventListener('click', () => navigator.clipboard.writeText(REPORT.join('\n')));
+
+// ---------------------------------------------------------------- capabilities
+(async () => {
+  const lines = [`UA: ${navigator.userAgent}`];
+  lines.push(`crossOriginIsolated: ${self.crossOriginIsolated}  hardwareConcurrency: ${navigator.hardwareConcurrency}`);
+  lines.push(`WebGPU: ${'gpu' in navigator ? 'present' : 'absent'}   WebNN: ${'ml' in navigator ? 'present' : 'absent'}`);
+  if (navigator.deviceMemory) lines.push(`deviceMemory: ${navigator.deviceMemory} GB`);
+  $('#caps').textContent = lines.join('\n');
+})();
+
+// ---------------------------------------------------------------- the corpus
+let CORPORA = null;
+try {
+  const r = await fetch('coding-corpus.json');
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const d = await r.json();
+  CORPORA = d.corpora;
+  const names = Object.keys(CORPORA);
+  log(`corpus: ${names.map((n) => `${n} ${CORPORA[n].length}`).join(', ')}`);
+} catch (e) {
+  log(`NO CORPUS: ${e.message} — run: node scripts/fetch-coding-corpus.mjs`);
+  $('#run').disabled = true;
+}
+
+// ---------------------------------------------------------------- utilities
+
+/** A seeded PRNG. `Math.random()` would make two runs incomparable, and the whole point
+ *  of several seeds is that the seed is a knob rather than an accident. */
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffled(arr, rnd) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const toks = (s) => (s.toLowerCase().match(/[a-z']{2,}/g) || []);
+
+/** Cosine over two unit-length vectors is a dot product; the pipeline normalises. */
+function dot(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+/**
+ * Codes ranked for one passage, given scored exemplars.
+ *
+ * A code scores as its BEST matching exemplar, not the average of them. A code with
+ * fifteen exemplars covering three different situations should not be punished for the
+ * fourteen that do not match — that is the whole premise of suggestion-by-example, and
+ * centroid scoring quietly turns a multi-faceted code into a blurred one.
+ */
+function rankByBest(scores, exemplarCodes) {
+  const best = new Map();
+  for (let i = 0; i < scores.length; i++) {
+    const c = exemplarCodes[i];
+    const s = scores[i];
+    if (!(best.get(c) >= s)) best.set(c, s);
+  }
+  return [...best.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+}
+
+/** recall@k, micro (plain hit rate) and macro (mean over codes present in the test set). */
+function score(ranked, truth, ks) {
+  const out = {};
+  const byCode = new Map();
+  for (let i = 0; i < truth.length; i++) {
+    const t = truth[i];
+    if (!byCode.has(t)) byCode.set(t, []);
+    byCode.get(t).push(ranked[i]);
+  }
+  for (const k of ks) {
+    let hit = 0;
+    for (let i = 0; i < truth.length; i++) if (ranked[i].slice(0, k).includes(truth[i])) hit++;
+    let macro = 0;
+    for (const [code, rs] of byCode) {
+      macro += rs.filter((r) => r.slice(0, k).includes(code)).length / rs.length;
+    }
+    out[`micro@${k}`] = hit / truth.length;
+    out[`macro@${k}`] = macro / byCode.size;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the methods
+
+/** Rank every code by how often it appears in what has been coded so far. The baseline
+ *  a skewed codebook makes genuinely hard to beat. */
+function priorRanker(coded) {
+  const n = new Map();
+  for (const r of coded) n.set(r.code, (n.get(r.code) || 0) + 1);
+  const order = [...n.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  return () => order;
+}
+
+/** TF-IDF nearest neighbour over the coded passages. No model, no download. */
+function tfidfRanker(coded) {
+  const df = new Map();
+  const vecs = coded.map((r) => {
+    const tf = new Map();
+    for (const t of toks(r.text)) tf.set(t, (tf.get(t) || 0) + 1);
+    for (const t of tf.keys()) df.set(t, (df.get(t) || 0) + 1);
+    return tf;
+  });
+  const N = coded.length;
+  const weigh = (tf) => {
+    const v = new Map();
+    let norm = 0;
+    for (const [t, f] of tf) {
+      const idf = Math.log((N + 1) / ((df.get(t) || 0) + 1)) + 1;
+      const w = (1 + Math.log(f)) * idf;
+      v.set(t, w);
+      norm += w * w;
+    }
+    norm = Math.sqrt(norm) || 1;
+    for (const [t, w] of v) v.set(t, w / norm);
+    return v;
+  };
+  const E = vecs.map(weigh);
+  const codes = coded.map((r) => r.code);
+  return (text) => {
+    const q = weigh(new Map((() => {
+      const tf = new Map();
+      for (const t of toks(text)) tf.set(t, (tf.get(t) || 0) + 1);
+      return tf;
+    })()));
+    const scores = E.map((e) => {
+      let s = 0;
+      // Iterate the SHORTER side: a 170-word AMI topic against a 9-word utterance is a
+      // 20x difference, and walking the wrong one dominated the first run's time.
+      const [a, b] = q.size < e.size ? [q, e] : [e, q];
+      for (const [t, w] of a) { const o = b.get(t); if (o) s += w * o; }
+      return s;
+    });
+    return rankByBest(scores, codes);
+  };
+}
+
+/** Embedding nearest neighbour. Same ranking rule; only the vectors differ. */
+function embedRanker(codedVecs, codes) {
+  return (vec) => rankByBest(codedVecs.map((e) => dot(e, vec)), codes);
+}
+
+/**
+ * Reciprocal rank fusion of two rankers.
+ *
+ * Added after the first run, which made it necessary: on two of the three codebooks the
+ * PRIOR beat both content methods at @1 and both content methods beat the prior at @5.
+ * Those are different signals being right about different things, and comparing them
+ * one at a time quietly assumes a system has to pick one. The obvious system uses both.
+ *
+ * RRF rather than a weighted score, because the two rankings are not on a common scale —
+ * a cosine and a frequency count have no exchange rate — and inventing one would have
+ * been a hyperparameter tuned on the same data it is evaluated on. k=60 is the
+ * conventional constant and was not tuned here.
+ */
+function fuse(rankA, rankB, k = 60) {
+  return (input) => {
+    const a = rankA(input.a);
+    const b = rankB(input.b);
+    const s = new Map();
+    a.forEach((c, i) => s.set(c, (s.get(c) || 0) + 1 / (k + i + 1)));
+    b.forEach((c, i) => s.set(c, (s.get(c) || 0) + 1 / (k + i + 1)));
+    return [...s.entries()].sort((x, y) => y[1] - x[1]).map(([c]) => c);
+  };
+}
+
+// ---------------------------------------------------------------- transformers
+
+let TF = null;
+async function transformers() {
+  if (!TF) {
+    const t0 = performance.now();
+    TF = await import(/* @vite-ignore */ TRANSFORMERS);
+    TF.env.allowLocalModels = false;
+    // Inference goes to a worker. Without this ONNX runs on the calling thread and the
+    // tab is frozen for the whole run -- the first attempt wedged the page for minutes
+    // and could not even be polled for progress. It is also what the app would have to
+    // do anyway: core/transcribe.js already keeps Whisper in a worker pool for exactly
+    // this reason.
+    TF.env.backends.onnx.wasm.proxy = true;
+    log(`transformers.js loaded in ${ms(performance.now() - t0)}`);
+  }
+  return TF;
+}
+
+const MODELS = {
+  mini: { id: 'Xenova/all-MiniLM-L6-v2', mb: 22, pool: 'mean', prefix: '' },
+  bge: { id: 'Xenova/bge-small-en-v1.5', mb: 32, pool: 'cls', prefix: '' },
+};
+
+async function embedder(key, device) {
+  const m = MODELS[key];
+  const t = await transformers();
+  const t0 = performance.now();
+  let last = -1;
+  const pipe = await t.pipeline('feature-extraction', m.id, {
+    device,
+    dtype: 'q8',
+    progress_callback: (p) => {
+      if (p.status !== 'progress' || !p.total) return;
+      const n = Math.round((100 * p.loaded) / p.total);
+      if (n >= last + 25) { last = n; log(`  ${m.id}: ${n}%`); }
+    },
+  });
+  log(`${m.id} loaded in ${ms(performance.now() - t0)}`);
+  return async (texts) => {
+    const out = await pipe(texts, { pooling: m.pool === 'cls' ? 'cls' : 'mean', normalize: true });
+    const [n, d] = out.dims;
+    const flat = out.data;
+    const vecs = [];
+    for (let i = 0; i < n; i++) vecs.push(flat.slice(i * d, (i + 1) * d));
+    return vecs;
+  };
+}
+
+/** Embed in batches so a 6,000-passage corpus does not build one enormous tensor. */
+async function embedAll(embed, texts, label) {
+  const out = [];
+  const BATCH = 32;
+  const t0 = performance.now();
+  for (let i = 0; i < texts.length; i += BATCH) {
+    out.push(...await embed(texts.slice(i, i + BATCH)));
+    if (i % 640 === 0 && i) log(`  ${label}: ${i}/${texts.length}`);
+    // Hand the event loop back between batches, so the log paints and the page answers
+    // while a long corpus is still going.
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  log(`  ${label}: ${texts.length} embedded in ${ms(performance.now() - t0)} (${((performance.now() - t0) / texts.length).toFixed(1)} ms each)`);
+  return out;
+}
+
+// ---------------------------------------------------------------- the run
+
+const CODED_N = [25, 50, 100, 250, 500];
+const KS = [1, 3, 5];
+
+async function run() {
+  $('#run').disabled = true;
+  $('#results').innerHTML = '';
+  REPORT.length = 0;
+  const device = $('#device').value;
+  const seeds = Number($('#seeds').value);
+  const nTest = Number($('#ntest').value);
+  const modelKeys = $('#models').value === 'two' ? ['mini', 'bge'] : ['mini'];
+
+  REPORT.push('CrossTab code-suggestion spike');
+  REPORT.push(`device=${device} seeds=${seeds} test=${nTest} models=${modelKeys.join('+')}`);
+  REPORT.push(...$('#caps').textContent.split('\n').map((l) => `  ${l}`));
+  REPORT.push('');
+
+  const embeds = {};
+  for (const k of modelKeys) embeds[k] = await embedder(k, device);
+
+  for (const [corpusName, rows] of Object.entries(CORPORA)) {
+    log(`\n=== ${corpusName} (${rows.length} passages) ===`);
+    const codes = new Set(rows.map((r) => r.code));
+
+    // The splits, decided BEFORE anything is embedded.
+    //
+    // Embedding the whole corpus was the first version and most of it was waste: a seed
+    // uses `nTest` test passages and at most max(CODED_N) coded ones, so three seeds
+    // touch maybe a third of a 6,000-row corpus. The run now embeds what it reads.
+    const splits = [];
+    for (let seed = 1; seed <= seeds; seed++) {
+      const o = shuffled(rows.map((_, i) => i), rng(seed * 7919));
+      splits.push({ testIdx: o.slice(0, nTest), poolIdx: o.slice(nTest) });
+    }
+    const needed = new Set();
+    for (const sp of splits) {
+      for (const i of sp.testIdx) needed.add(i);
+      for (const i of sp.poolIdx.slice(0, Math.max(...CODED_N))) needed.add(i);
+    }
+    const order = [...needed];
+    log(`  embedding ${order.length} of ${rows.length} passages (the rest are never read)`);
+
+    // Embedded once and shared across every seed and every N: a vector does not depend
+    // on which split the passage landed in.
+    const vecsByModel = {};
+    for (const k of modelKeys) {
+      const vs = await embedAll(embeds[k], order.map((i) => rows[i].text), `${corpusName}/${k}`);
+      const m = new Map();
+      order.forEach((idx, j) => m.set(idx, vs[j]));
+      vecsByModel[k] = m;
+    }
+
+    const acc = new Map(); // "method|N" -> array of score objects
+    const times = new Map();
+    for (let seed = 1; seed <= seeds; seed++) {
+      const { testIdx, poolIdx } = splits[seed - 1];
+      const truth = testIdx.map((i) => rows[i].code);
+
+      for (const N of CODED_N) {
+        if (N > poolIdx.length) continue;
+        const codedIdx = poolIdx.slice(0, N);
+        const coded = codedIdx.map((i) => rows[i]);
+
+        const methods = {
+          prior: { rank: priorRanker(coded), input: () => null },
+          tfidf: { rank: tfidfRanker(coded), input: (i) => rows[i].text },
+        };
+        const priorRank = methods.prior.rank;
+        for (const k of modelKeys) {
+          const er = embedRanker(codedIdx.map((i) => vecsByModel[k].get(i)), coded.map((r) => r.code));
+          methods[k] = { rank: er, input: (i) => vecsByModel[k].get(i) };
+          methods[`${k}+prior`] = {
+            rank: fuse(er, priorRank),
+            input: (i) => ({ a: vecsByModel[k].get(i), b: null }),
+          };
+        }
+        methods['tfidf+prior'] = {
+          rank: fuse(methods.tfidf.rank, priorRank),
+          input: (i) => ({ a: rows[i].text, b: null }),
+        };
+
+        for (const [name, m] of Object.entries(methods)) {
+          const t0 = performance.now();
+          const ranked = testIdx.map((i) => m.rank(m.input(i)));
+          const dt = (performance.now() - t0) / testIdx.length;
+          const key = `${name}|${N}`;
+          if (!acc.has(key)) { acc.set(key, []); times.set(key, []); }
+          acc.get(key).push(score(ranked, truth, KS));
+          times.get(key).push(dt);
+        }
+      }
+      log(`  seed ${seed} done`);
+    }
+
+    // A random floor, computed rather than guessed: with C codes a uniform guess hits
+    // @k with probability k/C.
+    const C = codes.size;
+    renderTable(corpusName, C, rows.length, acc, times, modelKeys);
+  }
+
+  $('#run').disabled = false;
+  log('\ndone');
+}
+
+function mean(xs) { return xs.reduce((a, b) => a + b, 0) / xs.length; }
+
+function renderTable(corpusName, C, nRows, acc, times, modelKeys) {
+  const names = ['prior', 'tfidf', 'tfidf+prior', ...modelKeys.flatMap((k) => [k, `${k}+prior`])];
+  const h = document.createElement('div');
+  h.innerHTML = `<h2 style="font-size:16px;margin:18px 0 4px">${corpusName}</h2>
+    <p style="margin:0 0 6px;color:#555;font-size:13px">${nRows} passages, ${C} codes.
+    Random floor: @1 ${(100 / C).toFixed(1)}%, @3 ${(300 / C).toFixed(1)}%, @5 ${(500 / C).toFixed(1)}%.</p>`;
+  const t = document.createElement('table');
+  t.style.cssText = 'border-collapse:collapse;font-size:13px;width:100%';
+  t.innerHTML = '<thead><tr>' + ['coded', 'method', 'micro@1', 'micro@3', 'micro@5', 'macro@1', 'macro@5', 'ms/suggestion']
+    .map((x) => `<th style="text-align:left;border-bottom:1px solid #ccc;padding:3px 8px">${x}</th>`).join('') + '</tr></thead>';
+  const tb = document.createElement('tbody');
+  REPORT.push('');
+  REPORT.push(`--- ${corpusName}: ${nRows} passages, ${C} codes (random @1 ${(100 / C).toFixed(1)}%) ---`);
+  REPORT.push('coded  method   micro@1  micro@3  micro@5  macro@1  macro@5  ms');
+  for (const N of CODED_N) {
+    for (const name of names) {
+      const key = `${name}|${N}`;
+      const runs = acc.get(key);
+      if (!runs) continue;
+      const g = (f) => (100 * mean(runs.map((r) => r[f]))).toFixed(1);
+      const tm = mean(times.get(key)).toFixed(2);
+      const tr = document.createElement('tr');
+      const cells = [N, name, g('micro@1') + '%', g('micro@3') + '%', g('micro@5') + '%',
+        g('macro@1') + '%', g('macro@5') + '%', tm];
+      tr.innerHTML = cells.map((c, i) => `<td style="padding:3px 8px;border-bottom:1px solid #eee;${i > 1 ? 'text-align:right;font-variant-numeric:tabular-nums' : ''}">${c}</td>`).join('');
+      tb.append(tr);
+      REPORT.push(`${String(N).padStart(5)}  ${name.padEnd(8)} ${g('micro@1').padStart(7)}  ${g('micro@3').padStart(7)}  ${g('micro@5').padStart(7)}  ${g('macro@1').padStart(7)}  ${g('macro@5').padStart(7)}  ${tm}`);
+    }
+  }
+  t.append(tb);
+  h.append(t);
+  $('#results').append(h);
+}
+
+$('#run').addEventListener('click', () => run().catch((e) => { log(`FAILED: ${e.stack || e.message}`); $('#run').disabled = false; }));
+</script>
+</body>
