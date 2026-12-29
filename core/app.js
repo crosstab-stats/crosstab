@@ -62,6 +62,7 @@ import { debug, isDebug, setDebug, saveLog, installErrorCapture } from './debug.
 import {
   currentScreenMode, initScreenMode, onScreenModeChange, showAutoNote, toggleScreenMode,
 } from './screen-mode.js';
+import { mountSidebarResizer } from './sidebar-resize.js';
 import { ProjectStore } from './project-store.js';
 import { ProjectSync, PROJECT_CHANGED } from './project-sync.js';
 import { renderProjectList } from './project-list.js';
@@ -1257,6 +1258,10 @@ export async function boot(mounts) {
     });
     // Where the sidebar lives depends on the layout, and it moves on every toggle.
     const shellDeps = { sidebar: mounts.sidebar, main: mounts.sidebar?.parentElement, tabs: workspaceTabs };
+    // Before arrangeShell, so the handle is already a sibling in <main> when the sidebar
+    // is re-parented out of it — arrangeShell puts the sidebar back as main.firstChild,
+    // which lands it ahead of a handle sitting there, and the grip does not travel.
+    mountSidebarResizer(mounts.sidebar);
     arrangeShell(screen.mode, shellDeps);
     bus.on(CoreEvents.SCREEN_MODE_CHANGED, () => arrangeShell(currentScreenMode(), shellDeps));
   }

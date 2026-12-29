@@ -197,10 +197,34 @@
 
       /* --- main layout --- */
       main { flex: 1; display: flex; min-height: 0; }
+      /* The width is a preference, not a constant (core/sidebar-resize.js) — a dataset
+         name is whatever the user called it, and 240px clipped plenty of them. The
+         fallback in the var() is the measured default, kept here so the layout is right
+         before any script runs. The border moved to the handle beside it, which is the
+         element that now draws this edge. */
       .sidebar {
-        width: 240px; flex: 0 0 240px; background: var(--panel);
-        border-right: 1px solid var(--line); overflow-y: auto; padding: 12px;
+        width: var(--ct-sidebar-w, 240px); flex: 0 0 var(--ct-sidebar-w, 240px);
+        background: var(--panel); overflow-y: auto; padding: 12px;
       }
+      /* The drag handle on that edge. 7px wide and full height: the owner suggested a 2px
+         bar, and 2px is right for what it DRAWS and miserable to hit, so the target is
+         wider than the line — the same split the grid's `.colgrip` makes.
+         `touch-action: none` or a drag scrolls the sidebar instead of sizing it. */
+      .shell__grip {
+        flex: 0 0 7px; position: relative; background: var(--panel);
+        border-right: 1px solid var(--line);
+        cursor: col-resize; touch-action: none; user-select: none;
+      }
+      .shell__grip::after {
+        content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px;
+        background: var(--ct-accent); opacity: 0; transition: opacity .12s;
+      }
+      .shell__grip:hover::after, .shell__grip:active::after { opacity: 1; }
+      /* Focus has to be visible on a 7px element, and the global 2px outline with a 2px
+         offset would be wider than the thing it rings. The bar IS the indicator: full
+         width, no gap, so a keyboard user can see what ←/→ is about to move. */
+      .shell__grip:focus-visible { outline: none; }
+      .shell__grip:focus-visible::after { left: 0; width: 100%; opacity: 1; }
       /* sidebar = project manager: active project + its datasets, other projects,
          building blocks */
       .proj__head { display: flex; align-items: center; gap: 4px; margin: 0 0 10px; }
@@ -1576,6 +1600,12 @@
       [data-screen="small"] .shell__projectpane > .sidebar {
         width: auto; flex: 1; border-right: 0; min-width: 0;
       }
+      /* The handle goes with it. Not a control being removed on a small screen — the
+         sidebar is a full-width tab here, so there is no second column to take width
+         from and nothing the drag could mean. It stays in <main> while the sidebar is
+         re-parented into the tab, which is the other reason it must not paint: a lone
+         7px stripe down the left of the workspace. */
+      [data-screen="small"] .shell__grip { display: none; }
 
       /* The data grid keeps two-dimensional scrolling, deliberately: WCAG 1.4.10 exempts
          content that needs a 2-D layout for its meaning, and a data table is the example

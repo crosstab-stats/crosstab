@@ -239,6 +239,22 @@ marked 🔢 and deserve the closest look: **SCED**, **Plots**, **Aggregate**,
       Expect: the dataset arrives **with its variable metadata** — labels, value labels
       and missing codes, not just the numbers.
 
+- [ ] **Resizing the sidebar**
+      Recipe: open a project whose dataset names are long enough to ellipsise. Drag the
+      handle on the sidebar's right edge; then **double-click** it; then Tab to it and
+      press ←, →, Home, End and Enter. Reload.
+      Expect: the drag resizes live and the width survives the reload. Double-click and
+      Enter both *fit* — every name readable, no ellipsis. Home is the narrowest the
+      app allows and the names are still names, not bare icons. The handle shows a
+      visible bar when focused. Nothing in here may appear only on hover.
+
+- [ ] **Sidebar width does not follow it into the Project tab**
+      Recipe: resize the sidebar wide, then **Edit ▸ ☐ Small screen mode** and open the
+      **Project** tab.
+      Expect: the sidebar fills the pane, the drag handle is gone, and turning the mode
+      back off restores the width you set. A sidebar still stuck at its desktop width
+      inside the tab means the width reached it as an inline style.
+
 ## 3. Settings — including the "two places must agree" cases
 
 The screen is **Edit ▸ Settings…**. Each row either edits in place, routes you to the
