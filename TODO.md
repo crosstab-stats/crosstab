@@ -120,9 +120,44 @@ bottom; they are the project's memory and are not summarised away.
         short (cap at 5, enforced), but it wants measuring against the held-out
         questions in `spike/real-questions-labels.json` before and after. If it does
         dilute, the fix is to score rather than filter, which is a bigger change.
-      - **Rendered where on the card?** Proposal: a short list under the title, headed
-        something like *People come here asking* — recognition aid, not navigation, so
-        not links.
+      ### Rendering (settled 2026-12-29)
+
+      **At the FOOT of the card, immediately above See also**, headed *Common questions
+      this addresses*. The owner's placement, and reading `renderTopic` settles it
+      against my first proposal of putting it under the title:
+
+      - The card already carries up to **two** blocks before any prose — the unmet-needs
+        affordance and, on a plugin's entry page, "Adds N items to the menus". A third
+        preamble would push the body, which is the actual answer, a long way down on
+        every visit, to serve only the reader who arrived unsure.
+      - Questions and See also form one closing zone that reads in the right order:
+        *here is what this page covers* → *here is where to go if it is not what you
+        wanted*.
+      - "Addresses" is a **coverage claim**, and a coverage claim reads as a summary.
+
+      Slots into the async body block in `renderTopic`, after `authorNotes` and before
+      `seeAlsoBlock`; `<h3 class="howto__group">` to match the two headings already
+      there.
+
+      **Not links.** The heading claims *this page* answers them; linking away
+      contradicts the claim. The exception is a routing topic like `task-choose-a-test`
+      whose body IS links — that is also the case the honesty test's seeAlso allowance
+      exists for.
+
+      **Absent means absent** — no section at all when a topic declares none. Note this
+      is the OPPOSITE of the [[#240]] suggestion block, deliberately: that one reserves
+      its height because it is a control surface the eye returns to and a moving
+      codebook is the bug. A help card is static prose read top to bottom, so there is
+      no muscle memory to protect and nothing to reserve.
+
+      **And the recognition case is better served elsewhere.** The reason to want
+      questions at the TOP is a reader arriving from search who wants "yes, this is the
+      page". Showing the whole list is a blunt way to answer that; showing **the question
+      that matched** in the search result row is a precise one, and it answers them
+      before they click rather than after. Precedent exists — the plugin picker does
+      exactly this with `ctp__hit` ("adds: Crosstabs · Chi-square", #183: *name the
+      analysis that answered the search, right next to the box that enables it*).
+      `indexRow` in `howto-ui.js` is where it would go.
       - **Adoption is incremental**: 92 topics, optional field, absent means none. Worth
         doing the dozen most-searched first and seeing whether readers' queries start
         landing, rather than authoring 300 questions on spec.
