@@ -54,6 +54,10 @@ export const manifest = {
       keywords: ['caqdas', 'qualitative', 'coding', 'codes', 'passages', 'transcripts', 'nvivo', 'atlas', 'workspace', 'segments', 'media'],
       needs: ['builtin-caqdas'],
       seeAlso: ['agreement-codings', 'import-data', 'caqdas-transcribe'],
+      questions: [
+        'How do I tag passages of text with codes?',
+        'Where is the qualitative coding tab?',
+      ],
     },
     {
       id: 'caqdas-transcribe',
@@ -64,6 +68,10 @@ export const manifest = {
         'range', 'otter', 'rev', 'trint'],
       needs: ['builtin-caqdas'],
       seeAlso: ['caqdas-coding', 'import-data'],
+      questions: [
+        'Can I transcribe interviews without uploading them?',
+        'How do I turn a recording into text on this device?',
+      ],
     },
   ],
   imports: [

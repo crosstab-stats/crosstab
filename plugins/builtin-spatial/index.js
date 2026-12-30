@@ -81,6 +81,10 @@ export const manifest = {
       keywords: ['moran', 'spatial autocorrelation', 'geary', 'clustering', 'neighbours', 'neighbors', 'coordinates', 'geography', 'spatial', 'lisa', 'local moran', 'hot spot', 'cold spot', 'cluster map'],
       needs: ['builtin-spatial'],
       seeAlso: ['spatial-lag', 'spatial-choropleth', 'inequality-segregation'],
+      questions: [
+        'Are nearby places alike?',
+        'Is this value clustered geographically or scattered?',
+      ],
     },
     {
       id: 'spatial-lag',
@@ -89,6 +93,10 @@ export const manifest = {
       keywords: ['spatial lag', 'spatial regression', 'neighbours', 'spillover', 'autocorrelation', 'coordinates', 'geography'],
       needs: ['builtin-spatial'],
       seeAlso: ['spatial-autocorrelation', 'regression-linear'],
+      questions: [
+        'Does a place\'s outcome depend on its neighbours?',
+        'How do I run a regression with a spatial lag?',
+      ],
     },
     {
       id: 'spatial-choropleth',
@@ -97,6 +105,10 @@ export const manifest = {
       keywords: ['choropleth', 'map', 'geojson', 'boundary', 'shade', 'region', 'geocode', 'assign regions', 'thematic map'],
       needs: ['builtin-spatial'],
       seeAlso: ['spatial-autocorrelation', 'import-data'],
+      questions: [
+        'How do I shade a map by a value?',
+        'What do I need to draw regions on a map?',
+      ],
     },
   ],
   rPackages: ['sf', 'spdep', 'spatialreg', 'svglite'],

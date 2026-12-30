@@ -81,7 +81,8 @@ function topicsWithQuestions() {
       const owner = [...src.slice(0, m.index).matchAll(/\bid:\s*'([\w-]+)'/g)].pop();
       if (!owner) continue;
       const id = owner[1];
-      const questions = [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]);
+      const questions = [...m[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)]
+        .map((x) => x[1].replace(/\\(['\\])/g, '$1'));
       if (questions.length) {
         push({ id, title: byId.get(id)?.title ?? id, questions }, pluginBodies[id] ?? '', []);
       }
@@ -101,9 +102,24 @@ const STOP = new Set(('a an the i my me and or but is are was were do does did o
   + ' can could should would will not no nor you your they them their there here out up about'
   + ' have has had get got go going one two three some any all each other into').split(/\s+/));
 
-const words = (s) => (String(s).toLowerCase().match(/[a-z][a-z-]*/g) || []).filter((w) => !STOP.has(w) && w.length > 2);
-/** Crude singular/plural fold, so "groups" matches "group". */
-const stem = (w) => w.replace(/(ies)$/, 'y').replace(/(es|s)$/, '');
+// Hyphens SPLIT. Prose spells the same name three ways -- Shapiro-Wilk,
+// Shapiro–Wilk, Shapiro Wilk -- and treating the hyphenated form as one token
+// made a question fail against a body that says exactly the same thing with an
+// en-dash. That is a tokeniser artefact masquerading as a dishonest question.
+const words = (s) => (String(s).toLowerCase().match(/[a-z]+/g) || [])
+  .filter((w) => !STOP.has(w) && w.length > 2);
+/**
+ * Crude singular/plural fold, so "groups" matches "group".
+ *
+ * Strips ONE trailing `s`, not `es`: the greedy version turned "places" into "plac" and
+ * "maximises" into "maximis" while the singular on the page stayed whole, so a question
+ * using the same word in the other number read as unanswered. Three false failures
+ * before the rule was wrong rather than the questions. Length-guarded so "yes" is not
+ * folded to "ye".
+ */
+const stem = (w) => (w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y`
+  : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1)
+    : w);
 
 // --- the field itself ----------------------------------------------------------
 

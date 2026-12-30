@@ -56,6 +56,10 @@ export const manifest = {
       keywords: ['mann whitney', 'mannwhitney', 'u test', 'rank', 'nonparametric', 'two groups', 'distribution free', 'ordinal'],
       needs: ['builtin-nonparametric'],
       seeAlso: ['compare-independent', 'nonparametric-kruskal', 'regression-assumptions'],
+      questions: [
+        'Two groups, but the data is not normal — what do I run?',
+        'What is the rank-based version of the independent-samples t-test?',
+      ],
     },
     {
       id: 'nonparametric-wilcoxon',
@@ -64,6 +68,10 @@ export const manifest = {
       keywords: ['wilcoxon', 'signed rank', 'paired', 'nonparametric', 'before after', 'same subjects', 'rank'],
       needs: ['builtin-nonparametric'],
       seeAlso: ['compare-paired', 'nonparametric-mannwhitney'],
+      questions: [
+        'Paired measures that are not normal — what do I run?',
+        'What is the rank-based version of the paired t-test?',
+      ],
     },
     {
       id: 'nonparametric-kruskal',
@@ -72,6 +80,10 @@ export const manifest = {
       keywords: ['kruskal', 'wallis', 'k groups', 'nonparametric', 'rank', 'anova alternative', 'three groups', 'ordinal'],
       needs: ['builtin-nonparametric'],
       seeAlso: ['compare-oneway', 'nonparametric-mannwhitney'],
+      questions: [
+        'Three or more groups without assuming normality — what do I run?',
+        'What is the rank-based version of one-way ANOVA?',
+      ],
     },
   ],
   rPackages: [],

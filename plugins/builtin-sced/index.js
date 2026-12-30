@@ -104,6 +104,10 @@ export const manifest = {
       keywords: ['single case', 'sced', 'nap', 'pnd', 'tau-u', 'ird', 'non-overlap', 'baseline', 'intervention', 'phase', 'aba'],
       needs: ['builtin-sced'],
       seeAlso: ['sced-graph', 'sced-graph-series'],
+      questions: [
+        'How do I get an effect size for a single-case design?',
+        'How much does the intervention phase overlap the baseline?',
+      ],
     },
     {
       id: 'sced-graph',
@@ -112,6 +116,10 @@ export const manifest = {
       keywords: ['multiple baseline', 'graph', 'chart', 'single case', 'phase', 'panels', 'sced', 'visual analysis'],
       needs: ['builtin-sced'],
       seeAlso: ['sced-indices', 'sced-graph-series'],
+      questions: [
+        'How do I draw a multiple-baseline graph?',
+        'How do I mark the phase change on the chart?',
+      ],
     },
     {
       id: 'sced-graph-series',
@@ -120,6 +128,9 @@ export const manifest = {
       keywords: ['multiple measures', 'long format', 'several behaviours', 'markers', 'multiple baseline', 'sced', 'graph'],
       needs: ['builtin-sced'],
       seeAlso: ['sced-graph', 'sced-indices'],
+      questions: [
+        'Can I draw several measures in one panel?',
+      ],
     },
   ],
   menu: [

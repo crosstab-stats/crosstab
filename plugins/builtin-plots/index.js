@@ -66,6 +66,10 @@ export const manifest = {
       keywords: ['chart', 'graph', 'plot', 'which', 'choose', 'picture', 'visualise', 'visualize', 'measurement', 'nominal', 'scale'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-histogram', 'plots-bar', 'plots-scatter'],
+      questions: [
+        'Which chart fits the variable I have?',
+        'What is the commonest charting mistake?',
+      ],
     },
     {
       id: 'plots-histogram',
@@ -74,6 +78,11 @@ export const manifest = {
       keywords: ['histogram', 'distribution', 'bins', 'shape', 'spread', 'skew', 'continuous'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-choosing', 'plots-line'],
+      questions: [
+        'What shape is this variable?',
+        'Where do the values pile up?',
+        'Is my variable spread out or bunched?',
+      ],
     },
     {
       id: 'plots-bar',
@@ -82,6 +91,10 @@ export const manifest = {
       keywords: ['bar', 'barchart', 'category', 'categorical', 'count', 'percent', 'nominal'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-choosing', 'plots-pie', 'plots-error-bars'],
+      questions: [
+        'How many cases fall in each category?',
+        'I want one bar per category — which chart?',
+      ],
     },
     {
       id: 'plots-line',
@@ -90,6 +103,10 @@ export const manifest = {
       keywords: ['line', 'linechart', 'distribution', 'continuous', 'percent', 'count'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-histogram', 'plots-trends'],
+      questions: [
+        'My variable has too many values for a histogram — what then?',
+        'Can I draw a distribution as a line?',
+      ],
     },
     {
       id: 'plots-scatter',
@@ -98,6 +115,10 @@ export const manifest = {
       keywords: ['scatter', 'scatterplot', 'xy', 'relationship', 'two variables', 'correlation', 'linear'],
       needs: ['builtin-plots'],
       seeAlso: ['correlation-bivariate', 'plots-choosing'],
+      questions: [
+        'What should I draw before correlating two variables?',
+        'How do I plot one point per case?',
+      ],
     },
     {
       id: 'plots-trends',
@@ -106,6 +127,10 @@ export const manifest = {
       keywords: ['trend', 'trends', 'time', 'year', 'over time', 'series', 'stacked', 'percent', 'group', 'change'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-line', 'plots-choosing'],
+      questions: [
+        'Has this changed over time?',
+        'Can I split a trend by group?',
+      ],
     },
     {
       id: 'plots-boxplot',
@@ -114,6 +139,11 @@ export const manifest = {
       keywords: ['boxplot', 'box', 'whisker', 'quartile', 'median', 'outlier', 'by group', 'spread'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-violin', 'plots-dotplot', 'plots-choosing'],
+      questions: [
+        'How do I compare several distributions at once?',
+        'Where are my outliers?',
+        'How do I show medians and quartiles by group?',
+      ],
     },
     {
       id: 'plots-pie',
@@ -122,6 +152,10 @@ export const manifest = {
       keywords: ['pie', 'piechart', 'share', 'proportion', 'composition', 'categorical'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-bar', 'plots-choosing'],
+      questions: [
+        'How do I show shares of a whole?',
+        'One slice per category — which chart?',
+      ],
     },
     {
       id: 'plots-error-bars',
@@ -130,6 +164,10 @@ export const manifest = {
       keywords: ['error bars', 'errorbars', 'mean', 'group means', 'uncertainty', 'confidence', 'comparison'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-bar', 'plots-dotplot', 'plots-choosing'],
+      questions: [
+        'How do I show group means with uncertainty?',
+        'Why is this different from a plain bar chart?',
+      ],
     },
     {
       id: 'plots-violin',
@@ -138,6 +176,10 @@ export const manifest = {
       keywords: ['violin', 'density', 'distribution', 'shape', 'superplot', 'replicate', 'experiment', 'by group'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-dotplot', 'plots-boxplot'],
+      questions: [
+        'How do I show the full shape per group, not just the summary?',
+        'What does a boxplot summarise away?',
+      ],
     },
     {
       id: 'plots-dotplot',
@@ -146,6 +188,10 @@ export const manifest = {
       keywords: ['dot plot', 'dotplot', 'column scatter', 'points', 'raw data', 'superplot', 'replicate', 'small n'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-violin', 'plots-error-bars'],
+      questions: [
+        'My sample is small — which figure is most honest?',
+        'How do I draw every observation as a point?',
+      ],
     },
     {
       id: 'plots-before-after',
@@ -154,6 +200,10 @@ export const manifest = {
       keywords: ['before after', 'paired', 'pre post', 'repeated', 'same subject', 'change', 'slope', 'spaghetti'],
       needs: ['builtin-plots'],
       seeAlso: ['plots-dotplot', 'plots-choosing'],
+      questions: [
+        'How do I draw each subject\'s own change?',
+        'Did everyone move a little or a few move a lot?',
+      ],
     },
   ],
   menu: [

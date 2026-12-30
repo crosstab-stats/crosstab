@@ -55,6 +55,10 @@ export const manifest = {
       keywords: ['bootstrap', 'resample', 'mean', 'confidence interval', 'percentile', 'standard error', 'reps', 'simulation'],
       needs: ['builtin-bootstrap'],
       seeAlso: ['bootstrap-statistic', 'bootstrap-permutation', 'descriptives-explore'],
+      questions: [
+        'How do I get uncertainty without relying on a formula?',
+        'How do I resample the data itself?',
+      ],
     },
     {
       id: 'bootstrap-statistic',
@@ -63,6 +67,10 @@ export const manifest = {
       keywords: ['bootstrap', 'median', 'sd', 'variance', 'iqr', 'trimmed', 'statistic', 'confidence interval', 'resample'],
       needs: ['builtin-bootstrap'],
       seeAlso: ['bootstrap-mean', 'bootstrap-correlation'],
+      questions: [
+        'Can I bootstrap something other than the mean?',
+        'How do I resample a statistic of my choice?',
+      ],
     },
     {
       id: 'bootstrap-correlation',
@@ -71,6 +79,9 @@ export const manifest = {
       keywords: ['bootstrap', 'correlation', 'confidence interval', 'resample', 'r'],
       needs: ['builtin-bootstrap'],
       seeAlso: ['correlation-bivariate', 'bootstrap-statistic'],
+      questions: [
+        'How do I get a resampled interval for a correlation?',
+      ],
     },
     {
       id: 'bootstrap-permutation',
@@ -79,6 +90,10 @@ export const manifest = {
       keywords: ['permutation', 'randomisation', 'randomization', 'exact', 'shuffle', 'two groups', 'nonparametric', 'resample'],
       needs: ['builtin-bootstrap'],
       seeAlso: ['compare-independent', 'nonparametric-mannwhitney', 'bootstrap-mean'],
+      questions: [
+        'How do I test a group difference by shuffling the labels?',
+        'What does a permutation test actually do?',
+      ],
     },
     {
       id: 'bootstrap-power',
@@ -87,6 +102,10 @@ export const manifest = {
       keywords: ['power', 'simulation', 'sample size', 'effect size', 'planning', 'ttest', 'design', 'n'],
       needs: ['builtin-bootstrap'],
       seeAlso: ['compare-independent', 'bootstrap-permutation'],
+      questions: [
+        'How often would a study of this size detect the effect?',
+        'How do I estimate power by simulating it?',
+      ],
     },
   ],
   rPackages: ['boot'],

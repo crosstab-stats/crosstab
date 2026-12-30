@@ -38,6 +38,9 @@ export const manifest = {
       keywords: ['r script', 'syntax', 'export', 'reproducible', 'code', 'history', 'pipeline'],
       needs: ['builtin-syntax-export'],
       seeAlso: ['export-rdata', 'history-and-undo', 'syntax-basics'],
+      questions: [
+        'How do I get my data-preparation steps as R code?',
+      ],
     },
   ],
   rPackages: [],

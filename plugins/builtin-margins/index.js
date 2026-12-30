@@ -70,6 +70,10 @@ export const manifest = {
       keywords: ['marginal effects', 'ame', 'mem', 'average', 'probability', 'delta method', 'interpret', 'natural metric', 'logistic', 'probit'],
       needs: ['builtin-margins'],
       seeAlso: ['logistic-binary', 'count-poisson'],
+      questions: [
+        'My logistic coefficient is a log-odds — what does it mean in probability?',
+        'How do I put the answer back on the scale I asked in?',
+      ],
     },
   ],
   rPackages: [],

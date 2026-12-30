@@ -136,6 +136,10 @@ export const manifest = {
       keywords: ['network', 'sna', 'social network', 'edge list', 'centrality', 'density', 'components', 'clustering', 'graph', 'ties', 'directed'],
       needs: ['builtin-sna'],
       seeAlso: ['cluster-kmeans'],
+      questions: [
+        'I have an edge list of ties — what can I do with it?',
+        'How do I analyse a network of actors?',
+      ],
     },
   ],
   rPackages: ['igraph', 'svglite'],

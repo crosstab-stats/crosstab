@@ -56,6 +56,10 @@ export const manifest = {
       keywords: ['correspondence', 'ca', 'biplot', 'inertia', 'contingency', 'map', 'rows', 'columns', 'brands', 'attributes'],
       needs: ['builtin-ordination'],
       seeAlso: ['ordination-mds', 'crosstabs-basics'],
+      questions: [
+        'How do I turn a two-way table into a map?',
+        'Which categories sit near each other?',
+      ],
     },
     {
       id: 'ordination-mds',
@@ -64,6 +68,10 @@ export const manifest = {
       keywords: ['mds', 'multidimensional scaling', 'similarity', 'dissimilarity', 'map', 'distance', 'perceptual map', 'ordination'],
       needs: ['builtin-ordination'],
       seeAlso: ['ordination-correspondence', 'cluster-kmeans'],
+      questions: [
+        'How do I place objects so distance reflects dissimilarity?',
+        'How do I map which objects are most dissimilar?',
+      ],
     },
   ],
   rPackages: ['ca', 'svglite'],

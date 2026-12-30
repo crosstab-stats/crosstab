@@ -78,6 +78,10 @@ export const manifest = {
       keywords: ['cfa', 'confirmatory', 'factor', 'loadings', 'fit', 'cfi', 'tli', 'rmsea', 'srmr', 'lavaan', 'measurement model'],
       needs: ['builtin-sem'],
       seeAlso: ['sem-model', 'factor-analysis'],
+      questions: [
+        'I already have a factor structure in mind — how do I test it?',
+        'What is the difference from exploratory factor analysis?',
+      ],
     },
     {
       id: 'sem-growth',
@@ -86,6 +90,10 @@ export const manifest = {
       keywords: ['growth curve', 'latent growth', 'trajectory', 'change over time', 'intercept', 'slope', 'longitudinal', 'lavaan'],
       needs: ['builtin-sem'],
       seeAlso: ['sem-model', 'multilevel-linear'],
+      questions: [
+        'How do I model change over time as a trajectory?',
+        'How do I get an intercept and slope per individual?',
+      ],
     },
     {
       id: 'sem-model',
@@ -94,6 +102,10 @@ export const manifest = {
       keywords: ['sem', 'structural equation', 'lavaan', 'path model', 'latent', 'syntax', 'model', 'fit indices'],
       needs: ['builtin-sem'],
       seeAlso: ['sem-cfa', 'mediation-indirect'],
+      questions: [
+        'How do I fit a model written in lavaan syntax?',
+        'How do I write a latent factor or a regression path myself?',
+      ],
     },
   ],
   rPackages: ['lavaan'],

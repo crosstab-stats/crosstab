@@ -74,6 +74,10 @@ export const manifest = {
       keywords: ['changepoint', 'breakpoint', 'segmented', 'bai-perron', 'slope change', 'structural break', 'choose', 'which'],
       needs: ['builtin-changepoint'],
       seeAlso: ['trend-mann-kendall', 'ts-stationarity'],
+      questions: [
+        'Which change-point analysis do I want?',
+        'Can my series jump, or does it bend?',
+      ],
     },
     {
       id: 'changepoint-segmented',
@@ -82,6 +86,10 @@ export const manifest = {
       keywords: ['segmented', 'piecewise', 'slope change', 'kink', 'davies', 'join point', 'broken stick'],
       needs: ['builtin-changepoint'],
       seeAlso: ['changepoint-choosing'],
+      questions: [
+        'Where does the slope of my series change?',
+        'How do I fit two lines that join?',
+      ],
     },
     {
       id: 'changepoint-breaks',
@@ -90,6 +98,10 @@ export const manifest = {
       keywords: ['bai-perron', 'structural break', 'supf', 'regime', 'breakpoints', 'bic'],
       needs: ['builtin-changepoint'],
       seeAlso: ['changepoint-choosing'],
+      questions: [
+        'Where does my series step to a new level?',
+        'How do I find structural breaks?',
+      ],
     },
   ],
   rPackages: ['segmented', 'strucchange'],

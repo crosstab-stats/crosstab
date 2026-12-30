@@ -52,6 +52,11 @@ export const manifest = {
       keywords: ['correlation', 'correlate', 'pearson', 'spearman', 'kendall', 'r', 'matrix', 'bivariate', 'rank', 'association', 'scatter'],
       needs: ['builtin-correlation'],
       seeAlso: ['correlation-partial'],
+      questions: [
+        'Which of my numeric variables move together?',
+        'Should I use Pearson or Spearman?',
+        'What does the correlation matrix actually report?',
+      ],
     },
     {
       id: 'correlation-partial',
@@ -60,6 +65,11 @@ export const manifest = {
       keywords: ['partial', 'semipartial', 'part', 'control', 'covariate', 'confound', 'holding constant', 'adjusted'],
       needs: ['builtin-correlation'],
       seeAlso: ['correlation-bivariate'],
+      questions: [
+        'Is this association just age?',
+        'What is left of the relationship once I account for something else?',
+        'How do I partial out a control variable?',
+      ],
     },
   ],
   rPackages: [],

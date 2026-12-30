@@ -55,6 +55,10 @@ export const manifest = {
       keywords: ['quantile', 'median regression', 'tau', 'percentile', 'distribution', 'robust', 'tails'],
       needs: ['builtin-limdep'],
       seeAlso: ['limdep-tobit', 'regression-linear'],
+      questions: [
+        'I care about the median, not the mean — which regression?',
+        'How do I model the top or bottom of the distribution?',
+      ],
     },
     {
       id: 'limdep-tobit',
@@ -63,6 +67,10 @@ export const manifest = {
       keywords: ['tobit', 'censored', 'censoring', 'floor', 'ceiling', 'limit', 'bounded', 'corner solution'],
       needs: ['builtin-limdep'],
       seeAlso: ['limdep-quantile', 'limdep-heckman'],
+      questions: [
+        'My outcome piles up at zero — which model?',
+        'What do I use for a censored outcome?',
+      ],
     },
     {
       id: 'limdep-heckman',
@@ -71,6 +79,10 @@ export const manifest = {
       keywords: ['heckman', 'selection', 'sample selection', 'selection bias', 'two step', 'inverse mills', 'observed'],
       needs: ['builtin-limdep'],
       seeAlso: ['limdep-tobit'],
+      questions: [
+        'My outcome is only observed for some cases — is that a problem?',
+        'How do I correct for selection?',
+      ],
     },
   ],
   rPackages: ['quantreg', 'AER', 'sampleSelection'],

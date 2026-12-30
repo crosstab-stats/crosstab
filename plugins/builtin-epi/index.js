@@ -49,6 +49,10 @@ export const manifest = {
       keywords: ['risk ratio', 'relative risk', 'odds ratio', 'rr', 'or', 'nnt', 'nnh', 'attributable fraction', 'risk difference', 'epidemiology', '2x2'],
       needs: ['builtin-epi'],
       seeAlso: ['categorical-twoprop', 'logistic-binary'],
+      questions: [
+        'How do I get relative risk or an odds ratio?',
+        'I have a binary exposure and a binary outcome — what now?',
+      ],
     },
   ],
   rPackages: [],

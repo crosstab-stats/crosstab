@@ -87,6 +87,10 @@ export const manifest = {
       keywords: ['robust', 'heteroskedasticity', 'hc1', 'sandwich', 'breusch pagan', 'standard errors', 'ols'],
       needs: ['builtin-econometrics'],
       seeAlso: ['regression-linear', 'clusterse-robust', 'econ-panel'],
+      questions: [
+        'My errors are heteroskedastic — what do I do?',
+        'How do I get robust standard errors?',
+      ],
     },
     {
       id: 'econ-iv',
@@ -95,6 +99,10 @@ export const manifest = {
       keywords: ['instrumental variables', 'iv', '2sls', 'two stage', 'endogenous', 'instrument', 'weak instrument', 'causal'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'causal-did'],
+      questions: [
+        'My predictor is endogenous — how do I get the real effect?',
+        'How do I use an instrument?',
+      ],
     },
     {
       id: 'econ-panel',
@@ -103,6 +111,10 @@ export const manifest = {
       keywords: ['panel', 'fixed effects', 'random effects', 'hausman', 'breusch pagan lm', 'f test for effects', 'two-way', 'clustered', 'within', 'between', 'longitudinal', 'entity', 'time'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'multilevel-linear'],
+      questions: [
+        'The same units observed over years — fixed or random effects?',
+        'How do I run a panel regression?',
+      ],
     },
     {
       id: 'econ-spec',
@@ -111,6 +123,10 @@ export const manifest = {
       keywords: ['specification', 'reset', 'ramsey', 'functional form', 'goldfeld quandt', 'breusch pagan', 'breusch godfrey', 'durbin watson', 'jarque bera', 'serial correlation', 'autocorrelation', 'heteroskedasticity', 'vif', 'multicollinearity', 'diagnostics'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'regression-linear', 'regression-assumptions'],
+      questions: [
+        'What should my regression survive before I trust it?',
+        'Which specification tests should I run?',
+      ],
     },
     {
       id: 'econ-wls',
@@ -119,6 +135,10 @@ export const manifest = {
       keywords: ['wls', 'weighted least squares', 'fgls', 'gls', 'heteroskedasticity', 'weights', 'efficiency', 'variance', 'generalized least squares'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-robust', 'econ-spec', 'regression-linear'],
+      questions: [
+        'How do I fix heteroskedasticity rather than just the standard errors?',
+        'When is weighted least squares better than robust errors?',
+      ],
     },
     {
       id: 'econ-joint',
@@ -127,6 +147,10 @@ export const manifest = {
       keywords: ['joint', 'f test', 'restriction', 'nested model', 'jointly zero', 'linear hypothesis', 'wald', 'constant returns to scale', 'equality of coefficients', 'restricted', 'unrestricted'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-chow', 'regression-linear', 'econ-spec'],
+      questions: [
+        'Can I test several coefficients at once?',
+        'No single t-test answers my question — what does?',
+      ],
     },
     {
       id: 'econ-chow',
@@ -135,6 +159,10 @@ export const manifest = {
       keywords: ['chow', 'structural break', 'stability', 'subsample', 'break', 'regime change', 'interaction', 'differ across groups'],
       needs: ['builtin-econometrics'],
       seeAlso: ['econ-joint', 'regression-linear'],
+      questions: [
+        'Does one regression fit both halves of my data?',
+        'How do I test for a structural break between groups?',
+      ],
     },
   ],
   rPackages: ['sandwich', 'lmtest', 'AER', 'car', 'plm'],

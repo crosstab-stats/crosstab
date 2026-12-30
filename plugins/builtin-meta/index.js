@@ -53,6 +53,10 @@ export const manifest = {
       keywords: ['meta-analysis', 'meta analysis', 'pooled', 'forest plot', 'heterogeneity', 'i2', 'tau', 'random effects', 'reml', 'effect size', 'studies'],
       needs: ['builtin-meta'],
       seeAlso: ['regression-linear'],
+      questions: [
+        'How do I pool effect sizes from several studies?',
+        'I have one row per study — what now?',
+      ],
     },
   ],
   rPackages: ['metafor'],

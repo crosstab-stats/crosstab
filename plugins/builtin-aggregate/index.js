@@ -70,6 +70,10 @@ export const manifest = {
       keywords: ['aggregate', 'collapse', 'group by', 'summarise', 'summarize', 'mean', 'sum', 'count', 'new dataset', 'roll up'],
       needs: ['builtin-aggregate'],
       seeAlso: ['compute-a-variable', 'select-cases'],
+      questions: [
+        'How do I turn case-level data into one row per group?',
+        'How do I make a group-level dataset?',
+      ],
     },
   ],
   rPackages: [],

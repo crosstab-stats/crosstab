@@ -120,6 +120,11 @@ export const manifest = {
       keywords: ['one sample', 't-test', 'ttest', 'mu', 'reference value', 'test value', 'mean', 'compare to'],
       needs: ['builtin-compare'],
       seeAlso: ['compare-independent', 'compare-paired'],
+      questions: [
+        'Is this group\'s mean different from a target value?',
+        'What should I set mu to?',
+        'Is testing against zero the right default for my variable?',
+      ],
     },
     {
       id: 'compare-independent',
@@ -128,6 +133,11 @@ export const manifest = {
       keywords: ['independent samples', 't-test', 'ttest', 'two groups', 'between subjects', 'levene', 'welch', 'equal variances', 'difference'],
       needs: ['builtin-compare'],
       seeAlso: ['compare-paired', 'compare-oneway', 'assumptions-levene'],
+      questions: [
+        'Do two separate groups differ on a number?',
+        'Levene\'s test is significant — which row do I read?',
+        'Why did swapping my two groups flip the sign?',
+      ],
     },
     {
       id: 'compare-paired',
@@ -136,6 +146,11 @@ export const manifest = {
       keywords: ['paired', 'dependent', 't-test', 'before after', 'pre post', 'repeated', 'same subjects', 'matched'],
       needs: ['builtin-compare'],
       seeAlso: ['compare-independent', 'nonparametric-wilcoxon', 'plots-before-after'],
+      questions: [
+        'Before and after on the same cases — did it change?',
+        'Should I treat these two measures as paired or independent?',
+        'Why is pairing worth it?',
+      ],
     },
     {
       id: 'compare-oneway',
@@ -144,6 +159,11 @@ export const manifest = {
       keywords: ['anova', 'one way', 'oneway', 'f test', 'three groups', 'k groups', 'between subjects', 'post hoc'],
       needs: ['builtin-compare'],
       seeAlso: ['compare-independent', 'anova-factorial', 'nonparametric-kruskal'],
+      questions: [
+        'Three or more groups — do their means differ?',
+        'F is significant, but which groups differ?',
+        'Why not just run a t-test on every pair?',
+      ],
     },
   ],
   rPackages: [],

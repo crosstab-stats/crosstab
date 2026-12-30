@@ -69,6 +69,10 @@ export const manifest = {
       keywords: ['survey', 'weighted mean', 'design', 'strata', 'cluster', 'psu', 'standard error', 'complex sample', 'population'],
       needs: ['builtin-survey'],
       seeAlso: ['survey-crosstab', 'survey-regression', 'weight-cases'],
+      questions: [
+        'How do I get population estimates from a complex sample?',
+        'Why are my standard errors wrong without the design?',
+      ],
     },
     {
       id: 'survey-crosstab',
@@ -77,6 +81,9 @@ export const manifest = {
       keywords: ['survey crosstab', 'weighted', 'design', 'strata', 'cluster', 'contingency', 'rao scott', 'population'],
       needs: ['builtin-survey'],
       seeAlso: ['survey-means', 'crosstabs-basics'],
+      questions: [
+        'How do I run a crosstab that respects the sample design?',
+      ],
     },
     {
       id: 'survey-regression',
@@ -85,6 +92,9 @@ export const manifest = {
       keywords: ['survey regression', 'weighted regression', 'design', 'strata', 'cluster', 'logistic', 'linear', 'population'],
       needs: ['builtin-survey'],
       seeAlso: ['survey-means', 'regression-linear', 'logistic-binary'],
+      questions: [
+        'How do I fit a regression to a complex sample?',
+      ],
     },
   ],
   rPackages: ['survey'],

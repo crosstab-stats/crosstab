@@ -39,6 +39,9 @@ export const manifest = {
       keywords: ['r', 'rds', 'rdata', 'data frame', 'export', 'readrds', 'factors', 'rstudio'],
       needs: ['builtin-rdata-export'],
       seeAlso: ['export-data', 'export-rsyntax'],
+      questions: [
+        'How do I get my data into R as a real object?',
+      ],
     },
   ],
   rPackages: [],

@@ -58,6 +58,10 @@ export const manifest = {
       keywords: ['multilevel', 'mixed', 'hierarchical', 'random effects', 'icc', 'nested', 'school', 'cluster', 'random intercept', 'random slope'],
       needs: ['builtin-multilevel'],
       seeAlso: ['multilevel-logistic', 'clusterse-robust'],
+      questions: [
+        'My cases are nested in groups — why are my standard errors too small?',
+        'Pupils in schools, measurements in patients — which model?',
+      ],
     },
     {
       id: 'multilevel-count',
@@ -67,6 +71,10 @@ export const manifest = {
         'exposure', 'overdispersion', 'incidence rate ratio', 'irr', 'events', 'repeated counts'],
       needs: ['builtin-multilevel'],
       seeAlso: ['multilevel-linear', 'multilevel-logistic'],
+      questions: [
+        'A count measured repeatedly on the same units — which model?',
+        'Injuries per season across clubs — what fits that?',
+      ],
     },
     {
       id: 'multilevel-logistic',
@@ -75,6 +83,10 @@ export const manifest = {
       keywords: ['multilevel logistic', 'mixed', 'binary', 'random effects', 'odds ratio', 'nested', 'cluster', 'glmm'],
       needs: ['builtin-multilevel'],
       seeAlso: ['multilevel-linear', 'logistic-binary'],
+      questions: [
+        'A nested structure with a binary outcome — which model?',
+        'Why are my odds ratios unlike ordinary logistic?',
+      ],
     },
   ],
   rPackages: ['lme4', 'lmerTest'],

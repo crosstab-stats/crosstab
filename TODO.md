@@ -20,12 +20,20 @@ bottom; they are the project's memory and are not summarised away.
 
 - [~] **#241 — `questions` on a how-to topic: the manifest language extension.**
       Designed and **BUILT** 2026-12-29 — the field, the matcher, the card section and
-      the search-result hit, with 31 questions across 12 topics as the first batch.
-      Remaining: author the other ~80 topics, and harvest real questions.
+      the search-result hit. **383 questions across all 192 how-to topics** — the
+      catalogue is covered. Remaining: harvest real users' questions, which is the part
+      no amount of authoring here substitutes for.
 
-      **Measured after the build** (192 topics indexed): each authored question finds its
-      own topic **0 -> 28** of the 28 the measurement script reaches, and in all 28 it is
-      the TOP result. Dilution, which the design flagged as the risk: **11 of 12**
+      **Measured at full coverage** (196 index rows, 383 questions): every question
+      finds its own topic and is the TOP result. But the honest number is the MARGINAL
+      one — 313 of those 383 already found their topic without the questions field, so
+      the field earned 70. That gap is a real finding about the design: the honesty
+      guard pushes a question toward the page's own vocabulary, and the keyword list
+      mostly carries that vocabulary already. The first batch of hand-written core
+      questions went 0 -> 28 because core's keyword lists are thin and the phrasing was
+      conversational; the later batches, written under the guard, converge on the page's
+      words and add less. **So the card is the main win and search is the secondary one**
+      — the reverse of what the design assumed. Dilution, which the design flagged as the risk: **11 of 12**
       ordinary keyword queries return exactly what they returned before. The one that
       grew is `histogram` 1->2, and the extra hit is *How do I describe one variable?* --
       correct, since its body routes to the histogram page. So the AND-matcher's

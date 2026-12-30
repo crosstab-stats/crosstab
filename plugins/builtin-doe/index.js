@@ -47,6 +47,10 @@ export const manifest = {
       keywords: ['response surface', 'doe', 'design of experiments', 'optimise', 'optimize', 'quadratic', 'stationary point', 'saddle', 'canonical', 'factors'],
       needs: ['builtin-doe'],
       seeAlso: ['regression-linear'],
+      questions: [
+        'Which settings optimise my response?',
+        'How do I find the combination that maximises yield?',
+      ],
     },
   ],
   rPackages: ['rsm'],

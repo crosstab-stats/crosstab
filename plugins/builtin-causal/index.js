@@ -58,6 +58,10 @@ export const manifest = {
       keywords: ['difference in differences', 'did', 'treatment effect', 'policy', 'before after', 'control group', 'parallel trends'],
       needs: ['builtin-causal'],
       seeAlso: ['causal-rdd', 'causal-matching'],
+      questions: [
+        'How do I compare the change in a treated group with an untreated one?',
+        'Both groups changed — how do I separate the treatment from the period?',
+      ],
     },
     {
       id: 'causal-rdd',
@@ -66,6 +70,10 @@ export const manifest = {
       keywords: ['regression discontinuity', 'rdd', 'cutoff', 'threshold', 'running variable', 'bandwidth', 'treatment effect', 'eligibility'],
       needs: ['builtin-causal'],
       seeAlso: ['causal-did', 'causal-matching'],
+      questions: [
+        'Treatment was decided by a cut-off — how do I use that?',
+        'How do I measure the jump in outcome at a threshold?',
+      ],
     },
     {
       id: 'causal-matching',
@@ -74,6 +82,10 @@ export const manifest = {
       keywords: ['matching', 'propensity score', 'nearest neighbour', 'nearest neighbor', 'balance', 'covariates', 'treatment effect', 'observational'],
       needs: ['builtin-causal'],
       seeAlso: ['causal-did', 'causal-rdd'],
+      questions: [
+        'How do I build a comparison group that looks like my treated cases?',
+        'How do I pair each treated case with similar untreated ones?',
+      ],
     },
   ],
   rPackages: ['sandwich', 'lmtest', 'MatchIt', 'rdrobust'],

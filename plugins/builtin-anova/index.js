@@ -62,6 +62,10 @@ export const manifest = {
       keywords: ['factorial', 'anova', 'two way', 'interaction', 'main effect', 'factors', 'between subjects', 'design'],
       needs: ['builtin-anova'],
       seeAlso: ['compare-oneway', 'anova-repeated', 'ancova-adjusted'],
+      questions: [
+        'Two grouping factors at once — how do I test both?',
+        'How do I test the interaction between two factors?',
+      ],
     },
     {
       id: 'anova-repeated',
@@ -70,6 +74,11 @@ export const manifest = {
       keywords: ['repeated measures', 'within subjects', 'anova', 'sphericity', 'time points', 'wide format', 'same subjects'],
       needs: ['builtin-anova'],
       seeAlso: ['anova-factorial', 'ancova-mixed', 'compare-paired'],
+      questions: [
+        'The same subjects measured several times — which ANOVA?',
+        'What shape does my data need to be in?',
+        'Do I need one column per condition?',
+      ],
     },
   ],
   rPackages: [],

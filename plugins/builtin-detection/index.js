@@ -115,6 +115,10 @@ export const manifest = {
         'density', 'abundance', 'truncation', 'mrds', 'detectability'],
       needs: ['builtin-detection'],
       seeAlso: ['detection-occupancy', 'ecology-diversity'],
+      questions: [
+        'My survey misses things further away — how do I correct the count?',
+        'How do I measure the fall-off with distance?',
+      ],
     },
     {
       id: 'detection-occupancy',
@@ -125,6 +129,10 @@ export const manifest = {
         'acoustic', 'site', 'closure', 'mackenzie', 'royle'],
       needs: ['builtin-detection'],
       seeAlso: ['detection-distance', 'ecology-diversity'],
+      questions: [
+        'I found nothing at a site — was it absent or did I miss it?',
+        'Why do I need to visit the same sites more than once?',
+      ],
     },
   ],
   rPackages: ['mrds'],

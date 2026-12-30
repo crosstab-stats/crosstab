@@ -49,6 +49,11 @@ export const manifest = {
       keywords: ['reliability', 'cronbach', 'alpha', 'internal consistency', 'scale', 'items', 'item total', 'if deleted'],
       needs: ['builtin-reliability'],
       seeAlso: ['factor-analysis', 'agreement-raters'],
+      questions: [
+        'Do these items measure the same thing?',
+        'How do I get Cronbach\'s alpha?',
+        'Should I drop an item from my scale?',
+      ],
     },
   ],
   rPackages: ['psych'],

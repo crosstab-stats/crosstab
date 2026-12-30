@@ -82,6 +82,11 @@ export const manifest = {
       keywords: ['logistic', 'binary', 'probit', 'logit', 'odds ratio', 'exp b', 'wald', 'nagelkerke', 'hosmer', 'lemeshow', 'classification', 'probability', 'yes no', 'likelihood ratio', 'lrtest', 'jointly zero'],
       needs: ['builtin-logistic'],
       seeAlso: ['logistic-categorical', 'margins-effects', 'ordinal-ordinal'],
+      questions: [
+        'My outcome is yes or no — which regression is that?',
+        'How do I model an outcome with exactly two categories?',
+        'What do the odds ratios in this table mean?',
+      ],
     },
     {
       id: 'logistic-categorical',
@@ -90,6 +95,11 @@ export const manifest = {
       keywords: ['categorical', 'dummy', 'reference', 'ref', 'first', 'last', 'cats', 'indicator', 'coding', 'spss'],
       needs: ['builtin-logistic'],
       seeAlso: ['logistic-binary', 'variable-types'],
+      questions: [
+        'My predictor is a category — what is each coefficient measured against?',
+        'Why is my 1/2/3 coded variable being fitted as a straight line?',
+        'Which predictors do I need to list under cats?',
+      ],
     },
   ],
   rPackages: [],

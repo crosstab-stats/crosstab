@@ -66,6 +66,9 @@ export const manifest = {
       keywords: ['hello workspace', 'demo', 'example', 'reference', 'plugin development', 'workspace tab', 'template', 'developer'],
       needs: ['builtin-hello-workspace'],
       seeAlso: ['find-an-analysis'],
+      questions: [
+        'How do I write my own workspace tab?',
+      ],
     },
   ],
   workspaces: [{ id: 'hello-workspace', title: 'Hello WS' }],

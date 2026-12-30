@@ -82,6 +82,10 @@ export const manifest = {
         'interaction analysis', 'notational analysis', 'clickstream', 't-pattern', 'duel', 'episode'],
       needs: ['builtin-sequence'],
       seeAlso: ['sequence-transitions', 'sequence-entropy'],
+      questions: [
+        'Did this specific sequence of events happen, and how often?',
+        'How long did the pattern take?',
+      ],
     },
     {
       id: 'sequence-transitions',
@@ -91,6 +95,10 @@ export const manifest = {
         'stationary', 'possession', 'rally'],
       needs: ['builtin-sequence'],
       seeAlso: ['sequence-entropy', 'changepoint-choosing'],
+      questions: [
+        'Given this event, what happens next?',
+        'How do I build a transition matrix?',
+      ],
     },
     {
       id: 'sequence-entropy',
@@ -100,6 +108,10 @@ export const manifest = {
         'repertoire', 'surprise', 'bits'],
       needs: ['builtin-sequence'],
       seeAlso: ['sequence-transitions'],
+      questions: [
+        'How predictable is this sequence?',
+        'How varied is the order of events?',
+      ],
     },
   ],
   rPackages: [],

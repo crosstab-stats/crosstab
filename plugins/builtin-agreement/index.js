@@ -92,6 +92,10 @@ export const manifest = {
       keywords: ['agreement', 'kappa', 'cohen', 'fleiss', 'krippendorff', 'alpha', 'inter-rater', 'reliability', 'coders', 'raters'],
       needs: ['builtin-agreement'],
       seeAlso: ['agreement-codings', 'reliability-alpha'],
+      questions: [
+        'How much do my raters agree, beyond chance?',
+        'I have one column per rater — what do I run?',
+      ],
     },
     {
       id: 'agreement-codings',
@@ -100,6 +104,10 @@ export const manifest = {
       keywords: ['inter-coder', 'coding', 'caqdas', 'qualitative', 'agreement', 'kappa', 'coders', 'reliability', 'passages'],
       needs: ['builtin-agreement'],
       seeAlso: ['agreement-raters'],
+      questions: [
+        'How do I check agreement between two qualitative coders?',
+        'Can I get agreement straight from my codings?',
+      ],
     },
     {
       id: 'agreement-icc',
@@ -110,6 +118,10 @@ export const manifest = {
         'rater reliability', 'ratings', 'scale', 'measurement error', 'koo'],
       needs: ['builtin-agreement'],
       seeAlso: ['agreement-raters', 'reliability-alpha'],
+      questions: [
+        'My raters used a 0-4 rubric — which reliability coefficient?',
+        'What is the reliability of ratings on a scale?',
+      ],
     },
   ],
   rPackages: ['irr'],

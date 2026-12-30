@@ -50,6 +50,10 @@ export const manifest = {
       keywords: ['poisson', 'count', 'events', 'rate', 'incidence', 'irr', 'exposure', 'overdispersion'],
       needs: ['builtin-countmodels'],
       seeAlso: ['count-negbin', 'regression-linear'],
+      questions: [
+        'My outcome is a count of events — which regression?',
+        'How do I model number of visits or citations?',
+      ],
     },
     {
       id: 'count-negbin',
@@ -58,6 +62,10 @@ export const manifest = {
       keywords: ['negative binomial', 'negbin', 'overdispersion', 'count', 'events', 'irr'],
       needs: ['builtin-countmodels'],
       seeAlso: ['count-poisson'],
+      questions: [
+        'My counts are over-dispersed — what do I use instead of Poisson?',
+        'What does the extra parameter buy me?',
+      ],
     },
   ],
   rPackages: ['MASS'],

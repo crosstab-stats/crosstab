@@ -46,6 +46,10 @@ export const manifest = {
       keywords: ['factor analysis', 'efa', 'loadings', 'rotation', 'varimax', 'oblimin', 'scree', 'kmo', 'bartlett', 'dimensions', 'items', 'scale'],
       needs: ['builtin-factor'],
       seeAlso: ['reliability-alpha', 'sem-cfa'],
+      questions: [
+        'Are there fewer dimensions behind all these items?',
+        'How many factors should I keep?',
+      ],
     },
   ],
   rPackages: ['psych', 'GPArotation'],

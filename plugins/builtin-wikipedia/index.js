@@ -57,6 +57,9 @@ export const manifest = {
       keywords: ['wikipedia', 'table', 'scrape', 'web', 'wikitable', 'article', 'import', 'url'],
       needs: ['builtin-wikipedia'],
       seeAlso: ['import-data', 'variable-types'],
+      questions: [
+        'How do I pull a table off a Wikipedia article?',
+      ],
     },
   ],
   rPackages: [],

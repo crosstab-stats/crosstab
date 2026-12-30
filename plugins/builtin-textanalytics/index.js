@@ -55,6 +55,10 @@ export const manifest = {
       keywords: ['word frequency', 'counts', 'terms', 'stopwords', 'free text', 'open ended', 'tokens', 'common words'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-tfidf', 'text-wordcloud', 'text-kwic'],
+      questions: [
+        'What words come up most in these open-ended answers?',
+        'How do I count the words in a text column?',
+      ],
     },
     {
       id: 'text-wordcloud',
@@ -63,6 +67,9 @@ export const manifest = {
       keywords: ['word cloud', 'wordcloud', 'visualisation', 'visualization', 'terms', 'frequency', 'text'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-wordfreq'],
+      questions: [
+        'How do I draw a word cloud?',
+      ],
     },
     {
       id: 'text-sentiment',
@@ -71,6 +78,10 @@ export const manifest = {
       keywords: ['sentiment', 'polarity', 'positive', 'negative', 'opinion', 'tone', 'lexicon', 'text'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-dictionary', 'text-wordfreq'],
+      questions: [
+        'Are these responses broadly positive or negative?',
+        'Can I compare sentiment across groups?',
+      ],
     },
     {
       id: 'text-tfidf',
@@ -79,6 +90,10 @@ export const manifest = {
       keywords: ['tfidf', 'tf-idf', 'distinctive', 'characteristic', 'terms', 'compare', 'groups', 'documents'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-wordfreq', 'text-topics'],
+      questions: [
+        'Which words are characteristic of one group rather than common everywhere?',
+        'How do I find distinctive terms?',
+      ],
     },
     {
       id: 'text-kwic',
@@ -87,6 +102,10 @@ export const manifest = {
       keywords: ['kwic', 'keyword in context', 'concordance', 'search', 'passages', 'window', 'quotes', 'text'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-wordfreq', 'text-dictionary'],
+      questions: [
+        'How do I see every occurrence of a term in context?',
+        'How do I build a concordance?',
+      ],
     },
     {
       id: 'text-topics',
@@ -95,6 +114,10 @@ export const manifest = {
       keywords: ['topic model', 'lda', 'topics', 'themes', 'latent dirichlet', 'clusters of words', 'text'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-tfidf', 'text-kwic'],
+      questions: [
+        'Which words tend to occur together in these documents?',
+        'How many topics should I ask for?',
+      ],
     },
     {
       id: 'text-dictionary',
@@ -103,6 +126,9 @@ export const manifest = {
       keywords: ['dictionary', 'content analysis', 'categories', 'coding', 'terms', 'count', 'theory driven', 'text'],
       needs: ['builtin-textanalytics'],
       seeAlso: ['text-sentiment', 'text-kwic'],
+      questions: [
+        'How do I count words from my own category list?',
+      ],
     },
   ],
   rPackages: ['tidytext', 'dplyr', 'tibble', 'topicmodels', 'reshape2'],

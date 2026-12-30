@@ -48,6 +48,10 @@ export const manifest = {
       keywords: ['manova', 'multivariate', 'pillai', 'wilks', 'hotelling', 'roy', 'several outcomes', 'anova', 'groups'],
       needs: ['builtin-manova'],
       seeAlso: ['compare-oneway', 'anova-factorial'],
+      questions: [
+        'I have several outcomes — do I run an ANOVA on each?',
+        'How do I compare groups on several outcomes at once?',
+      ],
     },
   ],
   rPackages: [],

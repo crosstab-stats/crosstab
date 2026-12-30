@@ -101,6 +101,10 @@ export const manifest = {
       keywords: ['latent class', 'lca', 'classes', 'categorical items', 'typology', 'bic', 'entropy', 'subgroups', 'mixture'],
       needs: ['builtin-mixture'],
       seeAlso: ['mixture-lpa', 'mixture-gmm', 'cluster-kmeans'],
+      questions: [
+        'Are there hidden subgroups in how people answer these items?',
+        'How do I find latent classes from categorical indicators?',
+      ],
     },
     {
       id: 'mixture-lpa',
@@ -109,6 +113,10 @@ export const manifest = {
       keywords: ['latent profile', 'lpa', 'continuous items', 'profiles', 'classes', 'mixture', 'subgroups', 'bic'],
       needs: ['builtin-mixture'],
       seeAlso: ['mixture-lca', 'cluster-kmeans'],
+      questions: [
+        'Are there subgroups with different profiles across these measures?',
+        'What is the continuous version of latent class analysis?',
+      ],
     },
     {
       id: 'mixture-gmm',
@@ -117,6 +125,10 @@ export const manifest = {
       keywords: ['growth mixture', 'gmm', 'trajectory classes', 'longitudinal', 'latent class', 'change over time', 'subgroups'],
       needs: ['builtin-mixture'],
       seeAlso: ['mixture-lpa', 'sem-growth'],
+      questions: [
+        'Do people follow different trajectories over time?',
+        'How do I find classes of change?',
+      ],
     },
   ],
   rPackages: ['poLCA', 'flexmix'],

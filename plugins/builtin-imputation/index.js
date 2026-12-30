@@ -48,6 +48,10 @@ export const manifest = {
       keywords: ['imputation', 'missing data', 'multiple imputation', 'rubin', 'pooled', 'fmi', 'listwise', 'incomplete'],
       needs: ['builtin-imputation'],
       seeAlso: ['regression-linear', 'variable-types'],
+      questions: [
+        'What should I do about missing data besides dropping cases?',
+        'Is it safe to drop every case with a gap?',
+      ],
     },
   ],
   rPackages: ['mice'],

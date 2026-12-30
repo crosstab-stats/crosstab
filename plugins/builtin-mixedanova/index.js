@@ -57,6 +57,10 @@ export const manifest = {
       keywords: ['ancova', 'covariate', 'adjusted means', 'type iii', 'partial eta', 'control for', 'pretest', 'baseline'],
       needs: ['builtin-mixedanova'],
       seeAlso: ['anova-factorial', 'ancova-mixed'],
+      questions: [
+        'How do I compare groups while holding a covariate constant?',
+        'How do I adjust for a baseline measure?',
+      ],
     },
     {
       id: 'ancova-mixed',
@@ -65,6 +69,10 @@ export const manifest = {
       keywords: ['mixed anova', 'repeated measures', 'within', 'between', 'sphericity', 'greenhouse', 'interaction', 'time'],
       needs: ['builtin-mixedanova'],
       seeAlso: ['anova-repeated', 'ancova-adjusted'],
+      questions: [
+        'I have a within-subjects factor and a between-subjects one — which model?',
+        'How do I model time and group together?',
+      ],
     },
   ],
   rPackages: ['car', 'emmeans', 'afex'],

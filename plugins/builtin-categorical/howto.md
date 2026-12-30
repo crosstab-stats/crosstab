@@ -15,7 +15,9 @@ Syntax:
 `run builtin-categorical.gof {"variable": "region", "expected": ""}`
 
 --- id: categorical-oneprop
-Tests one observed proportion against a hypothesised value.
+Use this when **one** yes/no answer is all you have and you want to know whether its
+split differs from a number you can name — half, a published rate, last year's figure.
+Formally: it tests one observed proportion against a hypothesised value.
 
 **Analyze ▸ Categorical ▸ One-proportion test…**, then set:
 
@@ -31,7 +33,9 @@ Syntax:
 `run builtin-categorical.oneProp {"variable": "passed", "category": "yes", "p0": 0.5}`
 
 --- id: categorical-twoprop
-Compares the proportion with some outcome between two groups.
+Use this when the same yes/no answer comes from **two groups** and you want to know
+whether the groups differ — pass rates for two cohorts, uptake in two regions.
+Formally: it compares the proportion with some outcome between two groups.
 
 **Analyze ▸ Categorical ▸ Two-proportion test…**, then pick the binary **outcome** and the **groups** variable.
 

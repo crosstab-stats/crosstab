@@ -57,6 +57,11 @@ export const manifest = {
       keywords: ['goodness of fit', 'chi-square', 'chisquare', 'expected', 'one variable', 'distribution', 'proportions'],
       needs: ['builtin-categorical'],
       seeAlso: ['crosstabs-basics', 'categorical-oneprop'],
+      questions: [
+        'Do my categories come out in the proportions I expected?',
+        'Is this variable an even split, or not?',
+        'I have one variable rather than two — is this the test or a crosstab?',
+      ],
     },
     {
       id: 'categorical-oneprop',
@@ -65,6 +70,11 @@ export const manifest = {
       keywords: ['proportion', 'one proportion', 'binomial', 'p0', 'percentage', 'test value', 'exact', 'weight'],
       needs: ['builtin-categorical'],
       seeAlso: ['categorical-twoprop', 'categorical-gof'],
+      questions: [
+        'One yes/no answer — is its split different from half?',
+        'Is this proportion different from a figure I can name?',
+        'Does supplying a weight change which test I get?',
+      ],
     },
     {
       id: 'categorical-twoprop',
@@ -73,6 +83,11 @@ export const manifest = {
       keywords: ['two proportion', 'compare proportions', 'difference', 'groups', 'percentage', 'binary outcome'],
       needs: ['builtin-categorical'],
       seeAlso: ['categorical-oneprop', 'epi-measures'],
+      questions: [
+        'Do two groups differ in how often the outcome happened?',
+        'Is the pass rate different between these two cohorts?',
+        'I want relative risk or an odds ratio instead — where?',
+      ],
     },
     {
       id: 'categorical-mcnemar',
@@ -81,6 +96,11 @@ export const manifest = {
       keywords: ['mcnemar', 'paired', 'before after', 'same subjects', 'binary', 'discordant', 'change'],
       needs: ['builtin-categorical'],
       seeAlso: ['categorical-twoprop', 'compare-paired'],
+      questions: [
+        'The same cases measured twice — did they change?',
+        'Why does a large sample still give me a weak result here?',
+        'What are discordant pairs?',
+      ],
     },
     {
       id: 'categorical-loglinear',
@@ -89,6 +109,10 @@ export const manifest = {
       keywords: ['log-linear', 'loglinear', 'multiway', 'three way', 'contingency', 'association', 'homogeneous', 'saturated'],
       needs: ['builtin-categorical'],
       seeAlso: ['crosstabs-basics', 'count-poisson'],
+      questions: [
+        'I have more than two categorical variables — now what?',
+        'Which associations in my table does the data support?',
+      ],
     },
   ],
   rPackages: [],

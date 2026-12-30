@@ -47,6 +47,10 @@ export const manifest = {
       keywords: ['inequality', 'gini', 'theil', 'atkinson', 'lorenz', 'income', 'distribution', 'concentration', 'dispersion'],
       needs: ['builtin-inequality'],
       seeAlso: ['inequality-segregation', 'descriptives-basics'],
+      questions: [
+        'How unequally is income or wealth distributed?',
+        'How do I get a Gini coefficient?',
+      ],
     },
     {
       id: 'inequality-segregation',
@@ -55,6 +59,10 @@ export const manifest = {
       keywords: ['segregation', 'dissimilarity', 'isolation', 'interaction', 'index', 'neighbourhood', 'spatial', 'groups'],
       needs: ['builtin-inequality'],
       seeAlso: ['inequality-indices', 'spatial-autocorrelation'],
+      questions: [
+        'How unevenly are two groups spread across neighbourhoods?',
+        'How do I measure segregation across units?',
+      ],
     },
   ],
   // No svglite: the Lorenz curve is a chart MODEL now, drawn by the host, so this

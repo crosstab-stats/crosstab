@@ -72,6 +72,10 @@ export const manifest = {
       keywords: ['excel', 'xlsx', 'xls', 'spreadsheet', 'workbook', 'worksheet', 'sheet', 'import', 'export'],
       needs: ['builtin-excel-codec'],
       seeAlso: ['import-data', 'export-data'],
+      questions: [
+        'How do I import a worksheet from Excel?',
+        'Which row is used as the header?',
+      ],
     },
   ],
   // The streaming .xlsx reader is the HOST's (core/xlsx-stream.js), reached as a declared

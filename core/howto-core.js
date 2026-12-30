@@ -153,6 +153,10 @@ export const CORE_HOWTO = {
         'representative', 'population', 'gss'],
       seeAlso: ['weight-cases', 'frequencies-weighted', 'survey-means', 'survey-crosstab',
         'survey-regression'],
+      questions: [
+        'My survey came with a weight — how do I use it?',
+        'Can I change the weight for one analysis only?',
+      ],
     },
     {
       id: 'task-build-a-scale',
@@ -162,6 +166,10 @@ export const CORE_HOWTO = {
         'reliability', 'cronbach', 'combine variables'],
       seeAlso: ['compute-a-variable', 'reliability-alpha', 'recode-a-variable',
         'task-describe-one-variable'],
+      questions: [
+        'How do I turn several questions into one score?',
+        'How many of these items did each case report?',
+      ],
     },
     {
       id: 'task-write-up',
@@ -170,6 +178,10 @@ export const CORE_HOWTO = {
       keywords: ['write up', 'report', 'methods', 'reproduce', 'replicate', 'what did i do',
         'syntax', 'do file', 'audit', 'share', 'hand in', 'assignment'],
       seeAlso: ['history-and-undo', 'syntax-basics', 'syntax-save-load', 'export-data'],
+      questions: [
+        'How do I describe exactly what I did?',
+        'Where is the numbered list of every import, transform and analysis?',
+      ],
     },
     // ---------------------------------------------------------------------------------
     // Procedure pages for the things core itself owns.
@@ -180,6 +192,10 @@ export const CORE_HOWTO = {
       category: 'Getting started',
       keywords: ['import', 'open', 'load', 'spss', 'sav', 'stata', 'dta', 'csv', 'excel', 'xlsx', 'parquet', 'file'],
       seeAlso: ['variable-types', 'export-data'],
+      questions: [
+        'How do I open an SPSS or Stata file?',
+        'Is my file converted to a house format?',
+      ],
     },
     {
       id: 'variable-types',
@@ -199,6 +215,10 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['compute', 'calculate', 'expression', 'formula', 'sql', 'derive', 'new variable'],
       seeAlso: ['recode-a-variable', 'select-cases'],
+      questions: [
+        'How do I make a new column from an expression?',
+        'How do I divide one variable by another?',
+      ],
     },
     {
       id: 'recode-a-variable',
@@ -239,6 +259,10 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['compare', 'models', 'table', 'columns', 'side by side', 'stargazer', 'regression table', 'stars', 'significance', 'publication', 'paper'],
       seeAlso: ['regression-linear', 'econ-iv', 'export-data'],
+      questions: [
+        'How do I put several models side by side in one table?',
+        'Can I compare models from different menus?',
+      ],
     },
     {
       id: 'history-and-undo',
@@ -246,6 +270,11 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['history', 'undo', 'redo', 'rewind', 'steps', 'reorder', 'timeline', 'audit', 'reproduce'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I go back to an earlier step?',
+        'Can I reorder the steps I took?',
+        'Why did my analysis re-run when I moved it?',
+      ],
     },
     {
       id: 'syntax-basics',
@@ -253,6 +282,10 @@ export const CORE_HOWTO = {
       category: 'Working with data',
       keywords: ['syntax', 'script', 'command', 'do file', 'batch', 'reproducible', 'run'],
       seeAlso: ['history-and-undo'],
+      questions: [
+        'Where is the text form of what I did?',
+        'How do I edit the steps as a script and re-run them?',
+      ],
     },
     {
       id: 'find-an-analysis',
@@ -260,6 +293,10 @@ export const CORE_HOWTO = {
       category: 'Getting started',
       keywords: ['analysis', 'analyse', 'analyze', 'plugin', 'enable', 'menu', 'missing', 'where is'],
       seeAlso: ['import-data'],
+      questions: [
+        'The menu I expected is missing — where is it?',
+        'How do I turn on the plugin that provides an analysis?',
+      ],
     },
     {
       id: 'export-data',
@@ -267,6 +304,10 @@ export const CORE_HOWTO = {
       category: 'Getting started',
       keywords: ['save', 'export', 'output', 'report', 'csv', 'html', 'project', 'share'],
       seeAlso: ['import-data'],
+      questions: [
+        'How do I write my dataset back out?',
+        'How do I save the results as a report?',
+      ],
     },
     // The command reference, moved out of the Syntax guide dialog (#192). Here rather
     // than there so each command is a SEARCHABLE row in the one index: "how do I recode"
@@ -279,6 +320,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['compute', 'name', 'expr', 'calculate', 'formula', 'derive', 'new variable', 'sql'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I create a variable from an expression in the script?',
+      ],
     },
     {
       id: 'syntax-series',
@@ -286,6 +330,10 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['series', 'lag', 'lead', 'difference', 'change', 'growth', 'trend', 'panel', 'within', 'time', 'window', 'previous', 'next'],
       seeAlso: ['syntax-compute', 'syntax-basics', 'compute-a-variable'],
+      questions: [
+        'How do I make a lag or a lead?',
+        'How do I compute growth or a difference over time?',
+      ],
     },
     {
       id: 'syntax-recode',
@@ -293,6 +341,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['recode', 'src', 'into', 'name', 'rules', 'group', 'band', 'categorise', 'categorize', 'collapse'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I map values into a new variable from the script?',
+      ],
     },
     {
       id: 'syntax-keep-if',
@@ -300,6 +351,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['keep', 'expr', 'filter', 'subset', 'select cases', 'rows', 'condition'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I filter rows in the script?',
+      ],
     },
     {
       id: 'syntax-drop',
@@ -307,6 +361,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['drop', 'remove', 'columns', 'variables', 'delete column'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I remove columns in the script?',
+      ],
     },
     {
       id: 'syntax-keep-vars',
@@ -314,6 +371,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['keep', 'columns', 'variables', 'subset', 'retain'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I keep only certain columns?',
+      ],
     },
     {
       id: 'syntax-rename',
@@ -321,6 +381,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['rename', 'old', 'new', 'name', 'variable'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I rename a variable in the script?',
+      ],
     },
     {
       id: 'syntax-set-cell',
@@ -328,6 +391,10 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['set', 'cell', 'row', 'column', 'value', 'edit', 'correct', 'fix'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I edit one cell from the script?',
+        'How do I set a cell blank?',
+      ],
     },
     {
       id: 'syntax-label-variable',
@@ -335,6 +402,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['label', 'variable', 'name', 'description', 'title'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I give a variable a readable name in the script?',
+      ],
     },
     {
       id: 'syntax-label-values',
@@ -342,6 +412,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['label', 'values', 'name', 'code', 'value labels', 'codes', 'categories'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I name the codes of a variable in the script?',
+      ],
     },
     {
       id: 'syntax-set-type',
@@ -349,6 +422,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['set', 'type', 'name', 'numeric', 'string', 'factor', 'storage'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I make a column numeric, string or factor?',
+      ],
     },
     {
       id: 'syntax-set-measure',
@@ -356,6 +432,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['set', 'measure', 'name', 'nominal', 'ordinal', 'scale', 'measurement', 'level'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I set a variable to nominal, ordinal or scale?',
+      ],
     },
     {
       id: 'syntax-set-missing',
@@ -363,6 +442,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['set', 'missing', 'name', 'user missing', 'codes', 'na'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I declare missing codes in the script?',
+      ],
     },
     {
       id: 'syntax-run',
@@ -370,6 +452,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['run', 'analysis', 'plugin', 'call', 'json', 'inputs'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'How do I pass inputs to an analysis as JSON?',
+      ],
     },
     {
       id: 'syntax-comment',
@@ -377,6 +462,9 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['comment', 'note', 'source', 'anchor'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'What are the read-only comment lines in my script?',
+      ],
     },
     {
       id: 'syntax-expressions',
@@ -384,6 +472,10 @@ export const CORE_HOWTO = {
       category: 'Syntax',
       keywords: ['expression', 'sql', 'duckdb', 'quoting', 'backtick', 'string', 'number', 'name', 'spaces'],
       seeAlso: ['syntax-basics'],
+      questions: [
+        'When do I use backticks and when double quotes?',
+        'What expression language is this?',
+      ],
     },
     // In the Syntax category on purpose (#176's loose end). The guide documented the
     // grammar and every command and said nothing about the script being a FILE you can
@@ -396,6 +488,10 @@ export const CORE_HOWTO = {
       keywords: ['export script', 'import script', 'ctscript', 'do file', 'stata', 'sps',
         'spss syntax', 'r script', 'save script', 'share', 'colleague', 'reproduce', 'send'],
       seeAlso: ['syntax-basics', 'history-and-undo', 'export-data'],
+      questions: [
+        'How do I send my script to a colleague?',
+        'Can I open a Stata do file or SPSS syntax?',
+      ],
     },
   ],
 };

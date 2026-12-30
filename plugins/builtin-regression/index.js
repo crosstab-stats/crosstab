@@ -59,6 +59,11 @@ export const manifest = {
       keywords: ['regression', 'linear', 'ols', 'predict', 'coefficient', 'beta', 'r squared', 'least squares', 'model', 'explain'],
       needs: ['builtin-regression'],
       seeAlso: ['regression-assumptions', 'correlation-bivariate', 'margins-effects'],
+      questions: [
+        'What is the effect of each predictor, holding the others still?',
+        'How do I read the coefficient table?',
+        'I have one numeric outcome and several predictors — what now?',
+      ],
     },
   ],
   rPackages: [],

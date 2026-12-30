@@ -83,6 +83,9 @@ export const manifest = {
       keywords: ['chart engine', 'charts', 'drawing', 'figures', 'infrastructure', 'dependency', 'chart options', 'svg', 'plots'],
       needs: ['builtin-charts'],
       seeAlso: ['plots-choosing', 'find-an-analysis'],
+      questions: [
+        'Which plugin draws the charts?',
+      ],
     },
   ],
   charts: {

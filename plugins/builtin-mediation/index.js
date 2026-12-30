@@ -67,6 +67,10 @@ export const manifest = {
       keywords: ['mediation', 'indirect', 'direct', 'total effect', 'mediator', 'path', 'bootstrap', 'sobel', 'decompose'],
       needs: ['builtin-mediation'],
       seeAlso: ['mediation-moderation'],
+      questions: [
+        'Does X affect Y through M?',
+        'How do I split a total effect into direct and indirect?',
+      ],
     },
     {
       id: 'mediation-moderation',
@@ -75,6 +79,10 @@ export const manifest = {
       keywords: ['moderation', 'interaction', 'moderator', 'simple slopes', 'depends on', 'conditional effect'],
       needs: ['builtin-mediation'],
       seeAlso: ['mediation-indirect', 'regression-linear'],
+      questions: [
+        'Does the effect of X depend on something else?',
+        'How do I get simple slopes for an interaction?',
+      ],
     },
   ],
   rPackages: ['lavaan'],

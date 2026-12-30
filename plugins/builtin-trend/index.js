@@ -51,6 +51,10 @@ export const manifest = {
       keywords: ['mann kendall', 'trend', 'monotonic', 'nonparametric', 'sen slope', 'time series', 'environmental', 'increase', 'decrease'],
       needs: ['builtin-trend'],
       seeAlso: ['ts-stationarity', 'plots-trends'],
+      questions: [
+        'Is my series going up or down over time?',
+        'How do I test a trend without assuming a straight line?',
+      ],
     },
   ],
   rPackages: ['trend'],

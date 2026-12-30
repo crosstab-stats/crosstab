@@ -44,6 +44,10 @@ export const manifest = {
       keywords: ['spss', 'sav', 'zsav', 'stata', 'dta', 'sas', 'sas7bdat', 'por', 'xpt', 'import', 'export', 'labels', 'value labels'],
       needs: ['builtin-readstat-codec'],
       seeAlso: ['import-data', 'export-data'],
+      questions: [
+        'How do I open a .sav, .dta or .sas7bdat?',
+        'Will my value labels and missing codes survive?',
+      ],
     },
   ],
   codecs: [

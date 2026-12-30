@@ -57,6 +57,10 @@ export const manifest = {
       keywords: ['ordinal', 'proportional odds', 'ordered', 'likert', 'threshold', 'cumulative', 'odds ratio', 'satisfaction'],
       needs: ['builtin-ordinal'],
       seeAlso: ['ordinal-multinomial', 'logistic-binary'],
+      questions: [
+        'My outcome is a Likert scale — which regression?',
+        'How do I model ordered categories?',
+      ],
     },
     {
       id: 'ordinal-mixed',
@@ -66,6 +70,10 @@ export const manifest = {
         'random intercept', 'clustered', 'proportional odds', 'relative risk ratio'],
       needs: ['builtin-ordinal'],
       seeAlso: ['ordinal-ordinal', 'ordinal-multinomial', 'multilevel-count'],
+      questions: [
+        'The same people rated more than once — which ordinal model?',
+        'What if my rows are not independent?',
+      ],
     },
     {
       id: 'ordinal-multinomial',
@@ -74,6 +82,10 @@ export const manifest = {
       keywords: ['multinomial', 'unordered', 'categories', 'relative risk', 'rrr', 'party', 'choice', 'nominal outcome'],
       needs: ['builtin-ordinal'],
       seeAlso: ['ordinal-ordinal', 'logistic-binary'],
+      questions: [
+        'My outcome has unordered categories — which regression?',
+        'Which party, which brand, which diagnosis — what model is that?',
+      ],
     },
   ],
   rPackages: ['MASS', 'brant', 'nnet', 'ordinal', 'mclogit'],

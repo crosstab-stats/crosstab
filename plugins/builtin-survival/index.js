@@ -58,6 +58,11 @@ export const manifest = {
       keywords: ['kaplan meier', 'survival', 'log-rank', 'censored', 'time to event', 'median survival', 'curve', 'follow-up'],
       needs: ['builtin-survival'],
       seeAlso: ['survival-cox'],
+      questions: [
+        'How do I draw a survival curve?',
+        'Does the log-rank test say my groups differ?',
+        'I have time-to-event data — what now?',
+      ],
     },
     {
       id: 'survival-cox',
@@ -66,6 +71,10 @@ export const manifest = {
       keywords: ['cox', 'proportional hazards', 'hazard ratio', 'survival', 'covariates', 'censored', 'regression', 'time to event'],
       needs: ['builtin-survival'],
       seeAlso: ['survival-km'],
+      questions: [
+        'What is the effect of a covariate on the hazard?',
+        'How do I run a regression on time-to-event data?',
+      ],
     },
   ],
   rPackages: ['survival'],

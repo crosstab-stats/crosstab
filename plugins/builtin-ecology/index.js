@@ -40,6 +40,10 @@ export const manifest = {
       keywords: ['diversity', 'richness', 'shannon', 'simpson', 'evenness', 'nmds', 'ordination', 'species', 'ecology', 'sites', 'abundance'],
       needs: ['builtin-ecology'],
       seeAlso: ['ordination-mds', 'cluster-kmeans'],
+      questions: [
+        'How diverse is each site?',
+        'I have a species-by-site table — what now?',
+      ],
     },
   ],
   rPackages: ['vegan', 'svglite'],

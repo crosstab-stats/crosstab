@@ -51,6 +51,9 @@ export const manifest = {
       keywords: ['var', 'vector autoregression', 'granger', 'impulse response', 'lag', 'multivariate time series', 'shock'],
       needs: ['builtin-var'],
       seeAlso: ['ts-stationarity', 'cointegration-johansen'],
+      questions: [
+        'How do several series affect each other over time?',
+      ],
     },
   ],
   rPackages: ['vars', 'svglite'],

@@ -98,6 +98,11 @@ export const manifest = {
       keywords: ['descriptives', 'mean', 'median', 'sd', 'standard deviation', 'variance', 'minimum', 'maximum', 'range', 'quartiles', 'summary', 'n', 'missing'],
       needs: ['builtin-descriptives'],
       seeAlso: ['descriptives-explore', 'frequencies-basics'],
+      questions: [
+        'What is the mean and standard deviation of these variables?',
+        'How many cases did the missing codes cost me?',
+        'Can I run this on a categorical variable?',
+      ],
     },
     {
       id: 'descriptives-explore',
@@ -106,6 +111,11 @@ export const manifest = {
       keywords: ['explore', 'confidence interval', 'ci', 'mean', 'estimate', 'level', 'split', 'by group', 'bound'],
       needs: ['builtin-descriptives'],
       seeAlso: ['descriptives-basics'],
+      questions: [
+        'How sure can I be about this mean?',
+        'Can I get a separate interval for each group?',
+        'The intervals overlap — does that mean no difference?',
+      ],
     },
   ],
   rPackages: [],

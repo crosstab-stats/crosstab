@@ -29,6 +29,9 @@ export const manifest = {
       keywords: ['json', 'ndjson', 'jsonl', 'json lines', 'newline delimited', 'stream', 'api', 'import', 'export'],
       needs: ['builtin-ndjson-codec'],
       seeAlso: ['import-data', 'export-data'],
+      questions: [
+        'How do I read JSON Lines from an API or log?',
+      ],
     },
   ],
   codecs: [

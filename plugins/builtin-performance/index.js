@@ -115,6 +115,10 @@ export const manifest = {
         'squad', 'player', 'criteria', 'scale', 'notational analysis'],
       needs: ['builtin-performance'],
       seeAlso: ['performance-profiles', 'agreement-codings'],
+      questions: [
+        'Where do I set the behaviours a position asks for?',
+        'How do I judge players on a scale I define?',
+      ],
     },
     {
       id: 'performance-profiles',
@@ -123,6 +127,9 @@ export const manifest = {
       keywords: ['player profile', 'radar', 'spider', 'profile', 'squad average', 'compare players'],
       needs: ['builtin-performance'],
       seeAlso: ['performance-rating', 'performance-rubric-health'],
+      questions: [
+        'How does each player compare with the squad average?',
+      ],
     },
     {
       id: 'performance-rubric-health',
@@ -132,6 +139,10 @@ export const manifest = {
         'consistency', 'criteria', 'revise', 'which criteria', 'drop a criterion'],
       needs: ['builtin-performance'],
       seeAlso: ['performance-rating', 'reliability-alpha', 'agreement-icc'],
+      questions: [
+        'Is my role profile measuring one thing?',
+        'Is every criterion earning its place?',
+      ],
     },
     {
       id: 'performance-change',
@@ -141,6 +152,9 @@ export const manifest = {
         'before and after', 'pre-season', 'compare assessments', 'development'],
       needs: ['builtin-performance'],
       seeAlso: ['performance-rating', 'performance-profiles', 'agreement-icc'],
+      questions: [
+        'Has anyone improved between two rounds of rating?',
+      ],
     },
     {
       id: 'performance-eventrate',
@@ -150,6 +164,9 @@ export const manifest = {
         'changepoint', 'cumulative', 'defensive challenges', 'minute', 'half-time'],
       needs: ['builtin-performance'],
       seeAlso: ['changepoint-segmented', 'changepoint-choosing', 'performance-matches'],
+      questions: [
+        'When during the match did the rate of something change?',
+      ],
     },
     {
       id: 'performance-matches',
@@ -160,6 +177,9 @@ export const manifest = {
         'distance', 'away', 'home', 'venue', 'conditions', 'open-meteo'],
       needs: ['builtin-performance'],
       seeAlso: ['performance-rating', 'performance-change'],
+      questions: [
+        'Where do I record the fixture a performance happened in?',
+      ],
     },
   ],
   rPackages: [],

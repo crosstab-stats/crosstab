@@ -39,6 +39,9 @@ export const manifest = {
       keywords: ['decision', 'icer', 'cost effectiveness', 'decision matrix', 'npv', 'cost benefit', 'expected value', 'decision tree', 'workspace', 'health economics'],
       needs: ['builtin-decisions'],
       seeAlso: ['charts-engine'],
+      questions: [
+        'What decision tools are available?',
+      ],
     },
   ],
   workspaces: [{ id: 'decision-support', title: 'Decisions' }],

@@ -48,6 +48,10 @@ export const manifest = {
       keywords: ['cluster robust', 'clustered', 'standard errors', 'cr', 'hc1', 'sandwich', 'school', 'firm', 'panel', 'correlation within'],
       needs: ['builtin-clusterse'],
       seeAlso: ['multilevel-linear', 'regression-linear'],
+      questions: [
+        'My observations cluster within schools or firms — what about the standard errors?',
+        'How do I allow for correlation within clusters?',
+      ],
     },
   ],
   rPackages: ['sandwich', 'lmtest'],

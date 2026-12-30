@@ -39,6 +39,9 @@ export const manifest = {
       keywords: ['csv', 'tsv', 'txt', 'delimited', 'comma', 'tab', 'text file', 'import', 'export', 'rfc 4180'],
       needs: ['builtin-csv-codec'],
       seeAlso: ['import-data', 'export-data'],
+      questions: [
+        'How do I open a CSV or tab-delimited file?',
+      ],
     },
   ],
   codecs: [

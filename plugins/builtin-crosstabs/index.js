@@ -53,6 +53,10 @@ export const manifest = {
       keywords: ['crosstab', 'crosstabs', 'contingency', 'two-way', 'table', 'chi-square', 'chisquare', 'association', 'cross tabulation', 'by'],
       needs: ['builtin-crosstabs'],
       seeAlso: ['crosstabs-percentages', 'crosstabs-measures'],
+      questions: [
+        'How do two categorical variables fall together?',
+        'What is the first thing to do with two categories?',
+      ],
     },
     {
       id: 'crosstabs-percentages',
@@ -62,9 +66,9 @@ export const manifest = {
       needs: ['builtin-crosstabs'],
       seeAlso: ['crosstabs-basics'],
       questions: [
-        'Should I percent across the rows or down the columns?',
+        'Should I percent across the row or down the column?',
         'Why do my percentages add up the wrong way?',
-        'What should my percentages be a percentage of?',
+        'Which base should each cell be a percentage of?',
       ],
     },
     {
@@ -74,6 +78,11 @@ export const manifest = {
       keywords: ['association', 'cramer', 'phi', 'lambda', 'gamma', 'tau', 'monte carlo', 'montecarlo', 'sparse', 'exact', 'p-value', 'effect size'],
       needs: ['builtin-crosstabs'],
       seeAlso: ['crosstabs-basics'],
+      questions: [
+        'Chi-square is significant — how strong is it?',
+        'Which association measure should I tick?',
+        'Why does a large sample make almost anything significant?',
+      ],
     },
   ],
   rPackages: [],

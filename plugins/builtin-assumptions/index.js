@@ -50,6 +50,11 @@ export const manifest = {
       keywords: ['normality', 'shapiro', 'wilk', 'qq plot', 'skewness', 'kurtosis', 'assumption', 'normal', 'distribution', 'check'],
       needs: ['builtin-assumptions'],
       seeAlso: ['assumptions-levene', 'plots-histogram', 'nonparametric-mannwhitney'],
+      questions: [
+        'Is this variable normal enough?',
+        'Shapiro-Wilk says significant — does that matter with my N?',
+        'What should I read instead of the p-value?',
+      ],
     },
     {
       id: 'assumptions-levene',
@@ -58,6 +63,11 @@ export const manifest = {
       keywords: ['levene', 'homogeneity', 'variance', 'equal variances', 'spread', 'assumption', 'welch', 'groups'],
       needs: ['builtin-assumptions'],
       seeAlso: ['regression-assumptions', 'compare-independent'],
+      questions: [
+        'Do my groups have similar spread?',
+        'Which t-test row should I read?',
+        'What does homogeneity of variance mean for my test?',
+      ],
     },
   ],
   rPackages: [],

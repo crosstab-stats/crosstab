@@ -127,6 +127,11 @@ export const manifest = {
       keywords: ['frequency', 'frequencies', 'counts', 'count', 'table', 'distribution', 'percent', 'tabulate', 'how many'],
       needs: ['builtin-frequencies'],
       seeAlso: ['frequencies-statistics', 'frequencies-weighted'],
+      questions: [
+        'What categories are actually in this variable?',
+        'How often does each value occur?',
+        'Why are my missing codes counted separately?',
+      ],
     },
     {
       id: 'frequencies-statistics',
@@ -135,6 +140,10 @@ export const manifest = {
       keywords: ['mode', 'median', 'variance', 'range', 'statistics', 'summary', 'central tendency'],
       needs: ['builtin-frequencies'],
       seeAlso: ['frequencies-basics'],
+      questions: [
+        'How do I add a mode or a median to the table?',
+        'Why is the statistic I want greyed out?',
+      ],
     },
     {
       id: 'frequencies-weighted',
@@ -143,6 +152,10 @@ export const manifest = {
       keywords: ['weight', 'weighted', 'survey', 'population', 'design weight'],
       needs: ['builtin-frequencies'],
       seeAlso: ['frequencies-basics'],
+      questions: [
+        'My survey has a weight — how do I get weighted counts?',
+        'Can I change the weight for one run only?',
+      ],
     },
   ],
   rPackages: [],

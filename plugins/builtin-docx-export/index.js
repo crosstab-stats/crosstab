@@ -37,6 +37,10 @@ export const manifest = {
       keywords: ['word', 'docx', 'report', 'export output', 'editable', 'flextable', 'manuscript'],
       needs: ['builtin-docx-export'],
       seeAlso: ['export-data', 'export-html'],
+      questions: [
+        'How do I get an editable Word report?',
+        'My output is going into a thesis chapter — which export?',
+      ],
     },
   ],
   rPackages: ['officer', 'flextable'],

@@ -60,6 +60,10 @@ export const manifest = {
       keywords: ['bayesian', 'posterior', 'credible interval', 'regression', 'prior', 'mcmc', 'uncertainty'],
       needs: ['builtin-bayesian'],
       seeAlso: ['bayes-ttest', 'regression-linear'],
+      questions: [
+        'How do I get credible intervals instead of confidence intervals?',
+        'How do I run a regression the Bayesian way?',
+      ],
     },
     {
       id: 'bayes-ttest',
@@ -68,6 +72,10 @@ export const manifest = {
       keywords: ['bayes factor', 'bf', 't-test', 'evidence', 'null', 'alternative', 'two groups', 'support'],
       needs: ['builtin-bayesian'],
       seeAlso: ['bayes-corr', 'compare-independent'],
+      questions: [
+        'How much does my data favour one hypothesis over the other?',
+        'How do I get a Bayes factor for two groups?',
+      ],
     },
     {
       id: 'bayes-corr',
@@ -76,6 +84,10 @@ export const manifest = {
       keywords: ['bayes factor', 'correlation', 'evidence', 'bf', 'null'],
       needs: ['builtin-bayesian'],
       seeAlso: ['bayes-ttest', 'correlation-bivariate'],
+      questions: [
+        'Can I quantify evidence for the absence of a relationship?',
+        'My correlation is not significant — is that evidence of nothing, or no evidence?',
+      ],
     },
     {
       id: 'bayes-bvar',
@@ -84,6 +96,10 @@ export const manifest = {
       keywords: ['bvar', 'bayesian var', 'forecast', 'shrinkage', 'time series', 'horizon', 'credible band'],
       needs: ['builtin-bayesian'],
       seeAlso: ['var-model', 'bayes-regression'],
+      questions: [
+        'How do I get a forecast band rather than a single path?',
+        'What is Bayesian shrinkage doing for my VAR?',
+      ],
     },
   ],
   rPackages: [],

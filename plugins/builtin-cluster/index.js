@@ -52,6 +52,10 @@ export const manifest = {
       keywords: ['cluster', 'kmeans', 'k-means', 'segment', 'grouping', 'centres', 'centers', 'standardize', 'typology', 'unsupervised'],
       needs: ['builtin-cluster'],
       seeAlso: ['factor-analysis', 'ordination-mds', 'cluster-hierarchical'],
+      questions: [
+        'How do I split my cases into k groups?',
+        'How do I find groups of similar cases?',
+      ],
     },
     {
       id: 'cluster-hierarchical',
@@ -60,6 +64,10 @@ export const manifest = {
       keywords: ['hierarchical', 'dendrogram', 'tree', 'agglomerative', 'ward', 'linkage', 'cut', 'cluster', 'taxonomy'],
       needs: ['builtin-cluster'],
       seeAlso: ['cluster-kmeans', 'factor-analysis'],
+      questions: [
+        'How do I see the nesting rather than a fixed number of groups?',
+        'Where should I cut the tree?',
+      ],
     },
   ],
   rPackages: [],

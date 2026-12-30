@@ -30,6 +30,9 @@ export const manifest = {
       keywords: ['parquet', 'apache', 'columnar', 'big data', 'compressed', 'arrow', 'import', 'export'],
       needs: ['builtin-parquet-codec'],
       seeAlso: ['import-data', 'export-data'],
+      questions: [
+        'How do I read a Parquet file bigger than memory?',
+      ],
     },
   ],
   codecs: [

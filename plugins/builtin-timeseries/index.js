@@ -56,6 +56,10 @@ export const manifest = {
       keywords: ['acf', 'pacf', 'autocorrelation', 'correlogram', 'lag', 'time series', 'serial correlation'],
       needs: ['builtin-timeseries'],
       seeAlso: ['ts-stationarity', 'ts-arima'],
+      questions: [
+        'How much does my series resemble itself one step back?',
+        'Does my data need to be sorted by time first?',
+      ],
     },
     {
       id: 'ts-stationarity',
@@ -64,6 +68,10 @@ export const manifest = {
       keywords: ['stationarity', 'adf', 'kpss', 'unit root', 'dickey fuller', 'ur.df', 'urca', 'drift', 'critical values', 'tau', 'phi', 'random walk', 'differencing', 'trend', 'time series'],
       needs: ['builtin-timeseries'],
       seeAlso: ['ts-correlogram', 'ts-arima', 'cointegration-johansen'],
+      questions: [
+        'Is my series stationary?',
+        'Is the mean or variance drifting?',
+      ],
     },
     {
       id: 'ts-decompose',
@@ -72,6 +80,10 @@ export const manifest = {
       keywords: ['decomposition', 'stl', 'seasonal', 'trend', 'remainder', 'frequency', 'seasonality', 'time series'],
       needs: ['builtin-timeseries'],
       seeAlso: ['ts-arima', 'plots-trends'],
+      questions: [
+        'How do I split a series into trend and seasonal parts?',
+        'What frequency should I set for monthly data?',
+      ],
     },
     {
       id: 'ts-arima',
@@ -80,6 +92,10 @@ export const manifest = {
       keywords: ['arima', 'forecast', 'prediction', 'auto arima', 'horizon', 'time series', 'seasonal', 'projection'],
       needs: ['builtin-timeseries'],
       seeAlso: ['ts-stationarity', 'ts-decompose'],
+      questions: [
+        'How do I forecast this series forward?',
+        'What horizon should I set?',
+      ],
     },
   ],
   rPackages: ['tseries', 'urca', 'forecast', 'svglite'],

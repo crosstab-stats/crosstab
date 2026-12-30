@@ -32,6 +32,9 @@ export const manifest = {
       keywords: ['html', 'report', 'export output', 'self-contained', 'share', 'web page'],
       needs: ['builtin-html-export'],
       seeAlso: ['export-data', 'export-docx'],
+      questions: [
+        'How do I share my results as one file?',
+      ],
     },
   ],
   rPackages: [],

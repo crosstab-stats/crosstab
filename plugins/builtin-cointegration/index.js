@@ -52,6 +52,10 @@ export const manifest = {
       keywords: ['cointegration', 'johansen', 'trace test', 'vecm', 'long run', 'equilibrium', 'spurious regression', 'non-stationary'],
       needs: ['builtin-cointegration'],
       seeAlso: ['ts-stationarity', 'var-model', 'cointegration-garch'],
+      questions: [
+        'Are these two wandering series tied together in the long run?',
+        'How do I test for cointegration?',
+      ],
     },
     {
       id: 'cointegration-garch',
@@ -60,6 +64,10 @@ export const manifest = {
       keywords: ['garch', 'volatility', 'conditional variance', 'returns', 'arch', 'clustering', 'finance', 'risk'],
       needs: ['builtin-cointegration'],
       seeAlso: ['cointegration-johansen', 'ts-arima'],
+      questions: [
+        'How do I model volatility that clusters over time?',
+        'Why does my variance change over time?',
+      ],
     },
   ],
   // No svglite: conditional volatility is a chart MODEL now (the only figure this
