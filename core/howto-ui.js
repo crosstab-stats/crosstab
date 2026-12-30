@@ -26,7 +26,7 @@
  */
 
 import { el } from './plugin-stdlib.js';
-import { filterTopics, groupTopics, HowtoHistory } from './howto.js';
+import { filterTopics, groupTopics, rankTopics, HowtoHistory } from './howto.js';
 import { renderHowto } from './howto-render.js';
 
 /** The reader's position, kept between opens. See the file header. */
@@ -188,7 +188,23 @@ function renderIndex(content, library, dialog) {
     if (!shown.length) {
       const why = state.category && state.query ? `“${state.query}” in ${state.category}`
         : state.category ? state.category : `“${state.query}”`;
-      list.append(el('p', { text: `Nothing matches ${why}.`, class: 'howto__empty' }));
+      // An empty list reads as "this program cannot do that", and the exact filter
+      // needs EVERY word: one unfamiliar term and a perfectly reasonable question
+      // returns nothing. Reported against "How to determine which of two categories
+      // best determines outcome", which died on three words the catalogue has never
+      // used. So offer the closest topics rather than a dead end — scored, floored,
+      // and labelled as near misses so nobody mistakes them for matches.
+      const near = rankTopics(scoped, state.query);
+      // "Nothing matches X" printed directly above eight topics contradicts itself, and
+      // the reader has to work out which half to believe. Say which it is.
+      list.append(el('p', {
+        text: near.length ? `Nothing matches ${why} exactly.` : `Nothing matches ${why}.`,
+        class: 'howto__empty',
+      }));
+      if (near.length) {
+        list.append(el('h3', { text: 'Closest topics', class: 'howto__group' }));
+        for (const { topic } of near.slice(0, 8)) list.append(indexRow(topic, library, dialog));
+      }
       return;
     }
     for (const [category, topics] of groupTopics(shown)) {

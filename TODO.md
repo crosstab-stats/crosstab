@@ -45,6 +45,44 @@ bottom; they are the project's memory and are not summarised away.
       Agreed, and the "even if" has a measured reason rather than a hopeful one — see
       **What it buys today** below.
 
+      ### The near-miss fallback (2026-12-30)
+
+      Owner's report, and the thing the questions field alone could not fix: *"How to
+      determine which of two categories best determines outcome"* returned **zero**.
+      `filterTopics` AND-matches every term, and three of those words — `determine`,
+      `determines`, `best` — appear in no topic in the catalogue. An empty list reads as
+      *"this program cannot do that"*, which was false: four topics answer that question.
+
+      So `rankTopics` (`core/howto.js`) runs **only when the exact filter returns
+      nothing**, and the dialog shows its output under *Closest topics*. Four decisions,
+      each made because the obvious version was measurably wrong:
+
+      - **A word no topic carries is dropped, not counted against everything.** Keeping
+        the three unknown words would have demanded three matches from the two real
+        words the query had left.
+      - **Stemming is iterative**, two passes over `ies|ing|ed|es|s|e`, so
+        `determine`/`determines`/`determining` meet at `determin` and `categories`
+        reaches both *category* and *categorical*.
+      - **The floor is half the query's WEIGHT, not half its words.** Counting words
+        collapses back into an AND for a two-word question: *"is my data normal"*
+        demanded both, and the page that answers it (*Check normality*) never says
+        "data", so the only survivor was Mann-Whitney — which says both and answers
+        neither. IDF decides: "data" is in 39 of 196 topics, "normal" in 5.
+      - **A term in the TITLE counts double.** Where a word sits is evidence about what
+        a page is ABOUT, not merely what it mentions. This is what puts *Check
+        normality* above *Mann-Whitney U*.
+
+      The floor is the honest part: two distinct known words minimum, half the weight,
+      eight shown. Nonsense still returns nothing, because every query returning
+      something is its own lie. Negative controls in `test/howto-questions.test.mjs`
+      cover both — the IDF test needs a real corpus (a three-topic fixture made "data"
+      and "normal" equally rare and measured nothing), and the title test reverses the
+      titles to prove it is not measuring the haystack-length tie-break.
+
+      Still blunt where a page's vocabulary and a reader's diverge — it ranks the words
+      a topic declares, so it inherits every thin keyword list. Browser-verified against
+      the reported query plus three others.
+
       ### The field
 
       One optional array on a `howtoIndex` entry:

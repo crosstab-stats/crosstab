@@ -255,6 +255,120 @@ export function parseSidecar(text, declared = []) {
 }
 
 /**
+ * Words carried by almost every question, which say nothing about which topic it wants.
+ *
+ * Dropped only when RANKING. `filterTopics` still requires them, because there they are
+ * nearly free — "how" is in 145 of 196 haystacks — and removing them from an exact
+ * match would change what that function means.
+ */
+const RANK_STOP = new Set(('a an the and or but if is are was were be been do does did done'
+  + ' of for to in on at by with from as it its this that these those i my me we you your'
+  + ' how what which who when where why can could should would will not no nor into out up'
+  + ' about there here they them their have has had get got go some any all each other').split(/\s+/));
+
+/**
+ * Fold a word to a prefix that its own inflections share.
+ *
+ * Matching is by SUBSTRING, so a stem is all that is needed: "determin" finds determine,
+ * determines, determined and determining alike. That is the second half of why the
+ * owner's query returned nothing — `determine` and `determines` were two separate
+ * required terms, and neither appeared anywhere.
+ */
+function rankStem(w) {
+  // Twice, because one pass is not enough: "determines" sheds its `s` to become
+  // "determine", which is still not a prefix of "determining" — it needs the trailing
+  // `e` off as well before all three forms meet at "determin".
+  let out = w;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const suf of ['ing', 'ies', 'ed', 'es', 's', 'e']) {
+      // `ies` loses the whole suffix rather than becoming `-i`: "categories" has to
+      // reach "category" AND "categorical", and only the bare "categor" does both.
+      if (out.length - suf.length >= 4 && out.endsWith(suf)) {
+        out = out.slice(0, -suf.length);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** The text `filterTopics` and {@link rankTopics} both search. One definition, so the
+ *  exact match and the fallback can never disagree about what a topic says. */
+const haystack = (t) => (`${t.title} ${t.category} ${t.keywords.join(' ')} `
+  + `${(t.questions ?? []).join(' ')} ${t.pluginName ?? ''}`).toLowerCase();
+
+/**
+ * The closest topics to a query that matched nothing exactly.
+ *
+ * `filterTopics` requires EVERY term, which is right when it works and brutal when it
+ * does not: one unfamiliar word returns an empty list, and an empty list reads as "this
+ * program cannot do that". Reported by the owner against *"How to determine which of two
+ * categories best determines outcome"* — a reasonable question that died on `determine`,
+ * `determines` and `best`, none of which appear in any topic.
+ *
+ * So: content words only, stemmed, scored by how rare each one is and by whether the
+ * title says it. The floor matters as much as the scoring — **at least two distinct
+ * content words the catalogue actually uses, and at least half the query's WEIGHT**.
+ * Without it every query returns something, and a confident list of unrelated topics is
+ * a worse answer than an honest empty one.
+ *
+ * @param {object[]} topics @param {string} query
+ * @returns {Array<{topic: object, hits: number, of: number}>} best first
+ */
+export function rankTopics(topics, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return [];
+  const listed = (topics ?? []).filter((x) => !x.hidden);
+  const hays = listed.map(haystack);
+  const asked = [...new Set(
+    (q.match(/[a-z][a-z'-]*/g) || [])
+      .filter((w) => w.length > 2 && !RANK_STOP.has(w))
+      .map(rankStem),
+  )];
+  // A word NO topic carries is dropped rather than counted against every topic. It
+  // cannot discriminate between them, and leaving it in only raises the bar that the
+  // words which CAN discriminate have to clear: the owner's query asked for five
+  // things, three of which ("determine", "determines", "best") appear nowhere in the
+  // catalogue, and keeping them would have demanded three matches from the two real
+  // words it had left.
+  const terms = asked.filter((term) => hays.some((h) => h.includes(term)));
+  if (terms.length < 2) return [];
+  // Rare words decide. Counting every matched term equally made "is my data normal"
+  // answer with Mann-Whitney, because "data" is everywhere and carried as much weight
+  // as "normal" — which is the word that actually names what was asked. Weighting by
+  // how FEW topics use a term is the standard repair and it costs one pass.
+  const weight = new Map(terms.map((term) => {
+    const df = hays.filter((h) => h.includes(term)).length || 1;
+    return [term, Math.log(listed.length / df) + 0.1];
+  }));
+  // Half the query's WEIGHT, not half its words. Counting words made the floor collapse
+  // back into an AND for a two-word question: "is my data normal" demanded both, and
+  // the page that actually answers it talks about normality without ever saying "data",
+  // so the only survivor was an unrelated topic that happened to say both. By weight,
+  // the one rare word carries the match on its own — which is what the reader meant.
+  const total = terms.reduce((a, term) => a + weight.get(term), 0);
+  const floor = total / 2;
+  const out = [];
+  for (let i = 0; i < listed.length; i++) {
+    const hay = hays[i];
+    const got = terms.filter((term) => hay.includes(term));
+    if (!got.length) continue;
+    // A term in the TITLE counts double. "is my data normal" put Mann-Whitney first
+    // because it happens to contain both words ("no normality assumption"), while the
+    // page actually named "Check normality" carried only one of them. Where a word
+    // appears is evidence about what a page is ABOUT, not merely what it mentions.
+    const title = listed[i].title.toLowerCase();
+    const score = got.reduce((a, term) => a + weight.get(term) * (title.includes(term) ? 2 : 1), 0);
+    if (score < floor) continue;
+    out.push({ topic: listed[i], hits: got.length, of: terms.length, score });
+  }
+  // By weighted score; a shorter haystack breaks the tie, because a topic that says it
+  // in fewer words is more about it than one that happens to mention it.
+  out.sort((a, b) => b.score - a.score || haystack(a.topic).length - haystack(b.topic).length);
+  return out;
+}
+
+/**
  * Filter the index. Titles, categories, keywords and the plugin's name — NOT bodies.
  *
  * Searching bodies would mean fetching every sidecar, which is the whole thing the
@@ -274,7 +388,7 @@ export function filterTopics(topics, query) {
   if (!q) return listed;
   const terms = q.split(/\s+/);
   return listed.filter((t) => {
-    const hay = `${t.title} ${t.category} ${t.keywords.join(' ')} ${(t.questions ?? []).join(' ')} ${t.pluginName ?? ''}`.toLowerCase();
+    const hay = haystack(t);
     return terms.every((term) => hay.includes(term));
   });
 }

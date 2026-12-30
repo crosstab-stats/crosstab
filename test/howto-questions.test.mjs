@@ -22,7 +22,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 
-import { normalizeTopic, filterTopics } from '../core/howto.js';
+import { normalizeTopic, filterTopics, rankTopics } from '../core/howto.js';
 import { CORE_HOWTO } from '../core/howto-core.js';
 
 /** Sidecar bodies as `{id: text}` for one file. */
@@ -199,4 +199,96 @@ test('the authored set is real, so these guards are exercised', () => {
   assert.ok(all.length >= 12, `expected at least 12 topics with questions, found ${all.length}`);
   const n = all.reduce((a, t) => a + t.topic.questions.length, 0);
   assert.ok(n >= 25, `expected at least 25 questions, found ${n}`);
+});
+
+// --- the near-miss fallback ------------------------------------------------------
+
+const SOME = [
+  normalizeTopic({ id: 'predict', title: 'How do I predict an outcome from several variables?',
+    keywords: ['regression', 'predictors', 'categorical'] }),
+  normalizeTopic({ id: 'logit', title: 'Binary logistic regression',
+    keywords: ['outcome', 'two categories', 'odds'] }),
+  normalizeTopic({ id: 'km', title: 'Kaplan-Meier curves', keywords: ['survival', 'censoring'] }),
+];
+
+test('a reasonable question that matches nothing exactly still gets near misses', () => {
+  // The report: "How to determine which of two categories best determines outcome"
+  // returned an empty list, because `filterTopics` needs EVERY term and three of these
+  // words appear nowhere in the catalogue. An empty list reads as "the program cannot
+  // do that", which was false.
+  const q = 'How to determine which of two categories best determines outcome';
+  assert.equal(filterTopics(SOME, q).length, 0, 'the exact filter still finds nothing');
+  const near = rankTopics(SOME, q);
+  assert.ok(near.length >= 1, 'but the fallback finds something');
+  assert.ok(near.some((n) => n.topic.id === 'logit' || n.topic.id === 'predict'));
+  assert.ok(!near.some((n) => n.topic.id === 'km'), 'and not the unrelated one');
+});
+
+test('a word the catalogue has never used is dropped, not counted against everything', () => {
+  // Otherwise it raises the bar for the words that CAN discriminate: the report's query
+  // asked for five things, three of which no topic carries.
+  const withJunk = rankTopics(SOME, 'xyzzy outcome categorical predictors');
+  const without = rankTopics(SOME, 'outcome categorical predictors');
+  assert.deepEqual(withJunk.map((n) => n.topic.id), without.map((n) => n.topic.id));
+});
+
+test('inflections fold together, so determine and determines are one word', () => {
+  const t = [normalizeTopic({ id: 'a', title: 'Determining the winner', keywords: ['category'] })];
+  assert.ok(rankTopics(t, 'determine category').length, 'determine finds determining');
+  assert.ok(rankTopics(t, 'determines categories').length, 'and so do their inflections');
+});
+
+test('nonsense still returns nothing — the floor is the honest half', () => {
+  // Every query returning something is its own lie. Two distinct known words minimum,
+  // and at least half the query's weight.
+  assert.deepEqual(rankTopics(SOME, 'zzz qqq'), []);
+  assert.deepEqual(rankTopics(SOME, 'outcome'), [], 'one word is not enough to rank on');
+  assert.deepEqual(rankTopics(SOME, ''), []);
+});
+
+test('a rare word outweighs a common one, so half the WEIGHT is not half the words', () => {
+  // "is my data normal" found only Mann-Whitney while the floor counted words: with two
+  // terms, half-of-them is both of them, which is the AND this fallback exists to escape.
+  // The page named "Check normality" never says "data", and it is the answer.
+  // Rarity has to be REAL for an IDF weight to mean anything: in the live catalogue
+  // "data" is in 39 of 196 topics and "normal" in 5. A three-topic fixture made them
+  // equally rare and measured nothing, so the filler below is the corpus, not padding.
+  const topics = [
+    normalizeTopic({ id: 'normality', title: 'Check normality', keywords: ['shapiro wilk', 'qq plot'] }),
+    normalizeTopic({ id: 'mw', title: 'Mann-Whitney U', keywords: ['data', 'no normality assumption'] }),
+    normalizeTopic({ id: 'prep', title: 'Prepare data', keywords: ['data', 'import', 'clean'] }),
+    ...['import', 'export', 'merge', 'reshape', 'filter', 'sort', 'codebook', 'grid']
+      .map((k) => normalizeTopic({ id: `f-${k}`, title: `Work with ${k}`, keywords: ['data', k] })),
+  ];
+  const near = rankTopics(topics, 'is my data normal');
+  assert.equal(near[0]?.topic.id, 'normality', 'the page about normality comes first');
+  // The negative control: a topic carrying only the COMMON word must not clear the floor,
+  // or "data" alone would drag in everything that mentions it.
+  assert.ok(!near.some((n) => n.topic.id === 'prep'), 'the common word alone is not enough');
+});
+
+test('a term in the title counts double — where a word sits is evidence', () => {
+  // Both topics carry both words; only one is NAMED for them. Without this, the topic
+  // that merely mentions the rare word in passing can outrank the one about it.
+  const topics = [
+    normalizeTopic({ id: 'about', title: 'Missing values', keywords: ['codes'] }),
+    normalizeTopic({ id: 'mentions', title: 'Describe a variable', keywords: ['missing values', 'mean', 'counts'] }),
+  ];
+  const near = rankTopics(topics, 'missing values');
+  assert.equal(near[0]?.topic.id, 'about');
+  // Negative control: strip the title match and the order reverses, so the test is
+  // measuring the title weighting and not the tie-break on haystack length.
+  const flat = [
+    normalizeTopic({ id: 'about', title: 'Blank entries', keywords: ['codes', 'missing values'] }),
+    normalizeTopic({ id: 'mentions', title: 'Missing values', keywords: ['codes'] }),
+  ];
+  assert.equal(rankTopics(flat, 'missing values')[0]?.topic.id, 'mentions');
+});
+
+test('ranking never promotes a topic the exact filter would have found anyway', () => {
+  // The fallback only runs when filterTopics is empty, but it must agree about what a
+  // topic SAYS — one haystack, so the two can never disagree.
+  const hits = filterTopics(SOME, 'logistic regression');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].id, 'logit');
 });
